@@ -1122,14 +1122,6 @@ async def _reply_unanswered(payload: DatingFavoriteMailReply,
     if not target:
         return None
 
-    # ⚠ Форма ответа панели берёт **только текст**: снимок ушёл бы молча мимо, а
-    # отметился показанным (`mail_send_mark`). Честнее остановить и сказать.
-    if int(payload.gallery_file_id or 0):
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail='у него есть неотвеченное письмо — ответ уходит формой панели, '
-                   'а она принимает только текст. Уберите снимок и отправьте снова')
-
     body = str(payload.body or '').strip()
     if not body:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
@@ -1138,7 +1130,21 @@ async def _reply_unanswered(payload: DatingFavoriteMailReply,
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail='в тексте осталась метка [[…]] — так письмо не уходит')
 
-    letter = await mail_reply_manual_put(site_id, int(payload.profile_id), target, body)
+    letter = await mail_reply_manual_put(site_id, int(payload.profile_id), target, body,
+                                         int(payload.gallery_file_id or 0))
+
+    # ⚠ Снимок готовит **та же дверь**, что у круга и кнопок (`mail_shot_ready`):
+    # форма панели берёт файл полем `uploadFile`. Взять снимок нечем — отказ
+    # словами, а не ответ текстом: человек выбрал снимок и ждёт, что он уйдёт.
+    if letter['gallery_file_id']:
+        try:
+            letter = await mail_shot_ready(letter)
+        except DatingMailShotError as e:
+            await mail_send_fail(letter, DatingMailSendError(f'снимок не приложился: {e}'),
+                                 table='mail_reply')
+
+            return {'status': 'draft', 'error': f'снимок не приложился: {e}',
+                    'mail_id': int(letter['id']), 'kind': 'reply'}
     base = str(await site_setting(site_id, 'api_base')).strip()
     password = str(await site_setting(site_id, 'api_password')).strip()
 

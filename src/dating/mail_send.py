@@ -785,9 +785,12 @@ async def _by_panel(letter: dict, table: str, profile_id: int):
         return None
 
     try:
+        # ⚠ Снимок ответа уходит **в той же форме** полем `uploadFile`: прежде
+        # он терялся, а `mail_send_mark` отмечал его показанным.
         done = await mail_reply_panel_send(site_id,
                                           int(letter.get('reply_to') or 0),
-                                          str(letter.get('body') or ''))
+                                          str(letter.get('body') or ''),
+                                          attach=letter.get('attach'))
     except DatingPanelReplyError as e:
         if await mail_reply_panel_fallback(site_id):
             # ⚠ Причину не теряем: она уйдёт в журнал анкеты, даже если письмо

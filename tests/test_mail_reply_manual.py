@@ -158,12 +158,14 @@ class TestTheButtonTakesTheReplyRoad:
         from src.uvicorn.routers.dating import favorite_mail as route
 
         sent, history = [], []
+        self.attaches = []
 
         async def fake_target(site_id, profile_id, uid):
             return target
 
         async def fake_send(letter, profile, base, password, table='mailing'):
             sent.append((table, letter['reply_to'], letter['body']))
+            self.attaches.append(letter.get('attach'))
             return {'sent': True}
 
         async def fake_history(letter, table):
@@ -192,17 +194,89 @@ class TestTheButtonTakesTheReplyRoad:
             'ручной текст ушёл не ответом на его письмо'
         assert history == ['mail_reply'], 'агент не узнает, что ему ответили руками'
 
-    async def test_a_photo_stops_the_panel_reply(self, girl, monkeypatch):
-        from fastapi import HTTPException
+    async def test_a_photo_goes_with_the_reply(self, girl, monkeypatch):
+        """⚠⚠ Форма панели берёт файл (`uploadFile`): выбранный снимок уходит
+        вместе с ответом, а не отказом «только текст»."""
+        from src.uvicorn.routers.dating import favorite_mail as route
+
+        async def ready(letter):
+            return {**letter, 'attach': {'name': 'p.jpg', 'data': b'JPEG'}}
+
+        monkeypatch.setattr(route, 'mail_shot_ready', ready)
 
         uid = f'm{uuid.uuid4().hex[:8]}'
         number = int(uuid.uuid4().int % 900_000_000) + 1
         letter = await _incoming(girl, uid, number)
+        got, _sent, _history = await self._call(
+            monkeypatch, girl,
+            {'id': letter, 'uid': uid, 'name': 'Loren', 'message_id': number,
+             'reply_id': None}, gallery=5)
+        assert got['status'] == 'sent', got
+        assert self.attaches == [{'name': 'p.jpg', 'data': b'JPEG'}], \
+            'выбранный снимок не доехал до отправки'
 
-        with pytest.raises(HTTPException) as caught:
-            await self._call(monkeypatch, girl,
-                             {'id': letter, 'uid': uid, 'name': 'Loren',
-                              'message_id': number, 'reply_id': None}, gallery=5)
 
-        assert caught.value.status_code == 409
-        assert 'только текст' in str(caught.value.detail)
+class TestThePanelFormCarriesTheFile:
+    """Форма ответа панели: снимок — частью `uploadFile`, текст — `ToBody`."""
+
+    async def _send(self, monkeypatch, attach):
+        from src.dating import mail_reply_panel as mrp
+
+        posted = {}
+        calls = {'n': 0}
+
+        async def fetch(site_id, path, *a, **k):
+            calls['n'] += 1
+            # Первое чтение — форма открыта, второе (после отправки) — закрыта.
+            return _page(777) if calls['n'] == 1 else '<p>answered</p>'
+
+        async def post(site_id, path, data, files=None, headers=None):
+            posted.update(data=data, files=files)
+            return '<p>ok</p>'
+
+        monkeypatch.setattr(mrp, 'panel_fetch_html', fetch)
+        monkeypatch.setattr(mrp, 'panel_fetch_post', post)
+        await mrp.mail_reply_panel_send(1, 777, 'hello', attach=attach)
+
+        return posted
+
+    async def test_the_photo_rides_in_upload_file(self, monkeypatch):
+        posted = await self._send(monkeypatch, {'name': 'me.png', 'data': b'PNG'})
+
+        assert posted['files'] == {'uploadFile': ('me.png', b'PNG', 'image/png')}
+        assert posted['data']['ToBody'] == 'hello'
+        assert 'buttonIgnore' not in posted['data'], 'нажата кнопка «игнорировать»'
+
+    async def test_no_photo_sends_no_file_part(self, monkeypatch):
+        """Без снимка `files` не передаём: пустую часть дверь кладёт сама."""
+        assert (await self._send(monkeypatch, None))['files'] is None
+
+
+class TestTheAgentReplyKeepsItsPhoto:
+    """Ответ агента панелью: снимок строки (`attach`) уезжает в форму."""
+
+    async def test_by_panel_passes_the_attach(self, monkeypatch):
+        from src.dating import mail_reply_panel as mrp
+        from src.dating import mail_send
+
+        got = {}
+
+        async def due(site_id, profile_id, uid):
+            return True
+
+        async def send(site_id, message_id, body, attach=None):
+            got['attach'] = attach
+            return {'sent': True, 'answer': 'ok'}
+
+        async def mark(*a, **k):
+            return None
+
+        monkeypatch.setattr(mrp, 'mail_reply_panel_due', due)
+        monkeypatch.setattr(mrp, 'mail_reply_panel_send', send)
+        monkeypatch.setattr(mail_send, 'mail_send_mark', mark)
+
+        photo = {'name': 'a.jpg', 'data': b'JPEG'}
+        await mail_send._by_panel({'id': 1, 'site_id': 343, 'uid': 'u', 'reply_to': 5,
+                                   'body': 'hi', 'attach': photo}, 'mail_reply', 9)
+
+        assert got['attach'] == photo, 'снимок ответа агента снова теряется'

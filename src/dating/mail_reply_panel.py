@@ -72,6 +72,8 @@ MAIL_REPLY_PANEL_BODY_FIELD = 'ToBody'
 # ⚠⚠⚠ Кнопка. В форме их **две**, и вторая — `buttonIgnore` со значением «Ignore
 # Message»: ею панель закрывает письмо **без ответа**, необратимо. Имя и значение
 # лежат здесь одной парой, чтобы промахнуться было нечем.
+MAIL_REPLY_PANEL_FILE_FIELD = 'uploadFile'
+
 MAIL_REPLY_PANEL_BUTTON = 'buttonReply'
 MAIL_REPLY_PANEL_BUTTON_VALUE = 'Reply'
 
@@ -209,16 +211,26 @@ def mail_reply_panel_can(page: str, message_id: int) -> bool:
     return f'value="{int(message_id)}"' in text
 
 
-async def mail_reply_panel_send(site_id: int, message_id: int, body: str) -> dict:
+async def mail_reply_panel_send(site_id: int, message_id: int, body: str,
+                                attach: dict = None) -> dict:
     """Отправляет ответ формой панели. Ничего не пишет в базу — это дело зовущего.
 
     Args:
         site_id: сайт-закладка.
         message_id: номер письма в панели, на которое отвечаем.
         body: текст ответа.
+        attach: снимок `{'name', 'data'}` (байты, готовит `mail_shot_ready`) или
+            `None` — ответ текстом.
 
     Returns:
         dict: `{'sent': True, 'answer': <что сказала панель>}`.
+
+    ## ⚠⚠ Снимок едет полем формы `uploadFile`
+
+    Форма ответа панели **принимает файл** — поле `uploadFile` (`type="file"`,
+    подпись «ATTACHMENT»), сверено с живой страницей 28.11.2026 (письмо
+    854499044). Прежде мы слали только текст, и снимок, назначенный ответу,
+    молча терялся, а `mail_send_mark` отмечал его показанным.
 
     Raises:
         DatingPanelReplyError: форма закрыта, панель недоступна, ответ не подтвердился.
@@ -248,8 +260,17 @@ async def mail_reply_panel_send(site_id: int, message_id: int, body: str) -> dic
             MAIL_REPLY_PANEL_BODY_FIELD: text,
             MAIL_REPLY_PANEL_BUTTON: MAIL_REPLY_PANEL_BUTTON_VALUE}
 
+    # ⚠ Без снимка `files` не передаём вовсе: дверь сама приложит пустую часть
+    # `uploadFile`, как браузер с пустым полем (`panel_fetch_post`).
+    files = None
+    if attach and attach.get('data'):
+        name = str(attach.get('name') or 'photo.jpg')
+        files = {MAIL_REPLY_PANEL_FILE_FIELD: (name, bytes(attach['data']),
+                                               _mime(name))}
+
     try:
-        said = await panel_fetch_post(int(site_id), MAIL_REPLY_PANEL_PATH, form)
+        said = await panel_fetch_post(int(site_id), MAIL_REPLY_PANEL_PATH, form,
+                                      files=files)
     except DatingPanelFetchError as e:
         raise DatingPanelReplyError(f'панель не приняла форму: {e}')
 
@@ -308,3 +329,10 @@ def _said(sent_page: str, after_page: str) -> str:
     where = f'; {head.group(1).strip()}' if head else ''
 
     return f'панель приняла форму ({len(str(sent_page or ""))} знаков){where}'[:500]
+
+
+def _mime(name: str) -> str:
+    """Тип файла по расширению — тот, что поставил бы браузер в часть формы."""
+    import mimetypes
+
+    return mimetypes.guess_type(str(name))[0] or 'image/jpeg'

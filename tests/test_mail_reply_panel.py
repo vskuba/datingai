@@ -213,10 +213,10 @@ class TestWeSendWhatTheFormDeclares:
         monkeypatch.setattr(module, 'MAIL_REPLY_PANEL_PATH', 'usermessage')
 
         # Путь чтения тот же, а отправка уедет в «usermessages» — на одну букву мимо.
-        async def wrong(site_id, path, data):
+        async def wrong(site_id, path, data, files=None):
             from src.dating.panel_fetch import panel_fetch_post
 
-            return await panel_fetch_post(site_id, 'usermessages', data)
+            return await panel_fetch_post(site_id, 'usermessages', data, files=files)
 
         monkeypatch.setattr(module, 'panel_fetch_post', wrong)
 

@@ -21,6 +21,9 @@
 между ним и кнопкой бывают часы; форма ответа в панели — та самая правда, по
 которой агентство считает письмо отвеченным.
 
+⚠ Снимок, выбранный под разговором, уходит **в той же форме** полем
+`uploadFile` (`mail_reply_panel_send`) — форма панели файл принимает.
+
 ⚠ Только там, где ответы и так ходят панелью (`mail_reply_panel_due`): на прочих
 сайтах развилки «панель или ручка» нет, и правило про неё не о чем.
 """
@@ -81,7 +84,7 @@ async def mail_reply_manual_target(site_id: int, profile_id: int,
 
 
 async def mail_reply_manual_put(site_id: int, profile_id: int, target: dict,
-                                body: str) -> dict:
+                                body: str, gallery_file_id: int = 0) -> dict:
     """Кладёт ручной ответ в пул ответов и отдаёт строку, готовую к отправке.
 
     ⚠⚠ **Черновик агента на то же письмо уступает место**: ответ на письмо один
@@ -102,9 +105,10 @@ async def mail_reply_manual_put(site_id: int, profile_id: int, target: dict,
         await db.execute(
             'INSERT INTO mail_reply (site_id, profile_id, mail_in_id, uid, name,'
             " body, status, gallery_file_id) VALUES (%s, %s, %s, %s, %s, %s,"
-            " 'draft', 0)",
+            " 'draft', %s)",
             (int(site_id), int(profile_id), int(target['id']),
-             str(target.get('uid') or ''), str(target.get('name') or ''), str(body)))
+             str(target.get('uid') or ''), str(target.get('name') or ''), str(body),
+             int(gallery_file_id or 0)))
         await db.connection.commit()
         await db.execute('SELECT LAST_INSERT_ID() AS id')
         reply_id = int((await db.fetchone())['id'])
@@ -113,4 +117,4 @@ async def mail_reply_manual_put(site_id: int, profile_id: int, target: dict,
             'mail_in_id': int(target['id']), 'uid': str(target.get('uid') or ''),
             'name': str(target.get('name') or ''), 'body': str(body),
             'status': 'draft', 'reply_to': int(target['message_id']),
-            'message_id': None, 'gallery_file_id': 0}
+            'message_id': None, 'gallery_file_id': int(gallery_file_id or 0)}
