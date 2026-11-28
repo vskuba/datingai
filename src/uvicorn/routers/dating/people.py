@@ -447,9 +447,14 @@ async def people_list(profile_id: int, kind: str, fresh: bool = False,
     #
     # Кэшу сайт не нужен вовсе: он нужен прогону, чтобы найти сценарий.
     profile = await profile_row(profile_id)
+    got = await _list(kind, fresh, profile, _key(kind, profile_id=profile_id),
+                      log_id=profile_id, hold=await _hold_why(profile))
 
-    return await _list(kind, fresh, profile, _key(kind, profile_id=profile_id),
-                       log_id=profile_id, hold=await _hold_why(profile))
+    # ⚠⚠ Лента «My favorites» — **наши** избранные, а не все звёзды сайта
+    # (правило владельца 28.11.2026): звезда без единого его сообщения не
+    # фаворит, и снять её на сайте удаётся не всегда — 13 человек отдаёт API,
+    # а страница `/favorites` не показывает, и сценарию нечего нажать.
+    return await _favorite_ours_only(int(profile_id), got) if kind == 'favorite' else got
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
@@ -689,6 +694,30 @@ async def _refresh_run(profile: dict, kind: str, key: str, log_id: int) -> None:
     _error_clear(key)
     if log_id:
         await log_write(log_id, 'ok', f'{title} с сайта: {len(people)} собеседников')
+
+
+async def _favorite_ours_only(profile_id: int, got: dict) -> dict:
+    """Оставляет в ленте избранных только действующих у нас (`FAVORITE_STATES`).
+
+    ⚠ Список приходит с сайта, а «фаворит ли» решает наша таблица: её ведёт
+    круг избранных (пишет только написавших) и сверка (не заводит
+    неподтверждённых). Погашенный `gone` и незнакомый — мимо.
+
+    ⚠ Не спросилась таблица — лента как есть: пустая лента выглядела бы
+    «избранных нет», а это неправда.
+    """
+    from src.dating.favorite import FAVORITE_STATES, favorite_settled
+
+    settled = await favorite_settled(int(profile_id))
+    result = (got or {}).get('result') or {}
+    if not settled or not isinstance(result.get('people'), list):
+        return got
+
+    keep = {uid for uid, row in settled.items() if row.get('state') in FAVORITE_STATES}
+    result['people'] = [one for one in result['people']
+                        if str(one.get('uid') or '') in keep]
+
+    return got
 
 
 async def _hold_why(profile: dict) -> str:

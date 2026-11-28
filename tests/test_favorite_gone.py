@@ -444,3 +444,38 @@ class TestTheFullPoolStillSyncs:
         code = inspect.getsource(favorite_mail.favorite_mail_stars_sync)
 
         assert 'if profile_id or _sync_due(site_id):' in code
+
+
+class TestTheFeedShowsOnlyOurs:
+    """⚠⚠ Лента «My favorites» — наши избранные, а не все звёзды сайта
+    (правило владельца 28.11.2026): погашенный и незнакомый в неё не попадают."""
+
+    async def test_gone_and_unknown_are_hidden(self, monkeypatch):
+        from src.dating import favorite
+        from src.uvicorn.routers.dating import people
+
+        async def settled(profile_id):
+            return {'ours': {'state': FAVORITE_ALREADY, 'tries': 0},
+                    'gone': {'state': FAVORITE_GONE, 'tries': 0}}
+
+        monkeypatch.setattr(favorite, 'favorite_settled', settled)
+        got = {'result': {'people': [{'uid': 'ours'}, {'uid': 'gone'},
+                                     {'uid': 'stranger'}]}}
+
+        out = await people._favorite_ours_only(1, got)
+
+        assert [one['uid'] for one in out['result']['people']] == ['ours'], \
+            'в ленте избранных звезда, которой у нас нет'
+
+    async def test_an_unread_table_leaves_the_feed_as_is(self, monkeypatch):
+        """Таблица не спросилась — лента не пустеет: «избранных нет» было бы ложью."""
+        from src.dating import favorite
+        from src.uvicorn.routers.dating import people
+
+        async def settled(profile_id):
+            return {}
+
+        monkeypatch.setattr(favorite, 'favorite_settled', settled)
+        got = {'result': {'people': [{'uid': 'a'}, {'uid': 'b'}]}}
+
+        assert len((await people._favorite_ours_only(1, got))['result']['people']) == 2

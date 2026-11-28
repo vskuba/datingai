@@ -16,6 +16,7 @@
 
 import asyncio
 import json
+import time
 
 import pytest
 from fastapi import HTTPException
@@ -966,7 +967,13 @@ class TestCacheKeeps:
         answer = (await people_list(849, 'favorite', fresh=False, user=None))['result']
 
         assert answer['people'] == [], 'снимок старше настройки всё ещё показывается'
-        assert KEY not in door.redis.store, 'просроченный снимок оставлен в Redis'
+        # ⚠ Под ключом может уже лежать **свежий** снимок: ручка, выбросив
+        # просроченный, заводит съём в фоне, и он успевает лечь, пока ручка
+        # спрашивает базу (фильтр «наших» избранных). Сторожим то, о чём тест:
+        # просроченный не остался.
+        left = door.redis.store.get(KEY)
+        assert left is None or json.loads(left)['at'] > time.time() - 60, \
+            'просроченный снимок оставлен в Redis'
 
     async def test_broken_redis_does_not_break_the_handler(self, door, monkeypatch):
         """⚠ Сбой Redis не роняет ручку и не съедает снятый список.
