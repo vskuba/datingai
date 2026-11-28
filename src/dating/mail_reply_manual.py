@@ -103,9 +103,11 @@ async def mail_reply_manual_put(site_id: int, profile_id: int, target: dict,
                         f'ручному ответу на письмо #{target["id"]}')
 
         await db.execute(
+            # ⚠ `author = 'human'`: текст набран человеком — по этой метке
+            # собирают письма живых людей (`20261129120000_mail_pool_author.sql`).
             'INSERT INTO mail_reply (site_id, profile_id, mail_in_id, uid, name,'
-            " body, status, gallery_file_id) VALUES (%s, %s, %s, %s, %s, %s,"
-            " 'draft', %s)",
+            " body, status, gallery_file_id, author) VALUES (%s, %s, %s, %s, %s, %s,"
+            " 'draft', %s, 'human')",
             (int(site_id), int(profile_id), int(target['id']),
              str(target.get('uid') or ''), str(target.get('name') or ''), str(body),
              int(gallery_file_id or 0)))

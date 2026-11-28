@@ -682,7 +682,8 @@ async def favorite_mail_manual(profile_id: int, uids: list[str], body: str,
         except DatingMailShotError as e:
             raise DatingFavoriteMailManualError(str(e)) from e
 
-    mail_ids = [await _put(site_id, profile_id, who[one], body, shot=shot)
+    mail_ids = [await _put(site_id, profile_id, who[one], body, shot=shot,
+                           author='human')
                 for one in uids]
 
     logger_info(f'[dating] письмо избранным {", ".join(uids)} от анкеты '
@@ -1862,7 +1863,7 @@ async def _seconds(site_id: int, key: str, fallback: int) -> int:
 
 async def _put(site_id: int, profile_id: int, pair: dict, body: str,
                message_id: int = 0, extra: dict = None,
-               shot: int | None = None) -> int:
+               shot: int | None = None, author: str = 'agent') -> int:
     """Кладёт письмо в пул.
 
     ⚠ **Без `INSERT IGNORE`, в отличие от прочих пулов**: уникального ключа на
@@ -1873,6 +1874,10 @@ async def _put(site_id: int, profile_id: int, pair: dict, body: str,
 
     ⚠⚠ `message_id` — номер обмена разговора у соседа; им отмечается доставка в
     момент отправки. Ноль ложится `NULL`: агент промолчал либо строка старая.
+
+    ⚠ `author` — кто написал текст: `agent` или `human` («Письмо руками»). По
+    нему владелец собирает письма живых людей; пустой `message_id` признаком
+    автора не служит (миграция `20261129120000_mail_pool_author.sql`).
     """
     # ⚠ Снимок выбирается **при сборке**, а не при отправке: между ними часы,
     # и человек должен видеть в пуле тот кадр, который уйдёт. ⚠⚠ Просил ли его
@@ -1887,11 +1892,11 @@ async def _put(site_id: int, profile_id: int, pair: dict, body: str,
         await db.execute(
             'INSERT INTO favorite_mail'
             ' (site_id, profile_id, uid, name, photo, body, status,'
-            '  message_id, gallery_file_id)'
-            " VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s)",
+            '  message_id, gallery_file_id, author)'
+            " VALUES (%s, %s, %s, %s, %s, %s, 'draft', %s, %s, %s)",
             (int(site_id), int(profile_id), str(pair['uid']),
              str(pair.get('name') or ''), str(pair.get('photo') or ''), body,
-             int(message_id or 0) or None, int(shot)))
+             int(message_id or 0) or None, int(shot), str(author)))
         mail_id = int(db.lastrowid or 0)
         await db.connection.commit()
 

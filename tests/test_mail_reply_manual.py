@@ -144,10 +144,12 @@ class TestThePutReplacesTheAgentDraft:
         assert got['reply_to'] == number, 'ответ уйдёт не на то письмо панели'
         assert got['message_id'] is None, 'ручному тексту приписан обмен агента'
         async with mysql_get_db_async() as db:
-            await db.execute('SELECT body, status FROM mail_reply WHERE mail_in_id = %s',
-                             (letter,))
+            await db.execute('SELECT body, status, author FROM mail_reply'
+                             ' WHERE mail_in_id = %s', (letter,))
             rows = await db.fetchall()
         assert [(r['body'], r['status']) for r in rows] == [('my own words', 'draft')]
+        # ⚠ Ручной ответ метится `human`: по метке собирают письма живых людей.
+        assert rows[0]['author'] == 'human', 'ручной ответ записан как письмо агента'
 
 
 class TestTheButtonTakesTheReplyRoad:
@@ -280,3 +282,34 @@ class TestTheAgentReplyKeepsItsPhoto:
                                    'body': 'hi', 'attach': photo}, 'mail_reply', 9)
 
         assert got['attach'] == photo, 'снимок ответа агента снова теряется'
+
+
+
+class TestTheFavoriteLetterKnowsItsAuthor:
+    """`favorite_mail.author`: «Письмо руками» — `human`, письмо агента — `agent`."""
+
+    async def _author(self, mail_id: int) -> str:
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT author FROM favorite_mail WHERE id = %s', (mail_id,))
+            return str((await db.fetchone())['author'])
+
+    async def test_the_agent_letter_is_agent_and_the_manual_one_human(self, girl):
+        from src.dating import favorite_mail as fm
+
+        site_id = await _site(girl)
+        pair = {'uid': f'a{uuid.uuid4().hex[:8]}', 'name': 'Him', 'photo': ''}
+
+        agent = await fm._put(site_id, girl, pair, 'agent words', 0, shot=0)
+        human = await fm._put(site_id, girl, pair, 'my words', shot=0, author='human')
+
+        assert await self._author(agent) == 'agent'
+        assert await self._author(human) == 'human'
+
+    def test_the_manual_door_marks_human(self):
+        """«Письмо руками» кладёт строку с `author='human'` — сторож на вызов."""
+        import inspect
+
+        from src.dating.favorite_mail import favorite_mail_manual
+
+        assert "author='human'" in inspect.getsource(favorite_mail_manual), \
+            '«Письмо руками» снова пишется как письмо агента'
