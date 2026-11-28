@@ -524,6 +524,11 @@ async def mailing_edit(mailing_id: int, payload: DatingMailingEdit,
 
     ⚠ **Отправленное не правится.** Журнал отвечает на вопрос «что человек
     получил», и задним числом этот ответ меняться не должен.
+
+    ⚠ Поправленный текст — уже **текст человека**: `author = 'human'`
+    (правило владельца 29.11.2026, сбор писем живых людей). Только при
+    настоящей правке — «открыл и сохранил как было» автора не меняет. ⚠ Метка
+    считается **до** записи тела: MySQL присваивает слева направо.
     """
     row = await _row(mailing_id)
     if row['status'] != 'draft':
@@ -531,8 +536,9 @@ async def mailing_edit(mailing_id: int, payload: DatingMailingEdit,
                             detail='письмо уже ушло — его текст не меняется')
 
     async with mysql_get_db_async() as db:
-        await db.execute('UPDATE mailing SET body = %s WHERE id = %s',
-                         (payload.body, int(mailing_id)))
+        await db.execute("UPDATE mailing SET author = IF(body <> %s, 'human', author),"
+                         ' body = %s WHERE id = %s',
+                         (payload.body, payload.body, int(mailing_id)))
         await db.connection.commit()
 
     return {'result': await _row(mailing_id)}

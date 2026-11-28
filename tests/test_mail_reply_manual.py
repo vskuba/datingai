@@ -313,3 +313,41 @@ class TestTheFavoriteLetterKnowsItsAuthor:
 
         assert "author='human'" in inspect.getsource(favorite_mail_manual), \
             '«Письмо руками» снова пишется как письмо агента'
+
+
+
+class TestAnEditedMailingDraftIsHuman:
+    """Правка черновика рассылки руками — `author = 'human'`; без правки — как было."""
+
+    async def _draft(self, girl) -> int:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'INSERT INTO mailing (site_id, profile_id, uid, name, body, status, error)'
+                " SELECT site_id, id, %s, 'Him', 'agent text', 'draft', '' FROM profile"
+                ' WHERE id = %s', (f'e{uuid.uuid4().hex[:8]}', girl))
+            await db.connection.commit()
+            await db.execute('SELECT LAST_INSERT_ID() AS id')
+            return int((await db.fetchone())['id'])
+
+    async def _author(self, mail_id: int) -> str:
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT author FROM mailing WHERE id = %s', (mail_id,))
+            return str((await db.fetchone())['author'])
+
+    async def test_a_real_edit_marks_human(self, girl, auth_client):
+        mail_id = await self._draft(girl)
+        assert await self._author(mail_id) == 'agent'
+
+        got = await auth_client.put(f'/api/dating/mailing/{mail_id}',
+                                    json={'body': 'my own words'})
+        assert got.status_code == 200, got.text[:200]
+        assert await self._author(mail_id) == 'human'
+
+    async def test_saving_unchanged_keeps_agent(self, girl, auth_client):
+        mail_id = await self._draft(girl)
+
+        got = await auth_client.put(f'/api/dating/mailing/{mail_id}',
+                                    json={'body': 'agent text'})
+        assert got.status_code == 200, got.text[:200]
+        assert await self._author(mail_id) == 'agent', \
+            '«открыл и сохранил» записал письмо агента в человеческие'
