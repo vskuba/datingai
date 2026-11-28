@@ -846,6 +846,40 @@ class TestThePauseBelongsToThePair:
         assert [one['id'] for one in post] == [fresh], \
             'непробованная карточка стоит под чужим отказом, не попытавшись'
 
+    async def test_someone_elses_inbox_refusal_does_not_hold_a_favorite(
+            self, site, profile, post, monkeypatch):
+        """⚠⚠ Правило владельца 29.11.2026: фаворитам пишут сколько угодно.
+        Предел входящих, выбранный письмом **другой** анкеты, непробованную
+        карточку не держит — она идёт к сайту сама; пробованная — ждёт."""
+        await self._favorites_on(0, monkeypatch)
+        await self._online(profile)
+        monkeypatch.setattr(round_, 'mail_wait_uids',
+                            lambda site_id: ['cool-tried', 'cool-fresh'])
+        await _letter(profile, 'favorite_mail', uid='cool-tried', tried=True)
+        fresh = await _letter(profile, 'favorite_mail', uid='cool-fresh')
+
+        await send_round_run(0)
+
+        assert [one['id'] for one in post] == [fresh], \
+            'чужой отказ «ящик полон» держит непробованное письмо фавориту'
+
+    async def test_the_mailing_still_respects_the_inbox_refusal(
+            self, site, profile, post, monkeypatch):
+        """Рассылка — холодное обращение: там остуда держит и непробованное."""
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: ['cool-m'])
+        monkeypatch.setattr(round_, 'mail_wait_fresh_uids', lambda site_id: [])
+        await self._online(profile)
+        held = await _letter(profile, uid='cool-m')
+        # Контроль: незаблокированному адресату рассылка уходит — значит, тест
+        # видит отправку рассылки вообще, а не молчит по чужой причине.
+        free = await _letter(profile, uid='free-m')
+
+        await send_round_run(0)
+
+        sent = [one['id'] for one in post if one['table'] == 'mailing']
+        assert free in sent, 'рассылка не уходит вовсе — тест ничего не проверяет'
+        assert held not in sent, 'рассылка пошла адресату с переполненным ящиком'
+
     async def test_a_mailing_refusal_does_not_hold_favorites(self, site, profile,
                                                             post, monkeypatch):
         """⚠⚠ Решение владельца 26.11.2026: предел, выбранный рассылкой, письма

@@ -108,6 +108,12 @@ SEND_ROUND_GAP_SEC = 2.0
 # уходит своим кругом, не дожидаясь соседей. Тем, у кого срок сайтный; у избранных
 # `None` — их время живёт в условии выборки
 # (`favorite_mail_pairs_busy_sql` в `_oldest`), а не в замке на сайт.
+# Пулы, где остуда адресата держит только **пробованную** карточку: пишут
+# контакту (избранному или ответившему), и предел входящих, выбранный письмом
+# **другой** анкеты, к этой не относится (правило владельца 29.11.2026).
+# Рассылка — холодное обращение: там чужой отказ честно предупреждает.
+SEND_COOL_OWN_TRY = ('favorite_mail', 'mail_reply')
+
 _POOLS = (
     ('reply_send_on', 'mail_reply', 'reply_every', 'ответов'),
     ('favorite_mail_send_on', 'favorite_mail', None, 'писем избранным'),
@@ -331,7 +337,10 @@ async def send_card_wait(site_id: int, table: str,
         # ⚠ Пауза анкеты — только пробованной карточке: непробованную очередь
         # пропускает мимо паузы (`_oldest`), и «ждёт» здесь было бы неправдой.
         why = paused.get(profile_id, '') if row.get('try_at') else ''
-        if not why and uid in cooling:
+        # ⚠ Остуда адресата у фаворитов — тоже только пробованной карточке
+        # (`SEND_COOL_OWN_TRY`): чужой отказ этой не приговор.
+        if not why and uid in cooling and (row.get('try_at')
+                                           or str(table) not in SEND_COOL_OWN_TRY):
             why = mail_wait_skip(mail_wait_left(int(site_id), uid))
         if not why:
             held = busy.get((profile_id, uid))
@@ -582,7 +591,8 @@ async def _cooling_wait(site_id: int, table: str) -> str:
             await db.execute(
                 f'SELECT COUNT(*) AS free FROM {table}'
                 f" WHERE site_id = %s AND status = 'draft' AND error = ''"
-                f'   AND uid NOT IN ({holes})',
+                + (f'   AND (try_at IS NULL OR uid NOT IN ({holes}))'
+                   if table in SEND_COOL_OWN_TRY else f'   AND uid NOT IN ({holes})'),
                 (int(site_id), *cooling))
             row = dict((await db.fetchone()) or {})
     except Exception as e:
@@ -876,8 +886,16 @@ async def _oldest(site_id: int, table: str) -> dict | None:
     if paused:
         busy += (' AND (m.try_at IS NULL OR m.profile_id NOT IN (%s))'
                  % ', '.join(str(int(one)) for one in paused))
-    cool = (' AND m.uid NOT IN (%s)' % ', '.join(['%s'] * len(cooling))
-            if cooling else '')
+    # ⚠⚠ **Фаворитам остуда — только пробованному** (правило владельца
+    # 29.11.2026): пределы входящих у сайта считаются для холодных писем, а
+    # контакту — избранному, ответившему — анкета пишет сколько угодно. Отказ,
+    # полученный **другой** анкетой, этой ничего не говорит: непробованная
+    # карточка идёт к сайту сама хоть раз и встаёт под остуду на своём отказе.
+    cool = ''
+    if cooling:
+        holes = ', '.join(['%s'] * len(cooling))
+        cool = (f' AND (m.try_at IS NULL OR m.uid NOT IN ({holes}))'
+                if table in SEND_COOL_OWN_TRY else f' AND m.uid NOT IN ({holes})')
 
     # ⚠⚠ **Рассылка не уходит тому, кто за это время ответил письмом.**
     #
