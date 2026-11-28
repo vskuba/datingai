@@ -238,6 +238,27 @@ def mail_in_body_for_agent(body: str, about: str) -> str:
     return f'{body}\n\n{MAIL_IN_SHOT_TITLE}\n{about}'.strip()
 
 
+def mail_in_body_text(raw) -> str:
+    """Тело письма с сайта → обычный текст: `<br/>` в переносы, сущности в знаки.
+
+    ## ⚠⚠ Сайт отдаёт тело **HTML-ом**, а читают его как текст
+
+    Ladadate кладёт в `Body` разметку: переносы — `<br/>`, апостроф — `&#39;`,
+    кавычки — `&quot;`. Окно разговора показывало это сырыми знаками («I&#39;m»,
+    «<br/><br/>»), и то же читал агент (Mark → Yana, 28.11.2026). Чинится **на
+    входе**, как эмодзи: одна функция на забор и на правку накопленного.
+
+    ⚠ Прочие теги не трогаем: письмо — текст человека, и «<3» или «<_<» в нём
+    законны; вырезать «всё в угловых скобках» значило бы резать сам текст.
+    """
+    import html
+    import re
+
+    text = re.sub(r'(?i)<br\s*/?>', '\n', str(raw or ''))
+
+    return html.unescape(text).strip()
+
+
 def mail_in_attach_url(said, sender_uid: str) -> str:
     """Рабочий адрес вложения из того, что прислал сайт. Нет вложения — пусто.
 
@@ -399,8 +420,9 @@ async def _body(profile: dict, base: str, secret: str,
         return '', ''
 
     # ⚠ Эмодзи к одному виду: письмо приходит тем же путём, что и всё снаружи.
+    # ⚠ И из HTML в текст: сайт отдаёт тело с `<br/>` и сущностями (`&#39;`).
     text = text_emoji_same(
-        str(answer.get(MAIL_IN_BODY) or ''))[:MAIL_IN_BODY_MAX]
+        mail_in_body_text(answer.get(MAIL_IN_BODY)))[:MAIL_IN_BODY_MAX]
 
     return text, mail_in_attach_url(answer.get(MAIL_IN_ATTACH), sender_uid)
 
