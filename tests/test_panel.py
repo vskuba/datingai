@@ -54,8 +54,14 @@ PAGE = """
 
 
 @pytest.fixture
-async def panel_site(auth_client):
-    """Сайт с заданной панелью. Что завела, то и убрала."""
+async def panel_site(auth_client, monkeypatch):
+    """Сайт с заданной панелью. Что завела, то и убрала.
+
+    ⚠ Придержка входа живёт в Redis — здесь он свой на каждый тест: общий
+    оставил бы придержку соседнего теста и молча запретил бы вход следующему.
+    """
+    fake = _FakeRedis()
+    monkeypatch.setattr(panel, 'redis_conn_get', lambda: fake)
     before = ((await auth_client.get(f'/api/dating/site/{SITE}')).json()
               ['result']['settings'])
 
@@ -271,6 +277,67 @@ class TestKeep:
         assert got['status'] == 'online'
 
 
+class TestLoginHold:
+    """⚠⚠ Неудачный вход придерживает следующие: панель считает попытки.
+
+    28→29.11.2026 круг заводил вход в панель Step2Love каждые пять минут при
+    живой блокировке «exceeded the login attempt limit» — двести входов за ночь.
+    """
+
+    async def test_failed_login_holds_the_next_one(self, panel_site, monkeypatch):
+        logins = []
+
+        async def _login(site_id):
+            logins.append(int(site_id))
+
+            return {'status': 'error', 'error': 'сценарий встал на шаге 6'}
+
+        monkeypatch.setattr(panel, '_row', _row_with({'panel_state': _state()}))
+        monkeypatch.setattr(panel, 'http_heartbeat_check',
+                            _answer({'status': 'offline', 'error': 'не признала', 'ms': 1}))
+        monkeypatch.setattr(panel, 'panel_login', _login)
+
+        first = await panel_keep(SITE)
+        second = await panel_keep(SITE)
+
+        assert logins == [SITE], 'второй заход круга снова вошёл в панель'
+        assert first['logged_in'] is True and 'через 60 мин' in first['error']
+        assert second['logged_in'] is False and 'придержан' in second['error']
+
+    async def test_hold_doubles_and_stops_at_a_day(self, panel_site):
+        conn = panel.redis_conn_get()
+        got = []
+        for _ in range(8):
+            got.append(panel._login_hold(SITE))
+            conn.delete(panel.PANEL_LOGIN_HOLD_KEY.format(id=SITE))
+
+        assert got == [3600, 7200, 14400, 28800, 57600, 86400, 86400, 86400]
+
+    async def test_login_that_panel_does_not_accept_holds_too(self, panel_site,
+                                                               monkeypatch):
+        """Сценарий прошёл, а панель сессию не признала — тоже неудача."""
+        monkeypatch.setattr(panel, '_row', _row_with({'panel_state': _state()}))
+        monkeypatch.setattr(panel, 'http_heartbeat_check',
+                            _answer({'status': 'offline', 'error': 'не признала', 'ms': 1}))
+        monkeypatch.setattr(panel, 'panel_login',
+                            lambda site_id: _ok({'status': 'ok', 'error': ''}))
+
+        await panel_keep(SITE)
+
+        assert panel._login_held(SITE) > 0
+
+    async def test_online_releases_the_hold(self, panel_site, monkeypatch):
+        panel._login_hold(SITE)
+        monkeypatch.setattr(panel, '_row', _row_with({'panel_state': _state()}))
+        monkeypatch.setattr(panel, 'http_heartbeat_check',
+                            _answer({'status': 'online', 'error': '', 'ms': 1}))
+
+        await panel_keep(SITE)
+
+        assert panel._login_held(SITE) == 0
+        assert panel.redis_conn_get().get(panel.PANEL_LOGIN_FAILS_KEY.format(id=SITE)) is None
+
+
 class TestRoot:
     """Корень панели: от него строятся адреса её страниц."""
 
@@ -408,6 +475,38 @@ async def _panel_wipe() -> None:
 
 
 # ── Подмены ──────────────────────────────────────────────────────────────────
+
+class _FakeRedis:
+    """Redis ровно на то, что просит придержка входа: incr, expire, set, ttl, delete."""
+
+    def __init__(self):
+        self.store: dict = {}
+        self.ttls: dict = {}
+
+    def incr(self, key):
+        self.store[key] = int(self.store.get(key) or 0) + 1
+
+        return self.store[key]
+
+    def expire(self, key, seconds):
+        self.ttls[key] = int(seconds)
+
+    def set(self, key, value, ex=None):
+        self.store[key] = value
+        self.ttls[key] = int(ex) if ex else -1
+
+    def get(self, key):
+        return self.store.get(key)
+
+    def ttl(self, key):
+        return self.ttls.get(key, -1) if key in self.store else -2
+
+    def delete(self, *keys):
+        for key in keys:
+            self.store.pop(key, None)
+            self.ttls.pop(key, None)
+
+
 
 def _state() -> str:
     """Снятое состояние браузера с cookie нужного хоста."""

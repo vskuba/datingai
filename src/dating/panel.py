@@ -51,6 +51,7 @@ import json
 
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
+from redis_.redis_ import redis_conn_get
 
 from http_.http_heartbeat import (http_heartbeat_check, http_heartbeat_client,
                                   http_heartbeat_cookies)
@@ -76,6 +77,18 @@ PANEL_EVERY_DEFAULT = 300
 
 # Длина строки отказа: столько же, сколько в колонке.
 PANEL_ERROR_MAX = 500
+
+# ⚠⚠ Придержка входа после неудачи — круг больше не входит сам, пока она жива.
+# Панель **считает попытки входа**: 26.11.2026 Step2Love ответил «You have exceeded
+# the login attempt limit», и круг продолжал заводить сценарий каждые пять минут —
+# за одну ночь 28→29.11 ушло двести входов, то есть блокировку продлевали мы сами.
+# Срок растёт вдвое с каждой неудачей подряд: одна икота стоит часа, блокировка
+# — суток. Снимает её любой ответ панели «online» (`panel_check`), а кнопка
+# «войти сейчас» её не спрашивает: там решает человек.
+PANEL_LOGIN_HOLD_KEY = 'dating:panel:login:hold:{id}'
+PANEL_LOGIN_FAILS_KEY = 'dating:panel:login:fails:{id}'
+PANEL_LOGIN_HOLD_FIRST = 3600
+PANEL_LOGIN_HOLD_MAX = 86400
 
 
 async def panel_show(site_id: int) -> dict:
@@ -157,6 +170,9 @@ async def panel_check(site_id: int) -> dict:
 
     await _save(site_id, answer)
 
+    if answer.get('status') == 'online':
+        _login_release(site_id)
+
     return answer
 
 
@@ -228,22 +244,40 @@ async def panel_keep(site_id: int) -> dict:
     ⚠ **Вход заводим только на `offline`.** `error` значит, что до панели не
     достучались, и гонять из-за этого браузер соседа — платить минутой Chromium за
     чужую сетевую икоту. Круг придёт снова через `admin_every`.
+
+    ⚠⚠ **И только без придержки** (`PANEL_LOGIN_HOLD_KEY`): неудачный вход ставит
+    её на срок, растущий вдвое с каждой неудачей подряд, — панель считает попытки,
+    и вход каждые пять минут продлевал её блокировку сам.
     """
     answer = await panel_check(site_id)
     if answer['status'] != 'offline':
         return {**answer, 'logged_in': False}
 
+    left = _login_held(site_id)
+    if left:
+        return {**answer, 'logged_in': False,
+                'error': (f"{answer.get('error') or 'панель не признала вход'}; "
+                          f'вход после неудачи придержан ещё на {left // 60} мин')}
+
     logger_info(f'[dating] панель сайта #{site_id} не признала вход — захожу сценарием')
 
     login = await panel_login(site_id)
     if login['status'] != 'ok':
-        return {'status': 'error', 'error': login['error'], 'ms': 0, 'logged_in': True}
+        hold = _login_hold(site_id)
+
+        return {'status': 'error', 'ms': 0, 'logged_in': True,
+                'error': f"{login['error']}; следующий вход не раньше чем через "
+                         f'{hold // 60} мин'}
 
     # Спрашиваем ещё раз, и это не перестраховка: сценарий отчитывается о **своих**
     # шагах, а не о том, признала ли панель сессию. У анкет это уже ловило неверный
     # пароль — сценарий проходил, состояние приходило пустым, а карточка выглядела
     # рабочей до первой попытки что-нибудь сделать.
-    return {**await panel_check(site_id), 'logged_in': True}
+    after = await panel_check(site_id)
+    if after['status'] != 'online':
+        _login_hold(site_id)
+
+    return {**after, 'logged_in': True}
 
 
 async def panel_sites() -> list[int]:
@@ -411,3 +445,52 @@ async def _config(site_id: int) -> dict:
     return {'base': base,
             'alive': [{'path': path, 'method': 'GET', 'ok_mark': mark,
                        'no_redirect': True}]}
+
+
+def _login_held(site_id: int) -> int:
+    """Сколько секунд ещё придержан вход круга; `0` — можно входить.
+
+    ⚠ Спросить не удалось — **придержан**: сомнение решается бездействием, как
+    у слота круга (`round_slot_due`). Лишний вход в панель, считающую попытки,
+    дороже пропущенного.
+    """
+    try:
+        left = int(redis_conn_get().ttl(PANEL_LOGIN_HOLD_KEY.format(id=int(site_id))))
+    except Exception as e:
+        logger_info(f'[dating] придержка входа в панель #{site_id} не прочиталась: {e}')
+
+        return PANEL_LOGIN_HOLD_FIRST
+
+    return max(left, 0)
+
+
+def _login_hold(site_id: int) -> int:
+    """Ставит придержку после неудачного входа; срок вдвое за каждую неудачу подряд.
+
+    Returns:
+        int: срок придержки, секунды.
+    """
+    hold = PANEL_LOGIN_HOLD_FIRST
+    try:
+        conn = redis_conn_get()
+        fails_key = PANEL_LOGIN_FAILS_KEY.format(id=int(site_id))
+        fails = int(conn.incr(fails_key))
+        conn.expire(fails_key, PANEL_LOGIN_HOLD_MAX * 2)
+        hold = min(PANEL_LOGIN_HOLD_FIRST * 2 ** min(fails - 1, 10), PANEL_LOGIN_HOLD_MAX)
+        conn.set(PANEL_LOGIN_HOLD_KEY.format(id=int(site_id)), fails, ex=hold)
+    except Exception as e:
+        logger_info(f'[dating] придержка входа в панель #{site_id} не поставилась: {e}')
+
+    logger_info(f'[dating] вход в панель #{site_id} не удался — круг придержан на '
+                f'{hold // 60} мин')
+
+    return hold
+
+
+def _login_release(site_id: int) -> None:
+    """Панель признала сессию — счёт неудач и придержка снимаются."""
+    try:
+        redis_conn_get().delete(PANEL_LOGIN_HOLD_KEY.format(id=int(site_id)),
+                                PANEL_LOGIN_FAILS_KEY.format(id=int(site_id)))
+    except Exception as e:
+        logger_info(f'[dating] придержка входа в панель #{site_id} не снялась: {e}')
