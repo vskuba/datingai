@@ -337,6 +337,29 @@ class TestTheLetterSurvives:
         assert mail_wait_uids(SITE) == [], 'остуда записана по чужому отказу'
 
 
+class TestTooManyRequestsWaits:
+    """⚠⚠ «Слишком часто» — временный отказ учётки, а не смерть письма.
+
+    Карточка фаворита 52 → Jim (29.11.2026) получила его в 06:30, причина легла в
+    `error`, и круг к ней больше не вернулся.
+    """
+
+    async def test_the_draft_stays_clean_and_nobody_cools(self, site_api, letter,
+                                                          profile):
+        site_api.refuse(403, {'Error': 'Too many requests',
+                              'Reason': 'ERROR_TOO_MANY_REQUESTS'}, on='check-send')
+
+        with pytest.raises(DatingMailWaitError) as got:
+            await mail_send_one(letter, profile, SITE_API_FAKE_BASE,
+                                SITE_API_FAKE_PASSWORD)
+
+        row = await _row(letter['id'])
+        assert row['status'] == 'draft' and row['error'] == '', \
+            'временный отказ похоронил письмо'
+        assert 'цело' in str(got.value), got.value
+        assert mail_wait_uids(SITE) == [], 'частота учётки остудила получателя'
+
+
 class TestTheOneDoor:
     """⚠⚠ Решение «портить ли письмо» живёт в одной двери на пять дорог."""
 

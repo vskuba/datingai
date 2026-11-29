@@ -380,7 +380,7 @@ class TestSendRefused:
         with pytest.raises(DatingMailSendError) as got:
             await _send(letter, profile)
 
-        assert 'слишком часто' in str(got.value), 'код отказа не превратился во фразу'
+        assert 'не дал разрешения' in str(got.value), 'отказ не превратился во фразу'
         assert not site_api.sent, 'письмо ушло, хотя разрешения не было'
 
     async def test_letter_stays_in_the_pool(self, site_api, letter, profile):
@@ -398,7 +398,7 @@ class TestSendRefused:
         row = await _row(letter['id'])
 
         assert row['status'] == 'draft', 'неудача унесла письмо из пула'
-        assert 'слишком часто' in row['error'], 'причина не записана в письмо'
+        assert 'не дал разрешения' in row['error'], 'причина не записана в письмо'
 
     async def test_retry_after_failure_works(self, site_api, letter, profile):
         """И повторить можно: ради этого письмо и остаётся в пуле."""
@@ -650,7 +650,7 @@ class TestDeliveryIsRecorded:
 
         assert mine, 'о неудаче в журнале ни строки'
         assert mine[0]['level'] == 'fail', 'неудача записана не как отказ'
-        assert 'слишком часто' in mine[0]['text'], 'причина в журнал не попала'
+        assert 'не дал разрешения' in mine[0]['text'], 'причина в журнал не попала'
 
     async def test_journal_names_the_addressee(self, site_api, letter, profile):
         """Адресат в строке журнала — по имени, а не по номеру: номер в ленте среди
@@ -721,7 +721,7 @@ class TestDeliveryTab:
 
         assert mine, 'неудавшаяся отправка на «Доставку» не попала'
         assert mine['status'] == 'draft', 'письмо всё-таки унесли из пула'
-        assert 'слишком часто' in mine['error'], 'причина до страницы не доехала'
+        assert 'не дал разрешения' in mine['error'], 'причина до страницы не доехала'
 
     async def test_untouched_draft_stays_out(self, auth_client, letter):
         """⚠ А нетронутый черновик — **не показываем**: он ещё не доставлялся, и

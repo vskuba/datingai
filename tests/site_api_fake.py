@@ -233,9 +233,11 @@ class SiteApiFake:
 
         if '/messages/check-send/' in path:
             uid = path.rsplit('/', 1)[-1]
+            # ⚠ Вечный отказ, а не «слишком часто»: тот с 29.11.2026 — ожидание
+            # (`mail_send._too_fast_check`), и письмо по нему не портится.
             if uid in self.no_send:
-                return self._json(403, {'Error': 'Too many requests',
-                                        'Reason': 'ERROR_TOO_MANY_REQUESTS'})
+                return self._json(403, {'Error': 'Sending is not allowed',
+                                        'Reason': 'ERROR_SEND_NOT_ALLOWED'})
 
             if uid in self.full:
                 # Слово в слово живой ответ — на нём стоит разбор остуды.

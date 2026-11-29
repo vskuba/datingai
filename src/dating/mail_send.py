@@ -162,6 +162,12 @@ MAIL_SEND_HISTORY_TABLES = ('intention_mail',)
 # верно по смыслу, но видно со стороны ровно как частота.
 MAIL_SEND_GAP_TABLES = ('mail_reply', 'favorite_mail', 'intention_mail')
 
+# Примета «учётка анкеты спрашивает слишком часто». ⚠⚠ Временный отказ, и не про
+# получателя: сайт держит учётку несколько секунд. Прежде он ложился письму в
+# `error`, и круг к такому письму больше не возвращался — карточка фаворита
+# 52 → Jim простояла так с 06:30 29.11.2026.
+MAIL_SEND_TOO_FAST = 'ERROR_TOO_MANY_REQUESTS'
+
 # Пулы, письмо которых может уйти **со снимком**.
 #
 # ⚠⚠⚠ **Рассылка здесь с 04.11.2026, и прежний довод против неё отпал.**
@@ -384,6 +390,8 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
         await mail_statistic_note(int(profile.get('site_id') or 0),
                                  int(profile.get('id') or 0), uid, table, str(e))
 
+        _too_fast_check(str(e), e.raw)
+
         # ⚠⚠ **Сперва временная причина, и только потом вечная.** «У него
         # переполнен ящик за этот час» — это 1392 отказа из 1463 на живом проде, и
         # до появления остуды каждый такой отказ хоронил письмо навсегда: причина
@@ -417,6 +425,8 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
             payload=_payload(check_id, uid, body, reply_to, attach),
             method='POST', door=REQUEST_SEND)
     except DatingSiteApiError as e:
+        _too_fast_check(str(e), e.raw)
+
         # ⚠ Та же развилка, что и у разрешения: ящик получателя мог переполниться
         # между двумя шагами — их разделяют доли секунды, но предел считает не
         # только нас. Правило одно на оба отказа.
@@ -1017,3 +1027,14 @@ async def _answer_keep(letter: dict, error, table: str) -> None:
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] ответ сайта письму #{letter.get("id")} не записан: {e}')
+
+
+def _too_fast_check(said: str, raw: str = '') -> None:
+    """«Слишком часто» — письмо ждёт следующего захода, чистым и без остуды.
+
+    ⚠ Остуду получателю не ставим: виновата частота учётки, а не его ящик.
+    """
+    if MAIL_SEND_TOO_FAST.lower() in str(said or '').lower():
+        raise DatingMailWaitError(
+            'письмо ждёт: сайт просит подождать — слишком часто. Повторим '
+            'следующим заходом — письмо цело и остаётся в пуле', raw)
