@@ -406,7 +406,7 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
         # (`mail_wait.py`), и письмо ему — это вызов `dating_talk`, то есть до
         # четырёх обращений к модели. Платить за черновик, который пролежит час
         # и уйдёт отбору «он уже не в сети», незачем.
-        left = mail_wait_left(site_id, uid)
+        left = mail_wait_left(site_id, uid, 'favorite_mail')
         if left:
             skipped += 1
             _reason(reasons, f'{_addressee(pair)}: {mail_wait_skip(left)}')

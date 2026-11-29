@@ -391,7 +391,8 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
         left = (mail_wait_girl_mark(int(profile.get('site_id') or 0),
                                     int(profile.get('id') or 0), str(e),
                                     table)
-                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e)))
+                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e),
+                                  table))
         if left:
             raise DatingMailWaitError(mail_wait_words(str(e), left), e.raw)
 
@@ -422,7 +423,8 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
         left = (mail_wait_girl_mark(int(profile.get('site_id') or 0),
                                     int(profile.get('id') or 0), str(e),
                                     table)
-                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e)))
+                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e),
+                                  table))
         if left:
             raise DatingMailWaitError(mail_wait_words(str(e), left), e.raw)
 

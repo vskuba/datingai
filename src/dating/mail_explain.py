@@ -99,14 +99,17 @@ async def mail_explain(profile_id: int, uid: str,
     flags = await _flags(site_id)
     # ⚠ Остуда спрашивается **один раз**: её читают обе части, и два чтения ради
     # одного числа дали бы два разных мгновения.
-    cooling = mail_wait_left(site_id, uid)
+    cooling = mail_wait_left(site_id, uid, 'mail_reply')
+    # ⚠⚠ Остуда у каждого пула своя (`mail_wait._cool_key`): рассылка не имеет
+    # отношения к письмам фаворитам, и окно спрашивает каждое занятие о своей.
+    cooling_fav = mail_wait_left(site_id, uid, 'favorite_mail')
 
     # ⚠ Обе части — **локальными переменными до словаря**: `_next` сравнивает их
     # между собой, и ему нужны обе готовыми.
     reply = await _reply(site_id, profile_id, uid, pair, flags, cooling,
                          offset_hours)
     favorite = await _favorite(site_id, profile_id, uid, pair, last, flags,
-                               cooling, offset_hours)
+                               cooling_fav, offset_hours)
 
     return {
         'site_id': site_id,
@@ -115,7 +118,7 @@ async def mail_explain(profile_id: int, uid: str,
         'block': {'is': bool(pair.get('block_mark') is not None),
                   'mark': str(pair.get('block_mark') or ''),
                   'channel': str(pair.get('block_channel') or '')},
-        'cooling_sec': cooling,
+        'cooling_sec': max(cooling, cooling_fav),
         'reply': reply,
         'favorite': favorite,
         'next': _next(reply, favorite),

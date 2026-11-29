@@ -63,7 +63,7 @@ def no_wait(monkeypatch):
     `round_mem_due` держит состояние между тестами в модуле, и нечищеная
     учётка отдавала бы следующий тест тому же письму.
     """
-    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
     round_._sent_at.clear()
 
     yield
@@ -318,9 +318,9 @@ class TestWaitReasons:
         assert '00:00 UTC' in wait[1], 'срок паузы анкеты не назван'
 
     async def test_a_cooling_recipient_is_named(self, monkeypatch):
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: ['u1'])
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': ['u1'])
         monkeypatch.setattr(round_, 'mail_wait_left',
-                            lambda site_id, uid: 3600)
+                            lambda site_id, uid, table='mailing': 3600)
 
         wait = await send_card_wait(SITE, 'mailing',
                                     [{'id': 1, 'profile_id': 1, 'uid': 'u1'}])
@@ -332,7 +332,7 @@ class TestWaitReasons:
             return {(4242, 'u1'): {'left': 5400, 'gap': 7200}}
 
         monkeypatch.setattr('src.dating.favorite_mail._pairs_busy', busy)
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
 
         wait = await send_card_wait(SITE, 'favorite_mail',
                                     [{'id': 1, 'profile_id': 4242,

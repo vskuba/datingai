@@ -503,7 +503,7 @@ class TestPoolCeiling:
         import src.dating.mailing_round as mr
 
         await pool(5)
-        monkeypatch.setattr(mr, 'mail_wait_uids', lambda site_id: ['tst-draft-0', 'tst-draft-1'])
+        monkeypatch.setattr(mr, 'mail_wait_uids', lambda site_id, table='mailing': ['tst-draft-0', 'tst-draft-1'])
         monkeypatch.setattr(mr, 'mail_wait_fresh_uids', lambda site_id: ['tst-draft-2'])
         monkeypatch.setattr(mr, 'mail_wait_girls', lambda site_id, table='mailing': [])
 

@@ -249,7 +249,7 @@ class TestCoverageCountsOnlyWriters:
         monkeypatch.setattr(mailing, '_talked', self._stub(set()))
         monkeypatch.setattr(mailing, '_mail_answered', self._stub(set()))
         monkeypatch.setattr(mailing, 'block_pairs', self._stub(set()))
-        monkeypatch.setattr(mailing, 'mail_wait_uids', lambda site_id: [])
+        monkeypatch.setattr(mailing, 'mail_wait_uids', lambda site_id, table='mailing': [])
         monkeypatch.setattr(mail_var, 'mail_var_rows', self._stub([]))
 
         done = await mailing.mailing_make(

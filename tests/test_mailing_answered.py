@@ -128,7 +128,7 @@ def post(monkeypatch):
     monkeypatch.setattr(round_, '_sent_at', {})
     # ⚠ Остуды нет: очередь спрашивает список остывших получателей, а живого Redis
     # у сюиты с хоста нет. Про саму остуду есть свой файл (`test_mail_wait.py`).
-    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
 
     return sent
 

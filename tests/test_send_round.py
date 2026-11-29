@@ -136,7 +136,7 @@ def post(monkeypatch):
     # (`mail_wait_uids`), а живого Redis у сюиты с хоста нет — его адрес в `.env`
     # внутренний. Про саму остуду есть свой файл (`test_mail_wait.py`); здесь она
     # должна просто не мешать.
-    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
 
     return sent
 
@@ -854,7 +854,7 @@ class TestThePauseBelongsToThePair:
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
         monkeypatch.setattr(round_, 'mail_wait_uids',
-                            lambda site_id: ['cool-tried', 'cool-fresh'])
+                            lambda site_id, table='mailing': ['cool-tried', 'cool-fresh'])
         await _letter(profile, 'favorite_mail', uid='cool-tried', tried=True)
         fresh = await _letter(profile, 'favorite_mail', uid='cool-fresh')
 
@@ -866,7 +866,7 @@ class TestThePauseBelongsToThePair:
     async def test_the_mailing_still_respects_the_inbox_refusal(
             self, site, profile, post, monkeypatch):
         """Рассылка — холодное обращение: там остуда держит и непробованное."""
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: ['cool-m'])
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': ['cool-m'])
         monkeypatch.setattr(round_, 'mail_wait_fresh_uids', lambda site_id: [])
         await self._online(profile)
         held = await _letter(profile, uid='cool-m')
@@ -1144,7 +1144,7 @@ class TestMailingTakesTurnsAndWaitsCheap:
 
         monkeypatch.setattr(round_, '_send', _wait)
         monkeypatch.setattr(round_, '_sent_at', {})
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
         await _letter(profile)
 
         assert (await send_round_run(0))['waited'] == 1

@@ -320,7 +320,7 @@ async def send_card_wait(site_id: int, table: str,
     # карточка и шапка пула говорят об одном отказе одними словами
     # (`mail_wait_girl_words`), а не двумя записями одного правила.
     paused = mail_wait_girl_words(int(site_id), str(table))
-    cooling = {str(one) for one in mail_wait_uids(int(site_id))}
+    cooling = {str(one) for one in mail_wait_uids(int(site_id), str(table))}
 
     busy: dict = {}
     offline: set[int] = set()
@@ -342,7 +342,7 @@ async def send_card_wait(site_id: int, table: str,
         # (`SEND_COOL_OWN_TRY`): чужой отказ этой не приговор.
         if not why and uid in cooling and (row.get('try_at')
                                            or str(table) not in SEND_COOL_OWN_TRY):
-            why = mail_wait_skip(mail_wait_left(int(site_id), uid))
+            why = mail_wait_skip(mail_wait_left(int(site_id), uid, str(table)))
         if not why:
             held = busy.get((profile_id, uid))
             if held:
@@ -580,7 +580,7 @@ async def _cooling_wait(site_id: int, table: str) -> str:
     ⚠ Спрашивает **тем же списком**, которым отбирает круг (`mail_wait_uids`):
     ответ «почему стоим» обязан считаться тем же кодом, что решает за круг.
     """
-    cooling = mail_wait_uids(site_id)
+    cooling = mail_wait_uids(site_id, table)
     if not cooling or not any(one[1] == str(table) for one in _POOLS):
         return ''
 
@@ -860,7 +860,9 @@ async def _oldest(site_id: int, table: str) -> dict | None:
     #
     # ⚠ Список берём у `mail_wait`, а не считаем здесь: его же читает набор пула,
     # и две копии правила разошлись бы на первой правке.
-    cooling = mail_wait_uids(site_id)
+    # ⚠⚠ Остуда — **своего пула** (`mail_wait._cool_key`): рассылка не имеет
+    # отношения к письмам фаворитам (владелец 29.11.2026).
+    cooling = mail_wait_uids(site_id, table)
     # ⚠ Рассылке — ещё и те, кому письмо дошло за последний час: удача выбирает
     # его часовую норму, и следующая анкета упиралась бы в отказ
     # (`mail_wait.MAIL_WAIT_FRESH_KEY`). Прочим пулам — нет: там ждут ответа.

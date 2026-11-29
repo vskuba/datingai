@@ -258,6 +258,28 @@ class TestTheListWorks:
         assert mail_wait_uids(SITE) == [], 'истёкшая остуда не вымелась'
 
 
+class TestMailingAndFavoritesAreApart:
+    """⚠⚠ Рассылка не имеет отношения к письмам фаворитам (владелец 29.11.2026).
+
+    Отказ «его ящик полон», полученный рассылкой, не остужает получателя для
+    писем фаворитам — и наоборот: остуда своя у каждого пула.
+    """
+
+    def test_a_mailing_refusal_does_not_cool_favorites(self):
+        mail_wait_mark(SITE, '812886', HOURLY, 'mailing')
+
+        assert '812886' in mail_wait_uids(SITE, 'mailing')
+        assert mail_wait_uids(SITE, 'favorite_mail') == []
+        assert mail_wait_left(SITE, '812886', 'favorite_mail') == 0
+
+    def test_a_favorite_refusal_does_not_cool_mailing(self):
+        mail_wait_mark(SITE, '812886', HOURLY, 'favorite_mail')
+
+        assert mail_wait_left(SITE, '812886', 'favorite_mail') > 0
+        assert mail_wait_uids(SITE) == [], 'отказ фаворита остудил рассылку'
+        assert mail_wait_left(SITE, '812886') == 0
+
+
 class TestTheLetterSurvives:
     """⚠⚠ Ради этого всё и затевалось: письмо остаётся в пуле живым."""
 

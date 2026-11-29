@@ -195,7 +195,7 @@ class TestCardWaitAsksTheSameDoor:
         monkeypatch.setattr(
             round_, 'mail_wait_girl_words',
             lambda site_id, table=None: {paused_girl: f'{MAIL_WAIT_GIRL_CHIP} до 00:00 UTC'})
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id: [])
+        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
 
         wait = await send_card_wait(SITE, 'favorite_mail',
                                     [{'id': 1, 'profile_id': paused_girl,

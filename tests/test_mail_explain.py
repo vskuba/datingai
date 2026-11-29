@@ -77,7 +77,7 @@ def cooling(monkeypatch):
     """
     def _set(seconds: int) -> None:
         monkeypatch.setattr(explain, 'mail_wait_left',
-                            lambda site_id, uid: int(seconds))
+                            lambda site_id, uid, table='mailing': int(seconds))
 
     return _set
 

@@ -109,13 +109,18 @@ MAIL_WAIT_MARKS = (
 MAIL_WAIT_KEEP = 3 * 24 * 3600 + 3600
 
 
-def mail_wait_mark(site_id: int, uid: str, said: str) -> int:
+def mail_wait_mark(site_id: int, uid: str, said: str,
+                   table: str = 'mailing') -> int:
     """Заносит остуду, если сайт отказал именно по временной причине.
 
     Args:
         site_id: сайт-закладка.
         uid: номер получателя на сайте.
         said: ответ сайта словами — то, что вернул `site_api`.
+        table: пул, в котором отказ получен. ⚠⚠ Остуда **своя у каждого пула**
+            (`_cool_key`): рассылка не имеет отношения к письмам фаворитам
+            (владелец 29.11.2026), и отказ «его ящик полон», полученный
+            рассылкой, карточку фаворита не держит — и наоборот.
 
     Returns:
         int: на сколько секунд человек остыл. **Ноль — примета не наша**, и
@@ -140,7 +145,7 @@ def mail_wait_mark(site_id: int, uid: str, said: str) -> int:
 
     try:
         conn = redis_conn_get()
-        key = MAIL_WAIT_KEY.format(site_id=site_id)
+        key = _cool_key(site_id, table)
         conn.zadd(key, {uid: time.time() + wait})
         conn.expire(key, MAIL_WAIT_KEEP)
     except Exception as e:
@@ -156,14 +161,14 @@ def mail_wait_mark(site_id: int, uid: str, said: str) -> int:
     return wait
 
 
-def mail_wait_left(site_id: int, uid: str) -> int:
-    """Сколько секунд этому человеку ещё не пишем. Ноль — можно писать."""
+def mail_wait_left(site_id: int, uid: str, table: str = 'mailing') -> int:
+    """Сколько секунд этому человеку ещё не пишем **из этого пула**. Ноль — можно."""
     site_id, uid = int(site_id or 0), str(uid or '').strip()
     if not site_id or not uid:
         return 0
 
     try:
-        until = redis_conn_get().zscore(MAIL_WAIT_KEY.format(site_id=site_id), uid)
+        until = redis_conn_get().zscore(_cool_key(site_id, table), uid)
     except Exception as e:
         logger_info(f'[dating] остуда получателя не спросилась: {e}')
 
@@ -172,8 +177,8 @@ def mail_wait_left(site_id: int, uid: str) -> int:
     return max(0, int(float(until) - time.time())) if until else 0
 
 
-def mail_wait_uids(site_id: int) -> list[str]:
-    """Кто сейчас остывает у этого сайта. Пусто — писать можно всем.
+def mail_wait_uids(site_id: int, table: str = 'mailing') -> list[str]:
+    """Кто сейчас остывает у этого сайта **в этом пуле**. Пусто — писать можно всем.
 
     ⚠ **Истёкшие заодно и выметаются.** Множество живёт по сроку ключа, а
     записи внутри — по своим; не убирай их никто, и список рос бы, пока его
@@ -187,7 +192,7 @@ def mail_wait_uids(site_id: int) -> list[str]:
 
     try:
         conn = redis_conn_get()
-        key = MAIL_WAIT_KEY.format(site_id=site_id)
+        key = _cool_key(site_id, table)
         conn.zremrangebyscore(key, '-inf', now)
         rows = conn.zrangebyscore(key, now, '+inf')
     except Exception as e:
@@ -217,7 +222,7 @@ def mail_wait_long_uids(site_id: int) -> list[str]:
 
     try:
         rows = redis_conn_get().zrangebyscore(
-            MAIL_WAIT_KEY.format(site_id=site_id),
+            _cool_key(site_id, 'mailing'),
             time.time() + MAIL_WAIT_LONG_SEC, '+inf')
     except Exception as e:
         logger_info(f'[dating] список долго остывающих не спросился: {e}')
@@ -511,6 +516,17 @@ def mail_wait_when(left: int) -> str:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
+
+def _cool_key(site_id: int, table: str = 'mailing') -> str:
+    """Ключ остуды получателя для пула: рассылка — прежний, прочим — свой хвост.
+
+    ⚠ Рассылка осталась на прежнем ключе, чтобы живые отметки пережили выкладку.
+    """
+    key = MAIL_WAIT_KEY.format(site_id=int(site_id))
+    table = str(table or 'mailing')
+
+    return key if table == 'mailing' else f'{key}:{table}'
+
 
 def _girl_key(site_id: int, table: str = MAIL_WAIT_GIRL_DEFAULT) -> str:
     """Ключ паузы анкет по своему пределу — у каждого пула свой."""
