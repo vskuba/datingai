@@ -821,6 +821,9 @@
                         <span class="mail-label">Кому</span>
                         <div class="fav-manual-to" data-slot="fav-manual-to"></div>
                     </div>
+                    {# Когда эта анкета последний раз клала письмо руками в пул —
+                       оператор видит, давно ли отправлял шаблон. #}
+                    <div class="fav-manual-last" data-slot="fav-manual-last"></div>
                     <label class="mail-field">
                         <span class="mail-label">Письмо</span>
                         <textarea class="mail-body fav-manual-text" maxlength="20000"

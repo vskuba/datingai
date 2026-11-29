@@ -31,6 +31,7 @@ from src.dating.favorite_mail import (FAVORITE_MAIL_BATCH_DEFAULT,
                                       FAVORITE_MAIL_BATCH_MAX,
                                       DatingFavoriteMailManualError,
                                       favorite_mail_mailable,
+                                      favorite_mail_manual_last,
                                       favorite_mail_make,
                                       favorite_mail_manual,
                                       favorite_mail_pool_left,
@@ -773,6 +774,21 @@ class DatingFavoriteMailRecipients(BaseModel):
 
     result: list[DatingFavoriteMailRecipient] = Field(
         ..., description='Её избранные по имени; `mailable` — можно ли писать')
+
+
+@router.get('/manual-last', include_in_schema=False)
+async def favorite_mail_manual_last_get(profile_id: int = 0,
+                                        user: AuthUser = Depends(auth_required)):
+    """Когда анкета последний раз клала письмо руками в пул — для подсказки
+    под «Кому» в «Письме руками». ⚠ Выше путей с номером (`/{mail_id}`).
+
+    Returns:
+        dict: `result.at` — UTC `YYYY-MM-DD HH:MM:SS`, пусто — ни разу.
+    """
+    if not int(profile_id or 0):
+        return {'result': {'at': ''}}
+
+    return {'result': {'at': await favorite_mail_manual_last(int(profile_id))}}
 
 
 @router.get('/recipients', include_in_schema=False,

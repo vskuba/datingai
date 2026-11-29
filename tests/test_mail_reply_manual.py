@@ -351,3 +351,32 @@ class TestAnEditedMailingDraftIsHuman:
         assert got.status_code == 200, got.text[:200]
         assert await self._author(mail_id) == 'agent', \
             '«открыл и сохранил» записал письмо агента в человеческие'
+
+
+class TestTheLastManualSend:
+    """«Последняя отправка в пул была …» — время последнего ручного письма анкеты."""
+
+    async def test_only_human_letters_count(self, girl, auth_client):
+        from src.dating import favorite_mail as fm
+
+        site_id = await _site(girl)
+        pair = {'uid': f'l{uuid.uuid4().hex[:8]}', 'name': 'Him', 'photo': ''}
+
+        assert await fm.favorite_mail_manual_last(girl) == '', 'ручных ещё не было'
+
+        await fm._put(site_id, girl, pair, 'agent', 0, shot=0)
+        assert await fm.favorite_mail_manual_last(girl) == '', \
+            'письмо агента посчитано ручной отправкой'
+
+        await fm._put(site_id, girl, pair, 'mine', shot=0, author='human')
+        got = await auth_client.get('/api/dating/favorite-mail/manual-last',
+                                    params={'profile_id': girl})
+        assert got.status_code == 200, got.text[:200]
+        assert len(got.json()['result']['at']) == 19, got.json()
+
+    def test_the_page_has_the_slot(self):
+        from pathlib import Path
+
+        base = (Path(__file__).resolve().parent.parent
+                / 'data/uvicorn/template/admin/dating/profile/site/_base.html').read_text()
+        assert 'data-slot="fav-manual-last"' in base

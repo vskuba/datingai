@@ -521,6 +521,28 @@ class DatingFavoriteMailManualError(Exception):
     """Ручное письмо не легло в пул — причина словами для ответа ручки."""
 
 
+async def favorite_mail_manual_last(profile_id: int) -> str:
+    """Когда эта анкета последний раз клала письмо руками в пул. Пусто — ни разу.
+
+    Returns:
+        str: `YYYY-MM-DD HH:MM:SS` в UTC (как все метки сервера) либо пусто.
+
+    ⚠ Признак ручного письма — `author = 'human'`: «Письмо руками» и ответ под
+    разговором (миграция `20261129120000_mail_pool_author.sql`). Время — когда
+    письмо **легло в пул** (`created_at`), а не когда ушло: оператор спрашивает,
+    давно ли он сам отправлял шаблон.
+    """
+    async with mysql_get_db_async() as db:
+        await db.execute("SELECT MAX(created_at) AS at FROM favorite_mail"
+                         " WHERE profile_id = %s AND author = 'human'",
+                         (int(profile_id),))
+        row = await db.fetchone()
+
+    at = (row or {}).get('at')
+
+    return str(at) if at else ''
+
+
 async def favorite_mail_mailable(profile_id: int) -> list[dict]:
     """Каждый её избранный — с ответом, ляжет ли ему письмо, и почему нет.
 

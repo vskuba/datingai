@@ -4406,6 +4406,10 @@
     .fav-manual-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .fav-manual-to { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; align-items: center; }
     .fav-manual-to .sent-chip { font-size: 11px; }
+    /* Последняя ручная отправка в пул — жирным оранжевым (просьба владельца
+       29.11.2026): видно сразу, давно ли оператор отправлял шаблон. */
+    .fav-manual-last { margin: 6px 0 2px; font-weight: 700; color: #ea580c; font-size: 12px; }
+    .fav-manual-last:empty { display: none; }
     .fav-manual-link { padding: 0; border: none; background: none; color: #4338ca;
                        font: inherit; font-size: 11px; text-decoration: underline;
                        text-decoration-style: dotted; cursor: pointer; }
@@ -10309,6 +10313,7 @@
             favManualOff = new Map();
             favManualOffFor = 0;
             favManualOffLoad();
+            favManualLastLoad();
         }
 
         favManualChipsPaint();
@@ -10344,6 +10349,56 @@
     // красных лиц, но человек выбрал бы сам, и отказ на «Отправить» назвал бы
     // каждого по имени. Гасить же лица по незнанию — запрещать то, что не
     // запрещали.
+    // Когда анкета последний раз клала письмо руками в пул (UTC с сервера).
+    // Пусто — ни разу; `null` — ещё не спрашивали.
+    let favManualLastAt = null;
+
+    async function favManualLastLoad() {
+        const profile = Number(openId) || 0;
+        favManualLastAt = null;
+        favManualLastPaint();
+        if (!profile) return;
+
+        let at = '';
+        try {
+            at = (await getData(`${BASE}/api/dating/favorite-mail/manual-last`
+                + `?profile_id=${profile}`)).result.at || '';
+        } catch (e) {
+            return;
+        }
+
+        // Ушли на другую анкету, пока шли, — ответ не ей.
+        if (Number(openId) !== profile) return;
+        favManualLastAt = at;
+        favManualLastPaint();
+    }
+
+    // «Последняя отправка в пул была X ч Y мин назад» — минуты считает страница
+    // от метки сервера, перерисовка раз в минуту (`setInterval` ниже).
+    function favManualLastPaint() {
+        if (favManualLastAt === null) {
+            fillSlot('fav-manual-last', '');
+
+            return;
+        }
+        if (!favManualLastAt) {
+            fillSlot('fav-manual-last', 'Писем руками в пул от этой анкеты ещё не было');
+
+            return;
+        }
+
+        const ms = Date.now() - Date.parse(favManualLastAt.replace(' ', 'T') + 'Z');
+        const min = Math.max(0, Math.floor(ms / 60000));
+        const days = Math.floor(min / 1440);
+        const hours = Math.floor((min % 1440) / 60);
+        const mins = min % 60;
+        const ago = (days ? `${days} д ` : '') + `${hours} ч ${mins} мин`;
+
+        fillSlot('fav-manual-last', `Последняя отправка в пул была ${ago} назад`);
+    }
+
+    setInterval(() => { if (favManualLastAt) favManualLastPaint(); }, 60000);
+
     async function favManualOffLoad() {
         const profile = Number(openId) || 0;
         if (!profile || favManualOffFor === profile) return;
@@ -10560,6 +10615,7 @@
             favManualTo = [];
             showNotification(`Писем в пуле: ${uids.length} — уйдут обычной отправкой`,
                 'success');
+            favManualLastLoad();
             favMailLoad();
         } catch (e) {
             fillSlot('fav-manual-note', e.message);
