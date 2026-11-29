@@ -1202,7 +1202,9 @@ class TestAPausedGirlLeavesTheMailing:
             'password': 'x'})).json()['result']
         try:
             monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
-            await _letter(profile, uid='girl-1', tried=True)
+            # ⚠⚠ Непробованное тоже держится: рассылке пауза анкеты — приговор
+            # (обход только у фаворитов и ответов, `SEND_COOL_OWN_TRY`).
+            await _letter(profile, uid='girl-1')
             theirs = await _letter(other, uid='girl-2')
 
             await send_round_run(0)

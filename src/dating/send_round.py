@@ -336,7 +336,8 @@ async def send_card_wait(site_id: int, table: str,
         uid = str(row.get('uid') or '')
         # ⚠ Пауза анкеты — только пробованной карточке: непробованную очередь
         # пропускает мимо паузы (`_oldest`), и «ждёт» здесь было бы неправдой.
-        why = paused.get(profile_id, '') if row.get('try_at') else ''
+        why = (paused.get(profile_id, '')
+               if row.get('try_at') or str(table) not in SEND_COOL_OWN_TRY else '')
         # ⚠ Остуда адресата у фаворитов — тоже только пробованной карточке
         # (`SEND_COOL_OWN_TRY`): чужой отказ этой не приговор.
         if not why and uid in cooling and (row.get('try_at')
@@ -553,7 +554,8 @@ async def _girls_limit_wait(site_id: int, table: str) -> str:
             await db.execute(
                 f'SELECT COUNT(*) AS free FROM {table}'
                 f" WHERE site_id = %s AND status = 'draft' AND error = ''"
-                f'   AND (try_at IS NULL OR profile_id NOT IN ({holes}))',
+                + (f'   AND (try_at IS NULL OR profile_id NOT IN ({holes}))'
+                   if table in SEND_COOL_OWN_TRY else f'   AND profile_id NOT IN ({holes})'),
                 (int(site_id), *paused))
             row = dict((await db.fetchone()) or {})
     except Exception as e:
@@ -882,10 +884,17 @@ async def _oldest(site_id: int, table: str) -> dict | None:
     # не-контактов не мешает; «сайт не принимает» без единой своей попытки
     # было бы неправдой. Непробованное (`try_at IS NULL`) идёт мимо паузы,
     # своим отказом получает отметку попытки и встаёт под паузу дальше.
+    #
+    # ⚠⚠ **Только у фаворитов и ответов** (`SEND_COOL_OWN_TRY`). Обход пускал
+    # и рассылку: 21 тысяча черновиков незнакомым шла к сайту по разу каждый,
+    # и после выкладки 27.11.2026 отказов «не-контакт» стало 200–530 в час
+    # против 0–7 — сайт видит сотни заведомо отказанных писем от анкеты.
+    # Рассылке чужая пауза анкеты честно говорит «не пройдёт».
     paused = mail_wait_girls(site_id, table)
     if paused:
-        busy += (' AND (m.try_at IS NULL OR m.profile_id NOT IN (%s))'
-                 % ', '.join(str(int(one)) for one in paused))
+        held = ', '.join(str(int(one)) for one in paused)
+        busy += (f' AND (m.try_at IS NULL OR m.profile_id NOT IN ({held}))'
+                 if table in SEND_COOL_OWN_TRY else f' AND m.profile_id NOT IN ({held})')
     # ⚠⚠ **Фаворитам остуда — только пробованному** (правило владельца
     # 29.11.2026): пределы входящих у сайта считаются для холодных писем, а
     # контакту — избранному, ответившему — анкета пишет сколько угодно. Отказ,
