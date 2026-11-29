@@ -87,10 +87,11 @@ class TestTheListMatchesTheSchema:
             f'(или столбца `profile_id` у них нет)')
 
     async def test_the_journals_survive_on_purpose(self):
-        """⚠⚠ Два журнала переживают анкету намеренно, и это записано списком.
+        """⚠⚠ Три журнала переживают анкету намеренно, и это записано списком.
 
         `scenario_run` отвечает на «что вообще происходило», `request` — на
-        «куда мы ходили и что ответили». Снеси их вместе с анкетой, и
+        «куда мы ходили и что ответили», `mail_statistic` — на «какие пределы у
+        сайта» (пробы копятся ради лимитов, 29.11.2026). Снеси их вместе с анкетой, и
         расследование вчерашнего отказа лишилось бы ровно тех строк, ради
         которых его и ведут.
 
@@ -98,7 +99,7 @@ class TestTheListMatchesTheSchema:
         него он требовал бы снести и журналы, а молчаливое отсутствие в первом
         списке неотличимо от забывчивости.
         """
-        assert PROFILE_DROP_KEEP == ('scenario_run', 'request')
+        assert PROFILE_DROP_KEEP == ('scenario_run', 'request', 'mail_statistic')
 
         both = set(PROFILE_DROP_TABLES) & set(PROFILE_DROP_KEEP)
 

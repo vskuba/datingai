@@ -225,7 +225,7 @@ TEST_SEED_PREFIX = 'seed-'
 # она не уходит ничем.
 TEST_SWEEP_BY_PROFILE = ('scenario_run', 'stat_day', 'favorite',
                          'companion_gallery_file', 'gallery_file', 'mail',
-                         'companion_guest', 'intention_mail')
+                         'companion_guest', 'intention_mail', 'mail_statistic')
 
 # Номер, с которого начинаются сайты сюиты. Живые ведёт сосед, и номера у него
 # автоинкрементные — сейчас это 19 и 343.
@@ -256,7 +256,7 @@ TEST_STAND_SITE = 999_343
 # не проверял никто. Теперь проверяет `test_every_keyless_table_has_a_second_pass`.
 TEST_SWEEP_ORPHANS = ('favorite', 'stat_day', 'scenario_run', 'mail',
                       'companion_gallery_file', 'companion_guest',
-                      'intention_mail')
+                      'intention_mail', 'mail_statistic')
 
 # Осиротевшее у таблиц, где **нет `site_id`**, то есть отбирать нечем, кроме
 # самого отсутствия анкеты.

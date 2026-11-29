@@ -59,8 +59,10 @@ PROFILE_DROP_TABLES = ('favorite', 'stat_day', 'gallery_file',
 #
 # ⚠ Оба — журналы работы системы: `scenario_run` отвечает на «что вообще
 # происходило», `request` — на «куда мы ходили и что ответили». У `request` к
-# тому же свой срок, трое суток, и чистит его круг.
-PROFILE_DROP_KEEP = ('scenario_run', 'request')
+# тому же свой срок, трое суток, и чистит его круг. ⚠ `mail_statistic` — тоже
+# журнал: попытки писем копятся ради лимитов сайта, и анкета, ушедшая с панели,
+# свои пробы в статистике оставляет.
+PROFILE_DROP_KEEP = ('scenario_run', 'request', 'mail_statistic')
 
 
 async def profile_drop(profile_id: int) -> dict:

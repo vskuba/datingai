@@ -53,6 +53,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.log import log_write
+from src.dating.mail_statistic import mail_statistic_note
 from src.dating.mail_wait import (mail_wait_fresh_mark, mail_wait_girl_mark,
                                   mail_wait_mark, mail_wait_words)
 from src.dating.ready import password_pick
@@ -379,6 +380,10 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
             MAIL_SEND_CHECK_PATH.format(uid=uid), method='GET',
             door=REQUEST_SEND)
     except DatingSiteApiError as e:
+        # Статистика попыток (`mail_statistic.py`): отказ разрешения — строкой.
+        await mail_statistic_note(int(profile.get('site_id') or 0),
+                                 int(profile.get('id') or 0), uid, table, str(e))
+
         # ⚠⚠ **Сперва временная причина, и только потом вечная.** «У него
         # переполнен ящик за этот час» — это 1392 отказа из 1463 на живом проде, и
         # до появления остуды каждый такой отказ хоронил письмо навсегда: причина
@@ -442,6 +447,10 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
             f'сайт ответил не «{MAIL_SEND_STATUS_OK}»: {status or "пусто"}')
 
     await mail_send_mark(letter, sent=True, table=table, answer=said)
+    # ⚠ Удача пишется **после** отправки, а не между шагами: `CheckId` живёт
+    # десять секунд, и между `check-send` и `send` не делаем ничего.
+    await mail_statistic_note(int(profile.get('site_id') or 0),
+                             int(profile.get('id') or 0), uid, table)
     logger_info(f'[dating] письмо #{letter_id} ушло: анкета #{profile.get("id")} → {uid}')
 
     return {'sent': True}
