@@ -32,6 +32,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating.auto import AUTO_PERIOD_SEC, auto_round
 from src.dating.chat_history import chat_history_heard, chat_history_said
 from src.dating.chat_live import chat_live_run
+from src.dating.chat_missed import chat_missed_check
 from src.dating.feed import feed_done, feed_write
 from src.dating.intention_round import (INTENTION_ROUND_TICK_SEC,
                                         intention_round_run)
@@ -107,7 +108,12 @@ CHAT_HOLD_RESCAN_SEC = 60
 # удерживаемой сессии, и три подряд захода Step2Love на проде 03.11.2026 дали
 # **1417, 1378 и 1284 мс**. Тик в минуту означал бы, что входящая реплика ждёт
 # ответа до минуты там, где забор стоит полторы секунды.
-CHAT_IMPORT_TICK_SEC = 15
+#
+# ⚠⚠ Пять, а не пятнадцать — 30.11.2026: Ladadate считает чат пропущенным, если
+# девушка ответила на первое его сообщение позже ~40 секунд, а при заборе раз в
+# 45 с плюс тик 15 реплика доезжала к нам в среднем через 30 с (90-я доля — 56 с).
+# Сайту ставится `chat_check_every` = 10, и тик обязан быть мельче.
+CHAT_IMPORT_TICK_SEC = 5
 
 # Настройка сайта с частотой импорта. Ключ — в `SITE_KNOWN`.
 CHAT_IMPORT_SETTING = 'chat_check_every'
@@ -1123,7 +1129,12 @@ async def _chat_import_site_once(site_id: int) -> None:
     except Exception as e:
         logger_info(f'[dating] снимки чата сайта #{site_id} не описались: {e}')
 
-    if fresh:
+    # ⚠ Страница пропущенных чатов — страховка, своим слотом раз в минуту
+    # (`chat_missed.py`): «No reply», где последним остаётся он, ложится в
+    # обязательные ответы, и круг ответов будится, не дожидаясь свежего.
+    missed = await chat_missed_check(site_id)
+
+    if fresh or missed.get('owed'):
         await _answer_wake(site_id)
 
 

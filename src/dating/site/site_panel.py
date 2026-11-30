@@ -99,6 +99,11 @@ class DatingSitePanel:
     # забирают, и проверка пары проходит молча, без попытки.
     HISTORY_PATH = ''
 
+    # Страница «пропущенных чатов» панели (`chat_missed.py`): сессии, где
+    # девушка ответила позже срока сайта или не ответила вовсе. ⚠ Пусто — у
+    # панели такой страницы нет, и проверка пропущенных молча не идёт.
+    MISSED_PATH = ''
+
     def __init__(self, presence: dict | None = None):
         self.presence = presence or {}
 
@@ -153,6 +158,17 @@ class DatingSitePanel:
         """
         return []
 
+    def missed_rows(self, raw: str) -> list[dict]:
+        """Строки страницы пропущенных чатов. У базовой панели её нет — пусто.
+
+        Returns:
+            list[dict]: `session` (номер сессии сайта), `at` (`ГГГГ-ММ-ДД ЧЧ:ММ`,
+            UTC панели), `girl` и `uid` (номера на сайте), `name` (его имя),
+            `reply` (`none` — не ответила, `late` — поздно), `after` (секунды
+            до ответа; 0 у `none`).
+        """
+        return []
+
     def card(self, form: dict) -> dict:
         """Поля карточки помимо параметров: пустой набор у базовой панели."""
 
@@ -187,6 +203,11 @@ class DatingSitePanelLadadate(DatingSitePanel):
     # письмо за письмом, свежие сверху, по пять на страницу (`mail_human.py`).
     HISTORY_PATH = 'usermessagehistory/{uid}'
 
+    # «Missed Chats» — завела панель 30.11.2026: сессия чата, где на первое
+    # его сообщение девушка ответила позже ~40 секунд («After N s») или не
+    # ответила вовсе («No reply»). Без доводов страница отдаёт сегодня (UTC).
+    MISSED_PATH = 'missedchats'
+
     def params(self, form: dict) -> dict:
         """То же, что у базового, плюс нормализация мер и сборка даты."""
         got = form or {}
@@ -204,6 +225,11 @@ class DatingSitePanelLadadate(DatingSitePanel):
         """Страница истории пары: письма, свежие сверху, как их кладёт страница."""
 
         return ladadate_history_page(raw, her=her, him=him)
+
+    def missed_rows(self, raw: str) -> list[dict]:
+        """Строки «Missed Chats»: сессия, девушка, он, исход ответа."""
+
+        return ladadate_missed_rows(raw)
 
 
 class DatingSitePanelLuxee(DatingSitePanel):
@@ -479,6 +505,22 @@ _LADADATE_HIST_FILE_RE = re.compile(r'<img[^>]*src="([^"]*attachments/[^"]*)"', 
 # страницу истории та же рука пишет по тем же часам (замер 26.11.2026).
 _LADADATE_HIST_SIDE = {'danger': 'her', 'secondary': 'his'}
 
+# «Missed Chats»: строка таблицы — `<tr class="missed-row" data-session="N">`,
+# раскрытая переписка — отдельная `<tr class="missed-messages">` (её грузит
+# скрипт страницы, в HTML её нет).
+_LADADATE_MISSED_ROW_RE = re.compile(
+    r'<tr class="missed-row" data-session="(\d+)">([\s\S]*?)</tr>')
+
+# Ячейка таблицы.
+_LADADATE_MISSED_TD_RE = re.compile(r'<td[^>]*>([\s\S]*?)</td>')
+
+# Номер анкеты в ссылке `userprofileview/{ID}` и время сессии.
+_LADADATE_MISSED_ID_RE = re.compile(r'userprofileview/(\d+)')
+_LADADATE_MISSED_AT_RE = re.compile(r'(\d{4}-\d{2}-\d{2} \d{2}:\d{2})')
+
+# Исход: «After 65 s» — ответила поздно; «No reply» — не ответила.
+_LADADATE_MISSED_AFTER_RE = re.compile(r'After\s+(\d+)\s*s', re.I)
+
 
 def ladadate_history_page(raw: str, her: str = '', him: str = '') -> list[dict]:
     """Страница истории пары — письма в порядке страницы, свежие сверху.
@@ -540,6 +582,49 @@ def ladadate_history_page(raw: str, her: str = '', him: str = '') -> list[dict]:
                         'attachment': attach.strip()})
 
     return letters
+
+
+def ladadate_missed_rows(raw: str) -> list[dict]:
+    """Строки страницы «Missed Chats» — по одной на пропущенную сессию.
+
+    Returns:
+        list[dict]: `session`, `at`, `girl`, `uid`, `name`, `reply`
+        (`none`/`late`), `after` — см. `DatingSitePanel.missed_rows`.
+
+    ⚠ Строка без двух номеров (её и его) не берётся: без пары её не к кому
+    приложить. ⚠ Исход не узнался (ни «After», ни «No reply») — строка тоже
+    пропускается: перевёрстку лучше заметить пустым списком, чем принять
+    поздний ответ за молчание и заставить агента писать второй раз.
+    """
+    rows = []
+
+    for session, body in _LADADATE_MISSED_ROW_RE.findall(str(raw or '')):
+        cells = _LADADATE_MISSED_TD_RE.findall(body)
+        if len(cells) < 6:
+            continue
+
+        girl = _LADADATE_MISSED_ID_RE.search(cells[1])
+        man = _LADADATE_MISSED_ID_RE.search(cells[2])
+        if not girl or not man:
+            continue
+
+        tail = re.sub(r'<[^>]+>', ' ', cells[5])
+        after = _LADADATE_MISSED_AFTER_RE.search(tail)
+        if after:
+            reply, seconds = 'late', int(after.group(1))
+        elif 'no reply' in tail.lower():
+            reply, seconds = 'none', 0
+        else:
+            continue
+
+        when = _LADADATE_MISSED_AT_RE.search(cells[0])
+        name = html.unescape(re.sub(r'<a[^>]*>[\s\S]*?</a>', '', cells[2]))
+        rows.append({'session': int(session), 'at': when.group(1) if when else '',
+                     'girl': girl.group(1), 'uid': man.group(1),
+                     'name': re.sub(r'\s+', ' ', name).strip(),
+                     'reply': reply, 'after': seconds})
+
+    return rows
 
 
 def _ladadate_history_text(raw: str) -> str:

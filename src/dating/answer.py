@@ -58,6 +58,7 @@ from src.dating.photo_gift import photo_gift_attach, photo_gift_due
 from src.dating.message_vision import message_vision_line, message_vision_run
 from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
+from src.dating.chat_missed import chat_missed_pairs
 from src.dating.chat_reply import (chat_reply_expired, chat_reply_failed,
                                    chat_reply_invited, chat_reply_invited_rows,
                                    chat_reply_put, chat_reply_refused, chat_reply_sent,
@@ -185,6 +186,10 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
     # и молчать в них судье нельзя (решение владельца 19.11.2026).
     required = await _required(profile, presence)
     required = await _required_trim(profile, presence, required)
+    # ⚠ Пропущенные чаты сайта («No reply», `chat_missed.py`) — тоже обязательные,
+    # но **после** обрезки повторов: та про очередь Catch Up и пары, где
+    # последней сказала она; должный ответ — только где последним остаётся он.
+    required = required | await _missed(profile)
     waiting = await _waiting_find(profile_id, limit, only, lead, required)
     if not waiting:
         await log_write(profile_id, 'info',
@@ -941,6 +946,33 @@ async def _required(profile: dict, presence: dict) -> set:
         int(profile.get('site_id') or 0), presence, girl)
 
     return {uid for owner, uid in pairs if owner == girl}
+
+
+async def _missed(profile: dict) -> set:
+    """Собеседники этой анкеты, которым сайт засчитал пропущенный чат без ответа,
+    а последним в переписке остаётся он (`chat_missed.py`).
+
+    ⚠ «Последнее слово его» проверяется **здесь ещё раз**: множество пар
+    обновляется раз в минуту, а ответ мог уйти секунду назад — без сверки
+    обязательный ответ стал бы второй репликой подряд.
+    """
+    girl = str(profile.get('profile_id') or '').strip()
+    if not girl:
+        return set()
+
+    owed = set()
+    for owner, uid in chat_missed_pairs(int(profile.get('site_id') or 0)):
+        if owner != girl:
+            continue
+        try:
+            state = await _followup_state(int(profile['id']), uid)
+        except Exception as e:
+            logger_info(f'[dating] пропущенный чат {girl} → {uid} не сверился: {e}')
+            continue
+        if not state['ours_last']:
+            owed.add(uid)
+
+    return owed
 
 
 async def _gift(profile: dict, message_id: int, uid: str) -> dict:

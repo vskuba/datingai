@@ -4410,6 +4410,7 @@
        29.11.2026): видно сразу, давно ли оператор отправлял шаблон. */
     .fav-manual-last { margin: 6px 0 2px; font-weight: 700; color: #ea580c; font-size: 12px; }
     .fav-manual-last:empty { display: none; }
+    .quick-after-sec { font-weight: 700; color: #ea580c; }
     .fav-manual-link { padding: 0; border: none; background: none; color: #4338ca;
                        font: inherit; font-size: 11px; text-decoration: underline;
                        text-decoration-style: dotted; cursor: pointer; }
@@ -7404,9 +7405,16 @@
                                          + ' [data-slot="chat-quick"]');
         if (!box) return;
 
-        fillSlot('chat-quick-hint', quickAfter
-            ? `шаблон уходит, если агент молчит ${quickAfter} с`
-            : 'интервал = 0 — быстрый ответ выключен');
+        // ⚠ Срок — жирным оранжевым и словом «секунд» (владелец 30.11.2026):
+        // «90 с» читалось как опечатка. Число приводится `Number`, иначе в
+        // разметку уехал бы сырой текст настройки.
+        const sec = Number(quickAfter) || 0;
+        const word = sec % 10 === 1 && sec % 100 !== 11 ? 'секунду'
+            : sec % 10 >= 2 && sec % 10 <= 4 && (sec % 100 < 10 || sec % 100 >= 20)
+                ? 'секунды' : 'секунд';
+        fillSlot('chat-quick-hint', sec
+            ? `шаблон уходит, если агент молчит <b class="quick-after-sec">${sec} ${word}</b>`
+            : 'интервал = 0 — быстрый ответ выключен', true);
 
         // Таблица тем же видом, что перечень анкет на этой странице
         // (`prof-table`): список из двух колонок не изобретает новый фасон.
