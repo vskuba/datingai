@@ -7,11 +7,6 @@ from datetime_.datetime_ import datetime_utc_now
 from src.dating import chat_panel
 
 
-def _at(seconds_ago: int) -> str:
-    return (datetime_utc_now() - timedelta(seconds=seconds_ago)).strftime(
-        '%Y-%m-%d %H:%M:%S')
-
-
 class TestOnlyTheFreshRowsAreWritten:
     def test_old_rows_drop_new_and_undated_stay(self):
         rows = [{'id': 'old', 'sent_at': _at(3600)},
@@ -26,3 +21,8 @@ class TestOnlyTheFreshRowsAreWritten:
         rows = [{'id': 'old', 'sent_at': _at(86000)}]
 
         assert chat_panel._rows_fresh(rows, 0) == rows
+
+
+def _at(seconds_ago: int) -> str:
+    return (datetime_utc_now() - timedelta(seconds=seconds_ago)).strftime(
+        '%Y-%m-%d %H:%M:%S')
