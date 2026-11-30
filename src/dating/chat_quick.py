@@ -254,7 +254,8 @@ async def chat_quick_run(site_id: int) -> dict:
             continue
 
         got = await send_message(dict(row), presence, str(row['sender_uid']),
-                                 random.choice(bodies),
+                                 await _pick(bodies, int(row['id']),
+                                             str(row['sender_uid'])),
                                  since=row['trigger_at'], quick=True)
         if got['ok']:
             sent += 1
@@ -272,6 +273,32 @@ async def chat_quick_run(site_id: int) -> dict:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
+
+
+async def _pick(bodies: list, profile_id: int, uid: str) -> str:
+    """Случайный шаблон, но **не тот**, что ушёл этой паре прошлым быстрым.
+
+    ⚠ Владелец 30.11.2026: Yana → Frode получил «one sec, I'm with you» дважды
+    подряд — жребий из пяти повторяется, и повтор выдаёт шаблон. Исключается
+    только прошлый текст пары; шаблон один — уходит он же. Сбой чтения — простой
+    жребий: быстрый ответ важнее разнообразия.
+    """
+    last = ''
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT text FROM message'
+                ' WHERE profile_id = %s AND sender_uid = %s AND source = %s'
+                ' ORDER BY id DESC LIMIT 1',
+                (int(profile_id), str(uid), QUICK_SOURCE))
+            row = await db.fetchone()
+        last = str((row or {}).get('text') or '').strip()
+    except Exception as e:
+        logger_info(f'[dating] прошлый быстрый ответ {profile_id} → {uid} не спросился: {e}')
+
+    fresh = [one for one in bodies if one.strip() != last]
+
+    return random.choice(fresh or bodies)
 
 
 async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
