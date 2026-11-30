@@ -99,6 +99,11 @@ CHAT_PANEL_ROUND_DAYS = 1
 # ⚠ Строка без разобранного времени не отсекается: потерять её хуже лишней записи.
 CHAT_PANEL_NEW_SEC = 900
 
+# Сколько его реплике (по часам сайта) можно опоздать к нам, чтобы лечь временем
+# приёма, если наш ответ по часам сайта уже стоит после неё (`_late_at`).
+# ⚠ Больше окна быстрого захода не нужно: опоздание — это забор и тик, секунды.
+CHAT_PANEL_LATE_SEC = 600
+
 # Пределы столбцов `message`. Режем при разборе, а не при записи: обрезанное
 # молча — то же враньё, только позже.
 CHAT_PANEL_UID_MAX = 32
@@ -450,6 +455,15 @@ async def chat_panel_save(rows: list) -> dict:
             #
             # `INSERT IGNORE` остаётся: он ловит **свой** повтор — тот же номер
             # панели из пересекающихся диапазонов, — а это другой случай.
+            #
+            # ⚠⚠ Его реплика, опоздавшая к нам **после** нашего ответа, ложится
+            # временем приёма, а не сайта (`_late_at`): иначе по часам сайта она
+            # старше нашего ответа, пара выглядит отвеченной, и вопрос остаётся
+            # без ответа навсегда (Frode → Yana, 30.11.2026: «Why sad?»).
+            # Время правится и в самой строке: дальше по ней докладывают соседу
+            # (`said_at`), и агент тоже должен видеть вопрос после своего ответа.
+            sent_at = await _late_at(db, row)
+            row['sent_at'] = sent_at
             await db.execute(
                 'INSERT IGNORE INTO message'
                 ' (profile_id, sender_uid, sender_name, text, message_uid, direction,'
@@ -461,7 +475,7 @@ async def chat_panel_save(rows: list) -> dict:
                 ' FROM DUAL WHERE 1 = 1'
                 + message_twin_absent(row['direction']),
                 (row['profile_id'], row['sender_uid'], row['sender_name'], row['text'],
-                 row['message_uid'], row['direction'], row['sent_at'],
+                 row['message_uid'], row['direction'], sent_at,
                  json.dumps(row['media']) if row.get('media') else None)
                 # ⚠ Значения условия собирает **само правило**: текст уходит в
                 # него несколько раз, и счёт глазами сдвигался бы молча при
@@ -819,3 +833,34 @@ def _rows_fresh(rows: list, fresh_sec: int) -> list:
         '%Y-%m-%d %H:%M:%S')
 
     return [row for row in rows if not row.get('sent_at') or row['sent_at'] >= edge]
+
+
+async def _late_at(db, row: dict) -> str:
+    """Время его реплики для записи: сайта — или нашего приёма, если опоздала.
+
+    Опоздавшей считается **его** свежая реплика (моложе `CHAT_PANEL_LATE_SEC` по
+    часам сайта), после которой по тем же часам уже стоит **наш** ответ, ушедший
+    из панели сам (`http`/`socket`): его писали, не видя её. Ответ оператора из
+    панели (`panel`) её видел и закрывает честно; быстрый (`quick`) и инвайт —
+    не ответы. ⚠ Старое не трогаем: после простоя круг привозит часы переписки,
+    и поднять её «на сейчас» значило бы отвечать на вчерашнее.
+    """
+    at = str(row.get('sent_at') or '')
+    if row.get('direction') != 'in' or not at:
+        return at
+
+    edge = (datetime_utc_now() - timedelta(seconds=CHAT_PANEL_LATE_SEC)).strftime(
+        '%Y-%m-%d %H:%M:%S')
+    if at < edge:
+        return at
+
+    await db.execute(
+        'SELECT 1 FROM message'
+        ' WHERE profile_id = %s AND sender_uid = %s AND direction = %s'
+        "   AND source NOT IN ('panel', 'quick', 'invite') AND created_at > %s"
+        ' LIMIT 1',
+        (row['profile_id'], row['sender_uid'], 'out', at))
+    if not await db.fetchone():
+        return at
+
+    return datetime_utc_now().strftime('%Y-%m-%d %H:%M:%S')
