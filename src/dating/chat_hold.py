@@ -113,7 +113,9 @@ CHAT_HOLD_RESCAN_SEC = 60
 # девушка ответила на первое его сообщение позже ~40 секунд, а при заборе раз в
 # 45 с плюс тик 15 реплика доезжала к нам в среднем через 30 с (90-я доля — 56 с).
 # Сайту ставится `chat_check_every` = 10, и тик обязан быть мельче.
-CHAT_IMPORT_TICK_SEC = 5
+# ⚠ 01.12.2026 — забор раз в 5 с (ответ агента обязан уложиться в ~40 с сайта
+# целиком, и забор съедал из них до 13), тик опущен до двух.
+CHAT_IMPORT_TICK_SEC = 2
 
 # Настройка сайта с частотой импорта. Ключ — в `SITE_KNOWN`.
 CHAT_IMPORT_SETTING = 'chat_check_every'
@@ -162,6 +164,11 @@ CHAT_HOLD_SHUTDOWN_SEC = 60
 # ⚠ Занятый замок — повод **пропустить** заход, а не встать в очередь:
 # дождавшийся прошёлся бы ровно по тому, что первый только что разобрал.
 _answer_lock = asyncio.Lock()
+
+# Побудка ответов по сайту: идёт ли сейчас и просили ли повторить (`_answer_wake`).
+_wake_running: set[int] = set()
+_wake_again: set[int] = set()
+_wake_tasks: set = set()
 
 # ⚠⚠ Замок забора переписки — **по сайту**: забор зовут двое, круг по тику и
 # живой сокет сайта (`chat_live.py`), и два забора одного сайта в одну секунду
@@ -702,19 +709,30 @@ async def _answer_wake(site_id: int) -> None:
     ⚠ Отказ не роняет импорт: круг ответов — его сосед, а не часть. Своих
     неудач он пишет сам (`round_loop` журналит их у цикла).
     """
-    if _answer_lock.locked():
-        # Заход уже идёт: он и подхватит привезённое. Ждать очереди незачем —
-        # ждущий прошёлся бы по тому, что первый только что разобрал.
+    # ⚠⚠ Общий замок круга здесь **не берётся** (01.12.2026): прежде занятый
+    # замок значил «пропустить», и свежая реплика ждала, пока круг пройдёт чужие
+    # разговоры, — до минуты (Olena ↔ Frank C, 30.11 22:00, 66 с). Двойной ответ
+    # одной анкете теперь держит замок на анкету (`auto._profile_locks`).
+    # ⚠ Побудка сайта одна за раз: пришла вторая, пока идёт первая, — сайт
+    # метится «ещё раз», и заход повторится сразу, а не через тик.
+    if int(site_id) in _wake_running:
+        _wake_again.add(int(site_id))
         return
 
+    _wake_running.add(int(site_id))
     try:
-        async with _answer_lock:
+        while True:
+            _wake_again.discard(int(site_id))
             profiles = [one for one in await _profiles_ready()
                         if int(one['profile'].get('site_id') or 0) == int(site_id)]
             if profiles:
                 await auto_round(profiles)
+            if int(site_id) not in _wake_again:
+                break
     except Exception as e:
         logger_exception(f'[dating] побудка ответов сайта #{site_id}: {e}', exc=e)
+    finally:
+        _wake_running.discard(int(site_id))
 
 
 async def _schedule_loop(deadline: float) -> None:
@@ -1151,8 +1169,14 @@ async def _chat_import_site_once(site_id: int) -> None:
     # обязательные ответы, и круг ответов будится, не дожидаясь свежего.
     missed = await chat_missed_check(site_id)
 
+    # ⚠⚠ Побудка — **фоновой задачей**, а не `await` (01.12.2026): ответ агента
+    # идёт 20–40 секунд, и всё это время забор сайта стоял — следующая его
+    # реплика ждала конца чужого ответа. Ссылку держим в `_wake_tasks`, иначе
+    # сборщик мусора вправе снять задачу на полпути.
     if fresh or missed.get('owed'):
-        await _answer_wake(site_id)
+        task = asyncio.create_task(_answer_wake(site_id))
+        _wake_tasks.add(task)
+        task.add_done_callback(_wake_tasks.discard)
 
 
 async def _chat_live_sites() -> list[int]:

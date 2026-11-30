@@ -68,30 +68,37 @@ class TestTheImportWakesTheAnswers:
 
 
 class TestTheRoundsDoNotOverlap:
-    """⚠⚠ Один замок на оба захода — цикл и побудку."""
+    """⚠⚠ Побудка не ждёт общий круг, но одну анкету два захода не берут.
 
-    def test_both_paths_take_the_lock(self):
+    01.12.2026: общий замок держал свежую реплику, пока круг шёл по чужим
+    разговорам (66 с, пропущенный чат). Теперь круг держит свой замок, побудка —
+    свой «по сайту», а двойной ответ одной анкете держит замок на анкету.
+    """
+
+    def test_the_loop_keeps_its_lock_and_the_wake_does_not_wait_for_it(self):
         wake = inspect.getsource(chat_hold._answer_wake)
         loop = inspect.getsource(chat_hold._answer_loop)
 
-        assert '_answer_lock' in wake, 'побудка идёт мимо замка'
         assert '_answer_lock' in loop, 'цикл ответов идёт мимо замка'
+        assert '_answer_lock.locked()' not in wake, \
+            'побудка снова ждёт общий круг — свежая реплика встанет в очередь'
+        assert '_wake_running' in wake
 
     def test_the_lock_is_one(self):
         assert isinstance(chat_hold._answer_lock, asyncio.Lock), \
             'замок стал не замком — заходы снова могут наложиться'
 
-    async def test_a_busy_round_does_not_start_a_second(self, monkeypatch):
-        """⚠⚠ Пока заход идёт, второй не начинается, а **пропускается**.
-
-        Именно пропускается, а не ждёт очереди: ждущая побудка выполнилась бы
-        сразу после текущего захода и спросила бы агента об уже разобранном.
-        """
-        started = []
+    async def test_two_wakes_of_one_site_never_run_at_once(self, monkeypatch):
+        """Вторая побудка, пришедшая во время первой, повторяет заход **после**
+        неё, а не параллельно: побудка сайта одна за раз."""
+        running, peak, runs = [0], [0], [0]
 
         async def _slow(profiles):
-            started.append(1)
-            await asyncio.sleep(0.2)
+            running[0] += 1
+            runs[0] += 1
+            peak[0] = max(peak[0], running[0])
+            await asyncio.sleep(0.1)
+            running[0] -= 1
 
             return {'profiles': 0, 'sent': 0, 'silent': 0}
 
@@ -104,4 +111,34 @@ class TestTheRoundsDoNotOverlap:
         await asyncio.gather(chat_hold._answer_wake(999_343),
                              chat_hold._answer_wake(999_343))
 
-        assert started == [1], f'заходов вышло {len(started)}, а должен один'
+        assert peak[0] == 1, 'две побудки одного сайта пошли разом'
+        assert runs[0] == 2, 'вторая побудка потерялась — свежее осталось бы до тика'
+
+    async def test_one_profile_is_never_answered_twice_at_once(self, monkeypatch):
+        """Круг и побудка разом: анкету берёт одна дорога, вторая её пропускает."""
+        from src.dating import auto
+
+        calls = []
+
+        async def _answer(profile, presence, agent, limit=0):
+            calls.append(profile['id'])
+            await asyncio.sleep(0.1)
+
+            return {'asked': 0, 'sent': 0, 'silent': 0}
+
+        async def _yes(site_id):
+            return True
+
+        async def _agent(profile):
+            return 5
+
+        monkeypatch.setattr(auto, 'answer_run', _answer)
+        monkeypatch.setattr(auto, 'answer_on', _yes)
+        monkeypatch.setattr(auto, '_agent_id', _agent)
+        item = [{'profile': {'id': 777_001, 'site_id': 999_343, 'enabled': 1},
+                 'presence': {}}]
+
+        await asyncio.gather(auto.auto_round(item), auto.auto_round(item))
+
+        assert calls == [777_001], f'анкету взяли {len(calls)} раза'
+

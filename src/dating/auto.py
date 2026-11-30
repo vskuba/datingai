@@ -17,6 +17,7 @@
 message after 1 minute». Частить — значит копить отказы вместо ответов.
 """
 
+import asyncio
 import json
 
 from logging_.logging_ import logger_info
@@ -31,6 +32,16 @@ AUTO_PERIOD_SEC = 60
 # Сколько диалогов отвечаем за круг у одной анкеты. Каждый — прогон workflow с
 # LLM; десяток растянул бы круг на полчаса и задержал бы всех остальных.
 AUTO_PER_PROFILE = 2
+
+# Замок на анкету: заход по ней идёт один за раз (`auto_round`).
+#
+# ⚠⚠ Заведён 01.12.2026 вместо одного общего замка на весь круг: побудка по
+# свежей реплике (`chat_hold._answer_wake`) ждала, пока основной круг пройдёт
+# **чужие** разговоры, — Olena ↔ Frank C 30.11 22:00: реплика легла к нам через
+# 7 с, а агент сел отвечать через 66 с, и сайт засчитал пропущенный чат. Теперь
+# побудка идёт параллельно кругу, а две дороги в одну анкету не сойдутся: занята
+# — заход по ней пропускается, её уже разбирают.
+_profile_locks: dict[int, asyncio.Lock] = {}
 
 
 async def auto_round(profiles: list) -> dict:
@@ -99,9 +110,15 @@ async def auto_round(profiles: list) -> dict:
             # здесь означало бы делать это без ведома человека.
             continue
 
+        lock = _profile_locks.setdefault(int(profile['id']), asyncio.Lock())
+        if lock.locked():
+            # Эту анкету уже разбирает другая дорога (круг или побудка).
+            continue
+
         try:
-            result = await answer_run(profile, item['presence'], agent,
-                                             limit=AUTO_PER_PROFILE)
+            async with lock:
+                result = await answer_run(profile, item['presence'], agent,
+                                          limit=AUTO_PER_PROFILE)
         except Exception as e:
             logger_info(f"[dating] автоответ #{profile['id']}: {e}")
             continue
