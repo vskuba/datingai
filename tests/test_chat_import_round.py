@@ -74,7 +74,7 @@ def round_(monkeypatch):
 
         return int(state['every'].get(int(site_id), 0))
 
-    async def _import(site_id, days):
+    async def _import(site_id, days, fresh_sec=0):
         state['imported'].append((int(site_id), int(days)))
 
         return dict(state['result'])
@@ -255,7 +255,7 @@ class TestFailuresDoNotStopTheRound:
 
     async def test_error_on_one_site_does_not_stop_the_others(self, round_, monkeypatch):
         """У первого сайта нет сценария — второй всё равно забирается."""
-        async def _import(site_id, days):
+        async def _import(site_id, days, fresh_sec=0):
             round_['imported'].append((int(site_id), int(days)))
 
             if int(site_id) == SITE:
@@ -291,7 +291,7 @@ class TestFailuresDoNotStopTheRound:
         """
         seen = {}
 
-        async def _import(site_id, days):
+        async def _import(site_id, days, fresh_sec=0):
             key = round_slot_key(hold.CHAT_IMPORT_KEY, site_id)
             seen[int(site_id)] = round_['redis'].store.get(key)
 

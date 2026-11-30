@@ -43,7 +43,7 @@ from src.dating.favorite_mail_round import (
 from src.dating.panel_round import (PANEL_ROUND_TICK_SEC,
                                            panel_round_run)
 from src.dating.message_vision import message_vision_run
-from src.dating.chat_panel import (CHAT_PANEL_ROUND_DAYS,
+from src.dating.chat_panel import (CHAT_PANEL_NEW_SEC, CHAT_PANEL_ROUND_DAYS,
                                           chat_panel_import)
 from src.dating.chat_request_round import (CHAT_REQUEST_ROUND_TICK_SEC,
                                           chat_request_round_run)
@@ -117,6 +117,14 @@ CHAT_IMPORT_TICK_SEC = 5
 
 # Настройка сайта с частотой импорта. Ключ — в `SITE_KNOWN`.
 CHAT_IMPORT_SETTING = 'chat_check_every'
+
+# Полный заход забора — вся переписка за сутки — не чаще раза в этот срок; между
+# ними заход пишет только новое (`chat_panel.CHAT_PANEL_NEW_SEC`). ⚠ Полный
+# подбирает реплику, которую панель показала с опозданием больше окна.
+CHAT_PANEL_FULL_EVERY_SEC = 600
+
+# Слот «полный заход у сайта был».
+CHAT_PANEL_FULL_KEY = 'dating:chat:import:full:{id}'
 
 # Отметка «у этого сайта только что забирали». Живёт в Redis ровно столько, сколько
 # сказано настройкой, — по её истечению круг и понимает, что пора снова.
@@ -1061,7 +1069,16 @@ async def _chat_import_site_once(site_id: int) -> None:
     # ⚠ Без многоточия: оно читается как обрезанный текст, а не как «идёт».
     started = feed_write(site_id, 'chat', 'Забираю переписку из панели')
 
-    result = await chat_panel_import(site_id, CHAT_PANEL_ROUND_DAYS)
+    # ⚠ Сбой Redis — полный заход (`unknown=True`): лишняя запись дешевле
+    # потерянной реплики.
+    full = round_slot_due(CHAT_PANEL_FULL_KEY, site_id, 'полного забора переписки',
+                          unknown=True, every=CHAT_PANEL_FULL_EVERY_SEC)
+    if full:
+        round_slot_mark(CHAT_PANEL_FULL_KEY, site_id, CHAT_PANEL_FULL_EVERY_SEC,
+                        'полного забора переписки')
+
+    result = await chat_panel_import(site_id, CHAT_PANEL_ROUND_DAYS,
+                                     0 if full else CHAT_PANEL_NEW_SEC)
 
     # ⚠⚠ **Доклад сказанного мимо нас — отдельным шагом и до разбора
     # итога.** Он спрашивает базу, а не привезённое, и потому не зависит

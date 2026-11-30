@@ -88,6 +88,17 @@ CHAT_PANEL_DAYS_MAX = 60
 # сообщение, пришедшее в 00:05, при узком окне потерялось бы навсегда.
 CHAT_PANEL_ROUND_DAYS = 1
 
+# Окно «только новое» быстрого захода круга, секунды по времени сайта.
+#
+# ⚠⚠ Панель режет журнал **днями**, и страница за сутки приезжает целиком на
+# каждом заходе. При заборе раз в 10 секунд (Ladadate, 30.11.2026 — пропущенные
+# чаты) каждый заход заново перекладывал всю дневную переписку: ~200 `INSERT
+# IGNORE` и столько же записей контактов в минуту на ровном месте. Быстрый заход
+# теперь пишет только строки моложе этого окна; полный заход за сутки идёт своим
+# сроком (`chat_hold.CHAT_PANEL_FULL_EVERY_SEC`) и подбирает отставшее.
+# ⚠ Строка без разобранного времени не отсекается: потерять её хуже лишней записи.
+CHAT_PANEL_NEW_SEC = 900
+
 # Пределы столбцов `message`. Режем при разборе, а не при записи: обрезанное
 # молча — то же враньё, только позже.
 CHAT_PANEL_UID_MAX = 32
@@ -213,7 +224,7 @@ def chat_panel_rows(extract: dict, profiles: dict) -> list[dict]:
     return found
 
 
-async def chat_panel_import(site_id: int, days: int) -> dict:
+async def chat_panel_import(site_id: int, days: int, fresh_sec: int = 0) -> dict:
     """Забирает переписку сайта из панели и кладёт в базу.
 
     Общая на два вызова: ручку панели («Забрать сообщения») и круг воркера, который
@@ -236,6 +247,11 @@ async def chat_panel_import(site_id: int, days: int) -> dict:
         журнала бывает несколько (у Step2Love их два — история чата и списки
         писем), и беда одного не отменяет работу другого. Молчать о ней нельзя:
         сломанный источник чинить будет некому.
+
+    Args:
+        fresh_sec: больше нуля — писать только строки моложе стольких секунд
+            (быстрый заход круга, `CHAT_PANEL_NEW_SEC`); ноль — всё за `days`.
+            ⚠ Читается страница всё равно за сутки: панель режет днями.
     """
     site_id = int(site_id or 0)
     days = int(days)
@@ -283,7 +299,7 @@ async def chat_panel_import(site_id: int, days: int) -> dict:
     # а не выдуманный путь.
     if await chat_panel_journal_ready(site_id, driver):
         return await _import_by_driver(driver, site_id, profiles,
-                                       date_from, date_to, empty)
+                                       date_from, date_to, empty, fresh_sec)
 
     scenario_name = driver.scenario_name()
 
@@ -315,7 +331,7 @@ async def chat_panel_import(site_id: int, days: int) -> dict:
                          f"{run.get('error')}"}
 
     extract = run.get('extract') or {}
-    rows = chat_panel_rows(extract, profiles)
+    rows = _rows_fresh(chat_panel_rows(extract, profiles), fresh_sec)
     saved = await chat_panel_save(rows)
 
     # У сценарной дороги источник один — прогон, — и «прочиталось наполовину» у
@@ -754,7 +770,7 @@ def _when(value) -> str:
 
 
 async def _import_by_driver(driver, site_id: int, profiles: dict, date_from: str,
-                            date_to: str, empty: dict) -> dict:
+                            date_to: str, empty: dict, fresh_sec: int = 0) -> dict:
     """Забор журнала панельной дорогой: страницу читает драйвер, пишем мы.
 
     ⚠ **Своего входа не делает и драйвер тоже.** Сессию держит круг панели
@@ -779,7 +795,8 @@ async def _import_by_driver(driver, site_id: int, profiles: dict, date_from: str
     except DatingPanelFetchError as e:
         return {**empty, 'from': date_from, 'to': date_to, 'error': str(e)}
 
-    rows = chat_panel_rows({CHAT_PANEL_FIELD: cells}, profiles)
+    rows = _rows_fresh(chat_panel_rows({CHAT_PANEL_FIELD: cells}, profiles),
+                       fresh_sec)
     saved = await chat_panel_save(rows)
 
     # ⚠ После записи, а не после чтения: драйвер, помнящий место чтения,
@@ -788,3 +805,17 @@ async def _import_by_driver(driver, site_id: int, profiles: dict, date_from: str
 
     return {'status': 'ok', 'total': total, 'ours': len(rows),
             'from': date_from, 'to': date_to, 'error': '', 'warn': why, **saved}
+
+
+def _rows_fresh(rows: list, fresh_sec: int) -> list:
+    """Только строки моложе `fresh_sec` по времени сайта; ноль — все.
+
+    ⚠ Без времени (`sent_at` пуст) строка остаётся: см. `CHAT_PANEL_NEW_SEC`.
+    """
+    if int(fresh_sec or 0) <= 0:
+        return rows
+
+    edge = (datetime_utc_now() - timedelta(seconds=int(fresh_sec))).strftime(
+        '%Y-%m-%d %H:%M:%S')
+
+    return [row for row in rows if not row.get('sent_at') or row['sent_at'] >= edge]
