@@ -4411,6 +4411,10 @@
     .fav-manual-last { margin: 6px 0 2px; font-weight: 700; color: #ea580c; font-size: 12px; }
     .fav-manual-last:empty { display: none; }
     .quick-after-sec { font-weight: 700; color: #ea580c; }
+    .quick-kind { font-size: 10px; text-transform: uppercase; letter-spacing: .03em; border-radius: 3px; padding: 0 4px; margin-right: 4px; }
+    .quick-kind-start { background: #dbeafe; color: #1e40af; }
+    .quick-kind-continue { background: #f1f5f9; color: #475569; }
+    .quick-kind-pick { margin: 6px 0; font-size: 12px; }
     .fav-manual-link { padding: 0; border: none; background: none; color: #4338ca;
                        font: inherit; font-size: 11px; text-decoration: underline;
                        text-decoration-style: dotted; cursor: pointer; }
@@ -7431,9 +7435,13 @@
             return;
         }
 
+        // ⚠ Вид строки — меткой у текста: агент берёт кандидатов **своего** вида
+        // (`chat_quick_pick.py`), и строка не того вида не уйдёт никогда.
+        const kindLabel = {start: 'начало', continue: 'продолжение'};
         box.innerHTML = head + '<tbody>' + quickRows.map(row =>
             '<tr>'
-            + `<td class="quick-body">${esc(row.body)}`
+            + `<td class="quick-body"><span class="quick-kind quick-kind-${esc(row.kind || 'continue')}">`
+            + `${esc(kindLabel[row.kind] || 'продолжение')}</span> ${esc(row.body)}`
             + (row.created_at
                 ? `<span class="quick-when">${esc(timeShift(row.created_at))}</span>`
                 : '')
@@ -7454,6 +7462,8 @@
 
         const field = workEl.querySelector('[data-slot="chat-quick-text"]');
         const body = field ? String(field.value || '').trim() : '';
+        const kindEl = workEl.querySelector('[data-slot="chat-quick-kind"]');
+        const kind = kindEl && kindEl.value === 'start' ? 'start' : 'continue';
         if (!body) {
             showNotification('Шаблон пустой: напишите реплику', 'error');
 
@@ -7462,7 +7472,7 @@
 
         try {
             await postData(`${BASE}/api/dating/chat-quick`,
-                           {site_id: Number(site), body});
+                           {site_id: Number(site), body, kind});
         } catch (e) {
             showNotification('Шаблон не добавился: ' + e.message, 'error');
 

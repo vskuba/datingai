@@ -74,14 +74,15 @@
 разговор без быстрого ответа до конца окна, хотя сел он в сети через минуту.
 """
 
-import random
-
+from datetime_.datetime_ import datetime_utc_now
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 from redis_.redis_ import redis_conn_get
 
 from src.dating.auto import answer_on
 from src.dating.block import block_pairs
+from src.dating.chat_history import chat_history_her_line
+from src.dating.chat_quick_pick import chat_quick_pick
 from src.dating.feed import feed_write
 from src.dating.online import online_sure
 from src.dating.send import send_message
@@ -128,16 +129,19 @@ QUICK_TRIED_TTL_SEC = 7200
 # одно быстрое сообщение на одно входящее, чем бы попытка ни кончилась.
 QUICK_TRIED_KEY = 'dating:chat_quick:tried:{id}'
 
+# Виды строки пула (`chat_quick.kind`): приветствие и продолжение разговора.
+QUICK_KINDS = ('start', 'continue')
+
 
 # ── Шаблоны ──────────────────────────────────────────────────────────────────
 
 
 async def chat_quick_list(site_id: int) -> list[dict]:
-    """Шаблоны сайта: `id`, `body`, `created_at`, свежие снизу — как заводились."""
+    """Шаблоны сайта: `id`, `body`, `kind`, `created_at`, свежие снизу — как заводились."""
     try:
         async with mysql_get_db_async() as db:
             await db.execute(
-                'SELECT id, body, created_at FROM chat_quick'
+                'SELECT id, body, kind, created_at FROM chat_quick'
                 ' WHERE site_id = %s ORDER BY id', (int(site_id),))
             rows = await db.fetchall()
     except Exception as e:
@@ -148,8 +152,11 @@ async def chat_quick_list(site_id: int) -> list[dict]:
     return [dict(row) for row in rows or []]
 
 
-async def chat_quick_add(site_id: int, body: str) -> dict:
+async def chat_quick_add(site_id: int, body: str, kind: str = 'continue') -> dict:
     """Заводит шаблон. Пустой (или из одних пробелов) — `ValueError`.
+
+    `kind` — вид строки: `start` (приветствие) или `continue` (продолжение
+    разговора, `chat_quick_pick.py`); иное — `ValueError`.
 
     ⚠ Переводы строк сворачиваются в пробелы: шаблон — **одна** реплика, а
     многострочная выглядела бы в чате как спам, и жребий между ними сравнивать
@@ -158,11 +165,13 @@ async def chat_quick_add(site_id: int, body: str) -> dict:
     text = ' '.join(str(body or '').split())
     if not text:
         raise ValueError('шаблон пустой')
+    if kind not in QUICK_KINDS:
+        raise ValueError(f'вид шаблона — {" или ".join(QUICK_KINDS)}')
 
     try:
         async with mysql_get_db_async() as db:
-            await db.execute('INSERT INTO chat_quick (site_id, body) VALUES (%s, %s)',
-                             (int(site_id), text[:2000]))
+            await db.execute('INSERT INTO chat_quick (site_id, body, kind)'
+                             ' VALUES (%s, %s, %s)', (int(site_id), text[:2000], kind))
             await db.connection.commit()
             new_id = int(db.lastrowid or 0)
     except Exception as e:
@@ -170,7 +179,7 @@ async def chat_quick_add(site_id: int, body: str) -> dict:
 
         raise ValueError(f'шаблон не записался: {e}') from e
 
-    return {'id': new_id, 'body': text}
+    return {'id': new_id, 'body': text, 'kind': kind}
 
 
 async def chat_quick_drop(quick_id: int) -> bool:
@@ -224,7 +233,6 @@ async def chat_quick_run(site_id: int) -> dict:
     blocked = {(int(profile_id), str(uid))
                for profile_id, uid in await block_pairs(int(site_id or 0), 'chat')}
     presence = await site_presence(int(site_id or 0))
-    bodies = [str(row.get('body') or '') for row in templates if str(row.get('body') or '').strip()]
 
     sent = 0
     for row in rows:
@@ -253,12 +261,25 @@ async def chat_quick_run(site_id: int) -> dict:
         if not _tried(int(row['message_id'])):
             continue
 
+        # ⚠⚠ Строку выбирает агент под переписку (`chat_quick_pick.py`); не
+        # подошла ни одна — не шлём: строка невпопад хуже опоздания. Попытка
+        # при этом сожжена — второго опроса агента по той же реплике не будет.
+        text = await chat_quick_pick(dict(row), presence, templates)
+        if not text:
+            continue
+
         got = await send_message(dict(row), presence, str(row['sender_uid']),
-                                 await _pick(bodies, int(row['id']),
-                                             str(row['sender_uid'])),
-                                 since=row['trigger_at'], quick=True)
+                                 text, since=row['trigger_at'], quick=True)
         if got['ok']:
             sent += 1
+            # ⚠ Агент должен знать, что «она» уже сказала эту строку: иначе он
+            # повторится или ответит, будто паузы не было. Ветка выбора сама в
+            # историю ничего не пишет — докладываем ушедшее, как реплику её
+            # стороны.
+            await chat_history_her_line(int(row['id']), str(row['sender_uid']),
+                                        str(row.get('sender_name') or ''), text,
+                                        str(got.get('message_uid') or ''),
+                                        datetime_utc_now().strftime('%Y-%m-%d %H:%M:%S'))
             continue
 
         # ⚠ Отказ — только журнал: повторной попытки у этого входящего всё
@@ -273,32 +294,6 @@ async def chat_quick_run(site_id: int) -> dict:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
-
-
-async def _pick(bodies: list, profile_id: int, uid: str) -> str:
-    """Случайный шаблон, но **не тот**, что ушёл этой паре прошлым быстрым.
-
-    ⚠ Владелец 30.11.2026: Yana → Frode получил «one sec, I'm with you» дважды
-    подряд — жребий из пяти повторяется, и повтор выдаёт шаблон. Исключается
-    только прошлый текст пары; шаблон один — уходит он же. Сбой чтения — простой
-    жребий: быстрый ответ важнее разнообразия.
-    """
-    last = ''
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT text FROM message'
-                ' WHERE profile_id = %s AND sender_uid = %s AND source = %s'
-                ' ORDER BY id DESC LIMIT 1',
-                (int(profile_id), str(uid), QUICK_SOURCE))
-            row = await db.fetchone()
-        last = str((row or {}).get('text') or '').strip()
-    except Exception as e:
-        logger_info(f'[dating] прошлый быстрый ответ {profile_id} → {uid} не спросился: {e}')
-
-    fresh = [one for one in bodies if one.strip() != last]
-
-    return random.choice(fresh or bodies)
 
 
 async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
@@ -362,11 +357,14 @@ async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
                 " WHERE p.site_id = %s AND p.enabled = 1 AND p.status = 'online'"
                 "   AND m.direction = 'in' AND m.is_answered = 0"
                 '   AND m.answer_silent_at IS NULL'
-                # Тишина — от нашей минуты приёма, а не от времени сайта.
+                # ⚠⚠ Срок — **по часам сайта** (01.12.2026): его меряет сайт,
+                # считая пропущенный чат, и забор с тиками к нему прибавлялись
+                # молча — при сроке 35 от приёма шаблон уходил на 45–56 с.
+                # `received_at` остаётся признаком «реплика доехала».
                 '   AND m.received_at IS NOT NULL'
-                '   AND m.received_at < NOW() - INTERVAL %s SECOND'
-                '   AND m.received_at >= NOW() - INTERVAL %s SECOND'
-                # …и реплика не старше десяти минут по времени сайта.
+                '   AND m.created_at < NOW() - INTERVAL %s SECOND'
+                '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
+                # …и не старше десяти минут — даже при огромном сроке.
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
                 (int(site_id), int(site_id), int(after_sec),

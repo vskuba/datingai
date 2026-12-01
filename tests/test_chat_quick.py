@@ -179,7 +179,21 @@ def env(monkeypatch, clean):
     им дают мессенджер, который достучен и офлайн.
     """
     state = {'calls': [], 'sent_ok': True, 'blocked': [], 'answer_on': True,
-             'online': True, 'presence': {}, 'redis': _FakeRedis()}
+             'online': True, 'presence': {}, 'redis': _FakeRedis(),
+             'pick': None, 'history': []}
+
+    async def _pick(row, presence, templates):
+        # Выбор агента (`chat_quick_pick.py`) — свой файл тестов; здесь он
+        # отдаёт первый шаблон, а `state['pick'] = ''` значит «ни один не подошёл».
+        if state['pick'] is not None:
+            return state['pick']
+
+        return str(templates[0]['body']) if templates else ''
+
+    async def _her_line(profile_id, uid, name, text, message_uid, said_at):
+        state['history'].append(str(text))
+
+        return True
 
     async def _send(profile, presence, to_uid, text, to_history=True,
                     may_invite=False, since=None, by_agent=False, photo=None,
@@ -222,6 +236,8 @@ def env(monkeypatch, clean):
     # `online_sure`, что у автоответа.
     monkeypatch.setattr(quick, 'online_sure', lambda site_id, uid: bool(state['online']))
     monkeypatch.setattr(quick, 'redis_conn_get', lambda: state['redis'])
+    monkeypatch.setattr(quick, 'chat_quick_pick', _pick)
+    monkeypatch.setattr(quick, 'chat_history_her_line', _her_line)
 
     async def run(profile_uid: str = 'u-quick'):
         """Шаблон заведён, настройка стоит — заход по стендовому сайту."""
@@ -255,6 +271,21 @@ class TestSelection:
                              (message_id,))
             assert (await db.fetchone())['is_answered'] == 0, \
                 'быстрая строка не имеет права закрывать входящее'
+
+        # ⚠ Ушедшая строка уехала в историю агента — иначе он повторится.
+        assert env['history'] == ['hi']
+
+    async def test_agent_found_nothing_fitting_sends_nothing(self, env, girl_make):
+        """⚠⚠ Агент не выбрал ни одной строки — не уходит ничего: невпопад хуже
+        опоздания. Попытка при этом сожжена — второго опроса по той же реплике нет."""
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', age_sec=90)
+        env['pick'] = ''
+
+        assert (await env['run']())['sent'] == 0
+        assert env['calls'] == []
+        assert env['history'] == []
 
     async def test_before_the_interval_nothing(self, env, girl_make):
         """Моложе интервала — ждём: обещание звучит «через N секунд»."""
@@ -390,25 +421,19 @@ class TestSelection:
 
 
 class TestReceiptWindow:
-    """⚠⚠ Тишина меряется по нашей минуте приёма, а не по времени сайта.
+    """⚠⚠ Срок меряется **по часам сайта** (01.12.2026), а не по нашей минуте приёма.
 
-    `message.created_at` — время **сайта**: импорт панели (`chat_panel.py`)
-    кладёт в него `sent_at` из журнала агентства. Меряй окно им — и привезённая
-    сегодня вчерашняя реплика встанет в трёхсекундную тишину, а шаблон уйдёт в
-    разговор, умерший сутки назад. Поэтому у окна две мерки и обе обязаны
-    сойтись: `received_at` в окне `[N, N + 300]` и `created_at` свежее
-    `QUICK_FRESH_SEC`.
+    Пропущенный чат сайт считает от **своего** времени реплики, и забор с тиками
+    к сроку прибавлялись молча: при «35 от приёма» шаблон уходил на 45–56 с, то
+    есть после срока сайта. `received_at` остаётся признаком «доехала», а от
+    импорта вчерашнего держит отсечка `QUICK_FRESH_SEC`.
     """
 
-    async def test_window_is_by_our_minute_not_by_site(self, env, girl_make):
-        """Сайту реплике семь минут, нам — полторы: тишина наша, шаблон идёт.
-
-        По времени сайта реплика уже за нижним краем окна, и прежнее правило
-        молчало бы; по минуте приёма она ровно там, где надо.
-        """
+    async def test_window_is_by_site_time(self, env, girl_make):
+        """Сайту реплике полторы минуты, к нам доехала 10 с назад: срок вышел — идёт."""
         girl = await girl_make(online=True)
         await quick.chat_quick_add(STAND_SITE, 'hi')
-        message_id = await _said(girl, 'u-quick', age_sec=420, recv_sec=90)
+        message_id = await _said(girl, 'u-quick', age_sec=90, recv_sec=10)
 
         assert (await env['run']())['sent'] == 1
 

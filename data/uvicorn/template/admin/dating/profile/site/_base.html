@@ -562,7 +562,13 @@
                     <span class="mail-label">Новый шаблон</span>
                     <textarea class="mail-body" maxlength="2000" rows="2"
                               data-slot="chat-quick-text"
-                              placeholder="Короткая реплика: «hi», смайлик — что угодно. Уйдёт, если агент не ответил за интервал."></textarea>
+                              placeholder="Короткая нейтральная реплика. Агент выберет её к месту, если сам не успевает ответить за интервал."></textarea>
+                </label>
+                <label class="quick-kind-pick">Вид:
+                    <select data-slot="chat-quick-kind">
+                        <option value="continue">продолжение разговора</option>
+                        <option value="start">начало разговора (приветствие)</option>
+                    </select>
                 </label>
                 <div class="fav-manual-foot">
                     <button type="button" class="dating-btn primary"

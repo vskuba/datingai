@@ -620,6 +620,58 @@ async def answer_mail_reply(agent_id: int, profile: dict, uid: str,
         anyway=True)
 
 
+async def answer_quick_choose(profile: dict, presence: dict, agent: int, uid: str,
+                              question: str, options: list) -> int:
+    """Какой из готовых быстрых ответов подходит к его реплике — номер или 0.
+
+    Агент опаздывает к сроку сайта, и паузу закрывает готовая строка из пула
+    (`chat_quick_pick.py`). Выбирает её **тот же агент тем же `dating_talk`**,
+    только веткой «быстрый ответ»: непустой `quick_options` уводит прогон сразу
+    после загрузки истории в шаг, отвечающий одним токеном — номер или `none`
+    (грамматикой, как «Тема исчерпана?»). Анализа, тем, судьи и записи обмена
+    в этой ветке нет: она за секунды, и в историю сама ничего не кладёт —
+    ушедшую строку докладывает отправка.
+
+    Args:
+        profile, presence: анкета и описание её сайта.
+        agent: номер агента анкеты.
+        uid: собеседник.
+        question: его реплика — тем же вопросом, что у ответа.
+        options: кандидаты, по порядку; номер ответа — с единицы.
+
+    Returns:
+        int: номер подходящего (1…len) или 0 — не подходит ни один, сбой, мусор.
+        ⚠ Ноль значит «не слать»: строка невпопад хуже опоздания.
+    """
+    from src.dating.agent import agent_vars
+
+    card = profile.get('profile')
+    if isinstance(card, str):
+        try:
+            card = json.loads(card or '{}')
+        except ValueError:
+            card = {}
+
+    numbered = '\n'.join(f'{at}. {one}' for at, one in enumerate(options, 1))
+    try:
+        got = await rhapsody_api_chat_talk(
+            int(agent), str(question or ''),
+            variables={'user_language': str(presence.get('answer_language')
+                                            or ANSWER_LANGUAGE),
+                       **await companion_vars_known(profile.get('site_id'), uid, ''),
+                       'quick_options': numbered,
+                       **agent_vars(profile, card or {})})
+    except RhapsodyError as e:
+        logger_info(f'[dating] выбор быстрого ответа #{profile.get("id")} → {uid}: {e}')
+
+        return 0
+
+    text = str(got.get('text') or '').strip()
+    number = int(text) if text.isdigit() else 0
+
+    return number if 1 <= number <= len(options) else 0
+
+
 # ── Долей жребия здесь больше нет, и возвращать их сюда не надо ─────────────
 #
 # Три доли — имя в письме, вопрос в конце, рассказ о себе — ехали отсюда

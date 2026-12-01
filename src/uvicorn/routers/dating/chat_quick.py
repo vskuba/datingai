@@ -31,6 +31,9 @@ class DatingQuickRow(BaseModel):
 
     id: int
     body: str
+    # ⚠ Вид строки: `start` — приветствие, `continue` — продолжение разговора
+    # (`chat_quick_pick.py`). Объявлен здесь, иначе поле не уйдёт наружу.
+    kind: str = 'continue'
     created_at: datetime | None = None
 
 
@@ -46,6 +49,7 @@ class DatingQuickAdd(BaseModel):
 
     site_id: int = Field(..., ge=1)
     body: str = Field(..., min_length=1, max_length=2000)
+    kind: str = Field('continue', pattern='^(start|continue)$')
 
 
 @router.get('', include_in_schema=False, response_model=DatingQuickList)
@@ -79,7 +83,7 @@ async def chat_quick_put(payload: DatingQuickAdd,
     `chat_quick_add` — шаблон обязан быть одной репликой.
     """
     try:
-        return await chat_quick_add(payload.site_id, payload.body)
+        return await chat_quick_add(payload.site_id, payload.body, payload.kind)
     except ValueError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail=str(e)) from e

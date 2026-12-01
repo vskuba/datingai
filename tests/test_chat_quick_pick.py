@@ -1,45 +1,111 @@
-"""Быстрый ответ не повторяет прошлый текст пары (`chat_quick._pick`)."""
+"""Выбор быстрого ответа к месту (`chat_quick_pick`): вид строки, без повтора, агент решает."""
 
-from src.dating import chat_quick
+import uuid
 
+from mysql_.mysql_ import mysql_get_db_async
 
-class TestTheNextQuickIsNotThePrevious:
-    async def test_previous_text_is_never_picked_again(self, monkeypatch):
-        monkeypatch.setattr(chat_quick, 'mysql_get_db_async',
-                            lambda: _FakeDb({'text': 'one sec, I\'m with you'}))
-        bodies = ["one sec, I'm with you", 'mm, reading you… one moment']
+from src.dating import chat_quick_pick as pick
 
-        picks = {await chat_quick._pick(bodies, 82, '880285') for _ in range(30)}
+STAND_SITE = 999_343
 
-        assert picks == {'mm, reading you… one moment'}
-
-    async def test_single_template_still_goes(self, monkeypatch):
-        monkeypatch.setattr(chat_quick, 'mysql_get_db_async',
-                            lambda: _FakeDb({'text': 'hi'}))
-
-        assert await chat_quick._pick(['hi'], 82, '880285') == 'hi'
-
-    async def test_db_failure_falls_back_to_plain_choice(self, monkeypatch):
-        def broken():
-            raise ConnectionError('down')
-
-        monkeypatch.setattr(chat_quick, 'mysql_get_db_async', broken)
-
-        assert await chat_quick._pick(['hi', 'hey'], 82, '880285') in {'hi', 'hey'}
+POOL = [{'body': 'hello, nice to see you', 'kind': 'start'},
+        {'body': 'hey there 😊', 'kind': 'start'},
+        {'body': 'mm, give me a second', 'kind': 'continue'},
+        {'body': 'haha you made me smile', 'kind': 'continue'}]
 
 
-class _FakeDb:
-    def __init__(self, row):
-        self.row = row
+class TestTheKindFollowsHisSilence:
+    """Его реплика после 15 минут тишины — начало, иначе продолжение."""
 
-    async def __aenter__(self):
-        return self
+    async def test_first_message_is_a_start(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        seen = _agent_spy(monkeypatch, answer=1)
 
-    async def __aexit__(self, *args):
-        return False
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
 
-    async def execute(self, query, args=None):
-        return None
+        assert set(seen['options']) <= {'hello, nice to see you', 'hey there 😊'}
 
-    async def fetchone(self):
-        return self.row
+    async def test_message_within_fifteen_minutes_is_a_continuation(self, girl_make,
+                                                                   monkeypatch):
+        girl = await girl_make(online=True)
+        await _said(girl, 'u-pick', age_sec=300)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        seen = _agent_spy(monkeypatch, answer=1)
+
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert set(seen['options']) <= {'mm, give me a second', 'haha you made me smile'}
+
+
+class TestTheAgentDecides:
+    async def test_chosen_number_gives_its_line(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        seen = _agent_spy(monkeypatch, answer=2)
+
+        got = await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert got == seen['options'][1]
+
+    async def test_none_fits_sends_nothing(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        _agent_spy(monkeypatch, answer=0)
+
+        assert await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL) == ''
+
+    async def test_previous_quick_of_the_pair_is_not_offered(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        await _said(girl, 'u-pick', direction='out', source='quick', age_sec=200,
+                    text='mm, give me a second')
+        await _said(girl, 'u-pick', age_sec=100)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        seen = _agent_spy(monkeypatch, answer=1)
+
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert seen['options'] == ['haha you made me smile']
+
+
+def _agent_spy(monkeypatch, answer: int) -> dict:
+    """Агент без соседа: помнит кандидатов и отвечает заданным номером."""
+    seen = {'options': []}
+
+    async def _choose(profile, presence, agent, uid, question, options):
+        seen['options'] = list(options)
+
+        return answer
+
+    async def _agent(profile):
+        return 5
+
+    monkeypatch.setattr(pick, 'answer_quick_choose', _choose)
+    monkeypatch.setattr(pick, '_agent', _agent)
+
+    return seen
+
+
+async def _said(profile_id: int, uid: str, direction: str = 'in', source: str = 'socket',
+                age_sec: int = 0, text: str = 'hi') -> int:
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'INSERT INTO message (profile_id, sender_uid, sender_name, text,'
+            '  message_uid, direction, source, by_agent, created_at, received_at)'
+            ' VALUES (%s, %s, %s, %s, %s, %s, %s, 0,'
+            '         NOW() - INTERVAL %s SECOND, NOW() - INTERVAL %s SECOND)',
+            (int(profile_id), uid, 'Brian', text, f'zp-{uuid.uuid4().hex[:12]}',
+             direction, source, int(age_sec), int(age_sec)))
+        await db.connection.commit()
+
+        return int(db.lastrowid)
+
+
+async def _row(profile_id: int, message_id: int) -> dict:
+    async with mysql_get_db_async() as db:
+        await db.execute('SELECT * FROM profile WHERE id = %s', (int(profile_id),))
+        row = dict(await db.fetchone())
+
+    row.update({'message_id': message_id, 'sender_uid': 'u-pick'})
+
+    return row
