@@ -177,6 +177,9 @@ _wake_tasks: set = set()
 # реплика могла прийти, когда идущий забор уже прошёл её диалог.
 _chat_locks: dict = {}
 _chat_again: set = set()
+# Фоновые заборы сайтов (`_chat_import_round`): ссылка держит задачу от
+# сборщика мусора, как `_wake_tasks`.
+_chat_tasks: set = set()
 
 
 async def chat_hold_run(seconds: float) -> dict:
@@ -1032,8 +1035,20 @@ async def _chat_import_loop(deadline: float) -> None:
                             'импорта переписки', _chat_import_round)
 
 
-async def _chat_import_round() -> None:
-    """Один обход сайтов: у кого срок вышел — забираем."""
+async def _chat_import_round() -> list:
+    """Один обход сайтов: у кого срок вышел — забираем **своей задачей на сайт**.
+
+    ⚠⚠ Задачей, а не `await` по очереди (02.12.2026): забор Luxee идёт
+    десятки секунд (по запросу `/chats/` на каждую из 11 девушек плюс сокет), и
+    LadaDate за ним в очереди забиралась раз в 25–50 секунд вместо пяти —
+    реплика доезжала через 30–44 с, и при ответе агента за 40 с панель
+    засчитывала пропуск (Henry 18:10, Frode 18:17). Наложения заходов одного
+    сайта нет и так: его держит замок `_chat_import_site`.
+
+    Returns:
+        list: заведённые задачи — круг их не ждёт, ждут тесты.
+    """
+    started = []
     for site_id in await _chat_sites():
         every = await site_seconds(site_id, CHAT_IMPORT_SETTING)
         if not every:
@@ -1047,7 +1062,25 @@ async def _chat_import_round() -> None:
         # фоновых обновлений списков (`people.py`).
         _chat_mark(site_id, int(every))
 
-        await _chat_import_site(site_id)
+        task = asyncio.create_task(_chat_import_safe(site_id))
+        _chat_tasks.add(task)
+        task.add_done_callback(_chat_tasks.discard)
+        started.append(task)
+
+    return started
+
+
+async def _chat_import_safe(site_id: int) -> None:
+    """Забор сайта фоновой задачей: отказ — в журнал, а не в никуда.
+
+    ⚠ `round_loop` ловил исключения сам, пока забор шёл внутри него; у фоновой
+    задачи ловить некому, и необработанный отказ ушёл бы только в «Task
+    exception was never retrieved».
+    """
+    try:
+        await _chat_import_site(int(site_id))
+    except Exception as e:
+        logger_exception(f'[dating] забор переписки сайта #{site_id}: {e}', exc=e)
 
 
 async def _chat_import_site(site_id: int) -> None:

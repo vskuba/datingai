@@ -8,6 +8,8 @@
 приходили ровно тогда, когда человек смотрел на экран.
 """
 
+import asyncio
+
 import pytest
 
 from round_ import round_slot as slot
@@ -90,12 +92,17 @@ def round_(monkeypatch):
     return state
 
 
+async def _round():
+    """Обход и дождаться заборов: круг заводит их задачами и не ждёт."""
+    await asyncio.gather(*await hold._chat_import_round())
+
+
 class TestSchedule:
     """Кому и когда пора."""
 
     async def test_first_round_takes_everyone(self, round_):
         """Отметки нет ни у кого — забираем у всех, у кого настройка задана."""
-        await hold._chat_import_round()
+        await _round()
 
         assert round_['imported'] == [(SITE, hold.CHAT_PANEL_ROUND_DAYS),
                                       (OTHER, hold.CHAT_PANEL_ROUND_DAYS)]
@@ -107,10 +114,10 @@ class TestSchedule:
         шёл бы каждый тик: сорок секунд браузера и вкладка в общем пуле соседа
         двенадцать раз в час вместо одного.
         """
-        await hold._chat_import_round()
+        await _round()
         round_['imported'].clear()
 
-        await hold._chat_import_round()
+        await _round()
 
         assert round_['imported'] == []
 
@@ -120,7 +127,7 @@ class TestSchedule:
         Считать разницу дат было бы тем же самым, только руками — и с риском
         разойтись, когда настройку поменяют.
         """
-        await hold._chat_import_round()
+        await _round()
 
         assert round_['redis'].expires[round_slot_key(hold.CHAT_IMPORT_KEY, SITE)] == 300
         assert round_['redis'].expires[round_slot_key(hold.CHAT_IMPORT_KEY, OTHER)] == 3600
@@ -128,22 +135,22 @@ class TestSchedule:
     async def test_expired_mark_lets_it_through(self, round_):
         """Отметка погасла — забираем снова. Так круг и работает: ключа нет
         значит пора."""
-        await hold._chat_import_round()
+        await _round()
         round_['redis'].store.clear()
         round_['imported'].clear()
 
-        await hold._chat_import_round()
+        await _round()
 
         assert [site for site, _ in round_['imported']] == [SITE, OTHER]
 
     async def test_sites_are_independent(self, round_):
         """Свой срок у каждого сайта: одному хватает часа, другому нужны пять минут."""
-        await hold._chat_import_round()
+        await _round()
         # Гасим отметку только у одного — второй должен остаться пропущенным.
         round_['redis'].store.pop(round_slot_key(hold.CHAT_IMPORT_KEY, SITE))
         round_['imported'].clear()
 
-        await hold._chat_import_round()
+        await _round()
 
         assert [site for site, _ in round_['imported']] == [SITE]
 
@@ -155,7 +162,7 @@ class TestSchedule:
         """
         round_['every'] = {SITE: 0, OTHER: 0}
 
-        await hold._chat_import_round()
+        await _round()
 
         assert round_['imported'] == []
 
@@ -165,7 +172,7 @@ class TestSchedule:
         Он идёт часто, и неделя каждый раз означала бы привозить одно и то же по
         сотне раз. Историю забирают кнопкой, руками.
         """
-        await hold._chat_import_round()
+        await _round()
 
         assert {days for _, days in round_['imported']} == {1}
 
@@ -266,7 +273,7 @@ class TestFailuresDoNotStopTheRound:
 
         monkeypatch.setattr(hold, 'chat_panel_import', _import)
 
-        await hold._chat_import_round()
+        await _round()
 
         assert [site for site, _ in round_['imported']] == [SITE, OTHER]
 
@@ -278,7 +285,7 @@ class TestFailuresDoNotStopTheRound:
         """
         round_['redis'].broken = True
 
-        await hold._chat_import_round()
+        await _round()
 
         assert [site for site, _ in round_['imported']] == [SITE, OTHER]
 
@@ -299,7 +306,7 @@ class TestFailuresDoNotStopTheRound:
 
         monkeypatch.setattr(hold, 'chat_panel_import', _import)
 
-        await hold._chat_import_round()
+        await _round()
 
         # Значение отметки — теперь сама выдержка (слой хранит срок в значении),
         # для сторожа важен факт: к моменту прогона ключ уже стоит.
