@@ -2464,11 +2464,14 @@
         word-break: break-word;
     }
 
+    /* ⚠ Дата — в одну строку с текстом (владелец 02.12.2026): шаблонов сотни, и
+       дата отдельной строкой удваивала высоту каждой ячейки. */
     [data-chat-pane="quick"] .quick-when {
-        display: block;
+        display: inline;
         font-size: 10px;
         color: #9ca3af;
-        margin-top: 2px;
+        margin-left: 8px;
+        white-space: nowrap;
     }
 
     [data-chat-pane="quick"] .quick-act {
@@ -7351,6 +7354,10 @@
     // список выглядел бы списком, а «через сколько это уходит» человек искал
     // бы в настройках сайта.
     let quickRows = [];
+    // Страница списка шаблонов: их сотни (пул выбора агентом), одной простынёй
+    // они уходили за прокрутку. Номер с нуля — как у `pagerRender`.
+    let quickPage = 0;
+    const QUICK_PAGE_SIZE = 30;
     let quickAfter = 0;
     // Сайт, чьи строки сейчас в списке: свести его с `siteId()` — значит
     // поймать чужие шаблоны, мелькнувшие до ответа.
@@ -7428,6 +7435,9 @@
             + '</tr></thead>';
 
         if (!quickRows.length) {
+            const emptyPager = workEl.querySelector('[data-chat-pane="quick"]'
+                                                    + ' [data-slot="chat-quick-pager"]');
+            if (emptyPager) pagerRender(emptyPager, 0, 0, () => {});
             box.innerHTML = head
                 + '<tbody><tr><td colspan="2" class="quick-none">'
                 + 'Шаблонов нет — добавьте слева</td></tr></tbody></table>';
@@ -7438,7 +7448,19 @@
         // ⚠ Вид строки — меткой у текста: агент берёт кандидатов **своего** вида
         // (`chat_quick_pick.py`), и строка не того вида не уйдёт никогда.
         const kindLabel = {start: 'начало', continue: 'продолжение'};
-        box.innerHTML = head + '<tbody>' + quickRows.map(row =>
+        const pages = Math.max(1, Math.ceil(quickRows.length / QUICK_PAGE_SIZE));
+        quickPage = Math.min(quickPage, pages - 1);
+        const shown = quickRows.slice(quickPage * QUICK_PAGE_SIZE,
+                                      (quickPage + 1) * QUICK_PAGE_SIZE);
+        const pagerEl = workEl.querySelector('[data-chat-pane="quick"]'
+                                             + ' [data-slot="chat-quick-pager"]');
+        if (pagerEl) {
+            pagerRender(pagerEl, pages, quickPage, page => {
+                quickPage = page;
+                quickPaint();
+            }, `шаблонов ${quickRows.length}`);
+        }
+        box.innerHTML = head + '<tbody>' + shown.map(row =>
             '<tr>'
             + `<td class="quick-body"><span class="quick-kind quick-kind-${esc(row.kind || 'continue')}">`
             + `${esc(kindLabel[row.kind] || 'продолжение')}</span> ${esc(row.body)}`
