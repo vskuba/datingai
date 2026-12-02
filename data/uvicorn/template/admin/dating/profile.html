@@ -2460,6 +2460,21 @@
     /* Ячейки. Вид таблицы общий с `prof-table` — той же, что перечень анкет
        выше на этой странице; своими остаются только ширины колонок: текстовая
        переносится, действие жмётся к кнопке и центрируется. */
+    /* Шаблоны двумя таблицами рядом: строки короткие, одна колонка оставляла
+       половину ширины пустой. Узко — одна под другой. */
+    [data-chat-pane="quick"] .quick-twin {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 14px;
+        align-items: start;
+    }
+
+    @media (max-width: 1400px) {
+        [data-chat-pane="quick"] .quick-twin {
+            grid-template-columns: minmax(0, 1fr);
+        }
+    }
+
     [data-chat-pane="quick"] .quick-body {
         word-break: break-word;
     }
@@ -7357,7 +7372,9 @@
     // Страница списка шаблонов: их сотни (пул выбора агентом), одной простынёй
     // они уходили за прокрутку. Номер с нуля — как у `pagerRender`.
     let quickPage = 0;
-    const QUICK_PAGE_SIZE = 30;
+    // ⚠ Две колонки по 30 (владелец 02.12.2026): шаблоны короткие, и одна колонка
+    // оставляла половину ширины пустой.
+    const QUICK_PAGE_SIZE = 60;
     let quickAfter = 0;
     // Сайт, чьи строки сейчас в списке: свести его с `siteId()` — значит
     // поймать чужие шаблоны, мелькнувшие до ответа.
@@ -7460,7 +7477,7 @@
                 quickPaint();
             }, `шаблонов ${quickRows.length}`);
         }
-        box.innerHTML = head + '<tbody>' + shown.map(row =>
+        const rowHtml = row =>
             '<tr>'
             + `<td class="quick-body"><span class="quick-kind quick-kind-${esc(row.kind || 'continue')}">`
             + `${esc(kindLabel[row.kind] || 'продолжение')}</span> ${esc(row.body)}`
@@ -7471,7 +7488,12 @@
             + '<td class="quick-act">'
             + `<button type="button" class="block-undo" data-quick="${row.id}"`
             + ' title="Убрать шаблон">🗑</button></td>'
-            + '</tr>').join('') + '</tbody></table>';
+            + '</tr>';
+        const half = Math.ceil(shown.length / 2);
+        const table = part => head + '<tbody>' + part.map(rowHtml).join('')
+            + '</tbody></table>';
+        box.innerHTML = '<div class="quick-twin">' + table(shown.slice(0, half))
+            + (shown.length > half ? table(shown.slice(half)) : '') + '</div>';
 
         // После отрисовки: строки переписываются на каждое чтение.
         box.querySelectorAll('[data-quick]').forEach(btn =>
