@@ -26,6 +26,7 @@
 методов и форма кадра — свои у каждого.
 """
 
+import re
 import asyncio
 import json
 import time
@@ -109,6 +110,18 @@ SEND_SOURCE = {'scenario': 'scenario', 'http': 'http', 'ws': 'socket',
 # «последняя реплика пары» в автоответе и инициативе умела её не видеть
 # (`chat_quick.py`). Значение enum заводит миграция `20261122120000_chat_quick.sql`.
 QUICK_SOURCE = 'quick'
+
+
+# Сколько наших последних реплик пары сверяет защита от дубля и за какой срок.
+# ⚠⚠ Не одна последняя, как было: 02.12.2026 инициатива Diana → Henry повторила
+# слово в слово ответ восьмиминутной давности («i'd let you feed me pieces…»),
+# а между ними легла его реплика — «последняя» была его, и повтор ушёл.
+SAID_ALREADY_LOOKBACK = 10
+SAID_ALREADY_WINDOW_SEC = 24 * 3600
+
+# Короче этого скелета реплика сверяется только с последней: «haha», «hi»,
+# «mmm» люди законно повторяют за вечер, а дубль подряд — всё равно поломка.
+SAID_ALREADY_SHORT = 15
 
 
 async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
@@ -211,16 +224,20 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
     # добавит, а в диалоге выглядит поломкой — так и вышло: человек увидел десять
     # «привет» подряд и решил, что автоответ сломался.
     #
-    # Сравнение по **последней** реплике, а не по всей переписке: «привет» через
-    # неделю разговора — законное сообщение, а «привет» сразу после «привет» —
-    # нет. Историю целиком проверять и не надо, и нельзя: люди повторяются.
+    # ⚠⚠ Сверка — суть текста с последними нашими репликами пары за сутки, а не
+    # с одной последней (`_said_already`): 02.12.2026 инициатива повторила ответ
+    # восьмиминутной давности, между ними легла его реплика. Короткие («haha»)
+    # сверяются только с последней — люди законно повторяют их за вечер.
+    # Отказ несёт `duplicate: True` — вызывающий не повторяет тот же текст, а
+    # снимает его: следующий круг спросит агента заново.
     #
     # Стоит после запрета выключенной анкеты (тот дешевле — не ходит в базу) и
     # **до** проверки онлайна: незачем спрашивать снимок ради сообщения, которое
     # мы всё равно не отправим.
     if await _said_already(int(profile['id']), to_uid, text):
-        return {'ok': False, 'error': 'это сообщение уже отправлено последним',
-                'offline': False, 'response': '', 'message_uid': ''}
+        return {'ok': False, 'error': 'это сообщение уже отправлено (дубль)',
+                'offline': False, 'response': '', 'message_uid': '',
+                'duplicate': True}
 
     # ⚠ **Собеседника нет в сети — не шлём вовсе.**
     #
@@ -752,18 +769,36 @@ def _cookies(profile: dict, presence: dict) -> dict:
             if host in str(c.get('domain') or '')}
 
 
+
+def _said_skeleton(text: str) -> str:
+    """Суть реплики для сверки: только буквы и цифры, без регистра.
+
+    ⚠ Не точный текст: агент возвращает тот же ответ с другим апострофом
+    (`i’d` против `i'd`), пробелом или знаком в конце — для собеседника это одно
+    сообщение, а точное сравнение его пропускало (Diana → Henry, 02.12.2026).
+    """
+    return re.sub(r'[\W_]+', '', str(text or '').casefold())
+
+
 async def _said_already(profile_id: int, to_uid: str, text: str) -> bool:
-    """Последняя реплика диалога — наша и с этим же текстом?
+    """Эта реплика уже уходила паре недавно — и слать её снова нельзя.
 
     Returns:
         bool: `True` — отправлять не надо. Сбой базы даёт `False`: молча не
         отправить хуже, чем отправить второй раз, — потерянный ответ человек не
         увидит вовсе, а дубль хотя бы заметен.
 
+    Правило (владелец 03.12.2026: «дубликаты мы не должны отправлять»):
+    * сверяется **суть** (`_said_skeleton`), а не буквы;
+    * реплика длиннее `SAID_ALREADY_SHORT` — с последними
+      `SAID_ALREADY_LOOKBACK` нашими за сутки, кто бы ни говорил между ними;
+    * короткая — только с последней репликой диалога, если та наша: «haha» за
+      вечер дважды законно, подряд — нет;
+    * реплика из одних знаков («:)», эмодзи) — точным текстом с последней.
+
     ⚠ **Порядок по времени, а не по `id`.** Импорт переписки из панели агентства
     кладёт историю за неделю сегодня, то есть с наибольшими `id`: по `id`
-    «последней» оказалась бы недельной давности реплика (`dating.md`, §5.8). Тот же
-    разбор, что у списка диалогов.
+    «последней» оказалась бы недельной давности реплика (`dating.md`, §5.8).
 
     ⚠ **Быстрая строка здесь не считается** (`source <> 'quick'`): она — не
     сказанное слово разговора, а жест вежливости в паузе. С ней ответ «Hi!»
@@ -778,14 +813,28 @@ async def _said_already(profile_id: int, to_uid: str, text: str) -> bool:
                              ' ORDER BY created_at DESC, id DESC LIMIT 1',
                              (profile_id, str(to_uid)[:32]))
             last = await db.fetchone()
+            await db.execute('SELECT text FROM message '
+                             ' WHERE profile_id = %s AND sender_uid = %s '
+                             "   AND direction = 'out' AND source <> 'quick' "
+                             '   AND created_at >= NOW() - INTERVAL %s SECOND '
+                             ' ORDER BY created_at DESC, id DESC LIMIT %s',
+                             (profile_id, str(to_uid)[:32],
+                              SAID_ALREADY_WINDOW_SEC, SAID_ALREADY_LOOKBACK))
+            ours = await db.fetchall()
     except Exception as e:
-        logger_info(f'[dating] последняя реплика не прочиталась: {e}')
+        logger_info(f'[dating] последние реплики не прочитались: {e}')
 
         return False
+
+    mine = _said_skeleton(text)
+    if len(mine) >= SAID_ALREADY_SHORT:
+        return any(_said_skeleton(row.get('text')) == mine for row in ours or [])
 
     if not last or str(last.get('direction')) != 'out':
         return False
 
-    # Сравниваем по сути, а не побуквенно: агент может вернуть тот же текст с
-    # другим пробелом или регистром, и для собеседника это одно и то же сообщение.
-    return str(last.get('text') or '').strip().casefold() == str(text or '').strip().casefold()
+    if not mine:
+        return str(last.get('text') or '').strip().casefold() \
+            == str(text or '').strip().casefold()
+
+    return _said_skeleton(last.get('text')) == mine

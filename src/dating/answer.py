@@ -59,7 +59,7 @@ from src.dating.message_vision import message_vision_line, message_vision_run
 from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
 from src.dating.chat_missed import chat_missed_pairs
-from src.dating.chat_reply import (chat_reply_expired, chat_reply_failed,
+from src.dating.chat_reply import (chat_reply_drop, chat_reply_expired, chat_reply_failed,
                                    chat_reply_invited, chat_reply_invited_rows,
                                    chat_reply_put, chat_reply_refused, chat_reply_sent,
                                    chat_reply_waiting)
@@ -443,6 +443,14 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
                                             line['when'])
             await log_write(profile_id, 'info',
                             f"{me} → {who}: не отправлено — {result['error']}")
+        elif result.get('duplicate'):
+            # ⚠⚠ Агент повторил уже сказанное (владелец 03.12.2026: «дубликаты
+            # не отправляем»). Черновик снимается, а не повторяется: следующий
+            # круг спросит агента заново, и ответ на его реплику всё равно уйдёт.
+            await chat_reply_drop(int(ready['id']))
+            await log_write(profile_id, 'info',
+                            f"{me} → {who}: не отправлено — дубль уже сказанного "
+                            f"«{answer[:120]}», спрошу агента заново")
         elif await block_deny(int(profile.get('site_id') or 0),
                               f"{result['error']} {result.get('response') or ''}"):
             # ⚠⚠ **«Он закрылся от неё» — навсегда, а не до следующего круга.**

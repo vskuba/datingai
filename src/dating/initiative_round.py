@@ -505,6 +505,18 @@ async def _send(site_id: int) -> int:
             # честнее, чем перебирать пул дальше, пока сайт отдаёт «его нет».
             return 0
 
+        if result.get('duplicate'):
+            # ⚠⚠ Агент повторил уже сказанное паре — Diana → Henry 02.12.2026,
+            # «i'd let you feed me pieces…» дважды за восемь минут. Карточка
+            # убирается, пара свободна: круг сочинит новую своим чередом.
+            await chat_initiative_expired(int(card['id']))
+            await log_write(
+                int(card['profile_id']), 'info',
+                f"Инициатива → {who}: дубль уже сказанного, сочиню заново "
+                f"«{str(card['body'])[:120]}»")
+
+            return 0
+
         await chat_initiative_failed(int(card['id']), result['error'])
         await log_write(
             int(card['profile_id']), 'fail',

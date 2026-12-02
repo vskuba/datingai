@@ -244,6 +244,21 @@ async def chat_reply_expired(reply_id: int) -> None:
         await db.connection.commit()
 
 
+async def chat_reply_drop(reply_id: int) -> None:
+    """Снимает черновик совсем: его текст — дубль уже сказанного (`send._said_already`).
+
+    ⚠ Не `failed` и не `draft` с причиной: черновик повторял бы тот же отказ
+    каждый круг, а повод (его реплика) жив и ответа требует. Строки нет — круг
+    ответов спросит агента заново, и уйдёт новый текст.
+    """
+    if not int(reply_id or 0):
+        return
+
+    async with mysql_get_db_async() as db:
+        await db.execute('DELETE FROM chat_reply WHERE id = %s', (int(reply_id),))
+        await db.connection.commit()
+
+
 async def chat_reply_failed(reply_id: int, error: str) -> None:
     """Запоминает причину неудачи, **оставляя черновик в пуле**.
 

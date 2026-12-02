@@ -197,6 +197,15 @@ class TestNoDoubleSend:
             async def fetchone(self):
                 return state['last']
 
+            async def fetchall(self):
+                # Наши последние реплики пары: заданные тестом через `ours`,
+                # иначе — последняя, если она наша.
+                if state.get('ours') is not None:
+                    return [{'text': t} for t in state['ours']]
+                last = state['last']
+
+                return [last] if last and last['direction'] == 'out' else []
+
             @property
             def connection(self):
                 return self
@@ -241,7 +250,7 @@ class TestNoDoubleSend:
     @pytest.mark.parametrize('last, sending, duplicate', [
         ('привет', 'привет', True),
         ('Привет', '  привет ', True),          # регистр и пробелы не спасают
-        ('привет', 'привет!', False),           # другой текст — другое сообщение
+        ('привет', 'привет!', True),            # знак в конце сути не меняет (03.12.2026)
         ('привет', 'как дела?', False),
     ])
     async def test_comparison_is_by_meaning(self, dialogue, last, sending, duplicate):
@@ -258,6 +267,29 @@ class TestNoDoubleSend:
         dialogue['put'](last)
 
         assert await _said_already(PROFILE_ID, UID, sending) is duplicate
+
+    async def test_a_long_repeat_behind_his_reply_is_refused(self, dialogue):
+        """⚠⚠ Diana → Henry, 02.12.2026: ответ, его реплика, и инициатива слово в
+        слово повторила ответ — с другим апострофом. Последней была его реплика,
+        и прежняя защита («последняя наша и та же») дубль пропустила."""
+        from src.dating.send import _said_already
+
+        dialogue['put']('milk chocolate', direction='in')
+        dialogue['ours'] = ["i’d let you feed me pieces, slow, while we talk about your three kids"]
+
+        assert await _said_already(
+            PROFILE_ID, UID,
+            "i'd let you feed me pieces, slow, while we talk about your three kids") is True
+
+    async def test_a_short_word_again_later_is_fine(self, dialogue):
+        """«haha» за вечер дважды — законно: короткие сверяются только с
+        последней репликой, а последней была его."""
+        from src.dating.send import _said_already
+
+        dialogue['put']('you are funny', direction='in')
+        dialogue['ours'] = ['haha']
+
+        assert await _said_already(PROFILE_ID, UID, 'haha') is False
 
     async def test_other_text_goes_through(self, dialogue, online, saved, monkeypatch):
         """Обратная сторона: другой текст отправляется.
