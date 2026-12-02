@@ -129,9 +129,9 @@ QUICK_TRIED_TTL_SEC = 7200
 # одно быстрое сообщение на одно входящее, чем бы попытка ни кончилась.
 QUICK_TRIED_KEY = 'dating:chat_quick:tried:{id}'
 
-# Тишина с нашей стороны, после которой его реплика — начало сессии и годится
-# для быстрого ответа. Ровно столько, сколько паузы отделяют сессии сайта.
-QUICK_SESSION_GAP_SEC = 900
+# Настройка сайта: сколько нашей тишины (кроме инвайтов) до его реплики делает её
+# началом сессии, годной для быстрого ответа (по умолчанию 30 минут).
+QUICK_SESSION_GAP_SETTING = 'chat_quick_session_gap'
 
 # Виды строки пула (`chat_quick.kind`): приветствие и продолжение разговора.
 QUICK_KINDS = ('start', 'continue')
@@ -230,7 +230,8 @@ async def chat_quick_run(site_id: int) -> dict:
         # строку в журнал каждые пять секунд по каждому голому сайту.
         return {'checked': 0, 'sent': 0}
 
-    rows = await _waiting_pairs(int(site_id or 0), after)
+    gap = await site_seconds(int(site_id or 0), QUICK_SESSION_GAP_SETTING)
+    rows = await _waiting_pairs(int(site_id or 0), after, gap)
     if not rows:
         return {'checked': 0, 'sent': 0}
 
@@ -307,7 +308,7 @@ async def chat_quick_run(site_id: int) -> dict:
 # ── Приватное ────────────────────────────────────────────────────────────────
 
 
-async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
+async def _waiting_pairs(site_id: int, after_sec: int, gap_sec: int = 1800) -> list[dict]:
     """Пары сайта, у которых тишина ровно в окне `[N, N + 300]` секунд.
 
     Отбор **одним запросом** — и в нём ровно те условия, что у занятия:
@@ -377,7 +378,7 @@ async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
                 # по первой реплике сессии, а быстрый ответ посреди живого
                 # разговора давал «шаблон, потом ответ» на каждой реплике —
                 # Henry спросил прямо: «are you sure you are not an AI bot?».
-                # Наша реплика (кроме инвайта) за 15 минут до его — сессия идёт.
+                # Наша реплика (кроме инвайта) за `chat_quick_session_gap` до его — сессия идёт.
                 '   AND NOT EXISTS (SELECT 1 FROM message o'
                 '                    WHERE o.profile_id = m.profile_id'
                 '                      AND o.sender_uid = m.sender_uid'
@@ -390,7 +391,7 @@ async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
                 # …и не старше десяти минут — даже при огромном сроке.
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
-                (int(site_id), int(site_id), QUICK_SESSION_GAP_SEC, int(after_sec),
+                (int(site_id), int(site_id), int(gap_sec), int(after_sec),
                  int(after_sec) + QUICK_WINDOW_SEC, QUICK_FRESH_SEC, QUICK_LIMIT))
             rows = await db.fetchall()
     except Exception as e:
