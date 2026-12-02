@@ -268,6 +268,13 @@ async def chat_quick_run(site_id: int) -> dict:
         if not text:
             continue
 
+        # ⚠⚠ Пока агент выбирал строку (секунды), настоящий ответ мог уйти — и
+        # быстрый лёг бы **после** него (Olena → Michał, 01.12.2026 13:38:35 ответ,
+        # 13:38:36 «there you are 😊»). Проверяем ещё раз у самой отправки.
+        if await _answered_since(int(row['id']), str(row['sender_uid']),
+                                 row['trigger_at']):
+            continue
+
         got = await send_message(dict(row), presence, str(row['sender_uid']),
                                  text, since=row['trigger_at'], quick=True)
         if got['ok']:
@@ -376,6 +383,35 @@ async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
         return []
 
     return [dict(row) for row in rows or []]
+
+
+async def _answered_since(profile_id: int, uid: str, since) -> bool:
+    """Ушла ли уже наша настоящая реплика этой паре после его повода — или
+    агент решил на него **промолчать**.
+
+    ⚠ Быстрая строка ответом не считается — тут спрашивают про агента и
+    оператора. Сбой чтения — «ушла»: лишний быстрый после ответа хуже, чем
+    пропущенный.
+
+    ⚠⚠ Молчание — тоже «не слать» (01.12.2026, Yana → Henry: на «baby?» судья
+    промолчал, а быстрый «one second» ушёл — девушка сказала «секунду» и
+    замолчала, что хуже простого молчания). Быстрый ответ обещает ответ; нет
+    ответа — нет и обещания.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT 1 FROM message'
+                ' WHERE profile_id = %s AND sender_uid = %s AND created_at >= %s'
+                "   AND ((direction = 'out' AND source <> 'quick')"
+                "        OR (direction = 'in' AND answer_silent_at IS NOT NULL))"
+                ' LIMIT 1',
+                (int(profile_id), str(uid), since))
+            return bool(await db.fetchone())
+    except Exception as e:
+        logger_info(f'[dating] перепроверка ответа {profile_id} → {uid} не спросилась: {e}')
+
+        return True
 
 
 def _tried(message_id: int) -> bool:

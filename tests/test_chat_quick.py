@@ -275,6 +275,44 @@ class TestSelection:
         # ⚠ Ушедшая строка уехала в историю агента — иначе он повторится.
         assert env['history'] == ['hi']
 
+    async def test_agent_answer_during_the_choice_cancels_quick(self, env, girl_make,
+                                                                monkeypatch):
+        """⚠⚠ Агент ответил, пока выбиралась строка, — быстрый не уходит."""
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', age_sec=90)
+
+        async def _pick_while_agent_answers(row, presence, templates):
+            await _said(girl, 'u-quick', direction='out', source='http', age_sec=0)
+
+            return 'hi'
+
+        monkeypatch.setattr(quick, 'chat_quick_pick', _pick_while_agent_answers)
+
+        assert (await env['run']())['sent'] == 0
+        assert env['calls'] == []
+
+    async def test_agent_silence_during_the_choice_cancels_quick(self, env, girl_make,
+                                                                 monkeypatch):
+        """⚠⚠ Судья решил промолчать, пока выбиралась строка, — быстрый не уходит:
+        «one second» без ответа хуже молчания."""
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        message_id = await _said(girl, 'u-quick', age_sec=90)
+
+        async def _pick_while_judge_silences(row, presence, templates):
+            async with mysql_get_db_async() as db:
+                await db.execute('UPDATE message SET answer_silent_at = NOW()'
+                                 ' WHERE id = %s', (message_id,))
+                await db.connection.commit()
+
+            return 'hi'
+
+        monkeypatch.setattr(quick, 'chat_quick_pick', _pick_while_judge_silences)
+
+        assert (await env['run']())['sent'] == 0
+        assert env['calls'] == []
+
     async def test_agent_found_nothing_fitting_sends_nothing(self, env, girl_make):
         """⚠⚠ Агент не выбрал ни одной строки — не уходит ничего: невпопад хуже
         опоздания. Попытка при этом сожжена — второго опроса по той же реплике нет."""
