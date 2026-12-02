@@ -795,6 +795,55 @@ class TestTheSiteEatsCharacters:
         assert seen[0]['id'] == ours, 'спрятали свою строку вместо панельной'
 
 
+class TestTheReplacementCharStandsForOneLetter:
+    """⚠⚠ Панель LadaDate отдаёт «�» вместо буквы с диакритикой.
+
+    Живой случай 02.12.2026, Yana → Rui: наше «…but I pick the café» вернулось
+    из панели как «…the caf�», близнец не узнался — реплика в окне дважды, а
+    отражение ушло соседу репликой оператора.
+    """
+
+    OURS = "bet you show me Porto's streets, but I pick the café"
+    THEIRS = "bet you show me Porto's streets, but I pick the caf\ufffd"
+
+    async def test_the_replaced_letter_is_still_a_twin(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-02 15:27:28'
+
+        ours = await _put(profile_id, uid, self.OURS, 'ulid-cafe', 'http', at)
+        await _put(profile_id, uid, self.THEIRS, 'panel:1502028', 'panel', at)
+
+        seen = await _seen(profile_id, uid)
+
+        assert len(seen) == 1, f'реплика двоится из-за «�»: {seen}'
+        assert seen[0]['id'] == ours, 'спрятали свою строку вместо отражения'
+
+    async def test_the_import_does_not_create_it(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-02 15:27:28'
+
+        await _put(profile_id, uid, 'about five years now, in düsseldorf. and you?',
+                   'ulid-dus', 'http', at)
+
+        got = await chat_panel_save([_row(
+            profile_id, uid, 'about five years now, in d\ufffdsseldorf. and you?',
+            'panel:1428767', at)])
+
+        assert got['added'] == 0, 'импорт завёл близнеца с «�»'
+
+    async def test_it_stands_for_one_letter_not_many(self, pair):
+        """⚠ «�» — одна буква, а не «что угодно»: другой текст остаётся."""
+        profile_id, uid = pair
+        at = '2026-12-02 15:30:00'
+
+        await _put(profile_id, uid, 'I pick the cafeteria', 'ulid-cafeteria',
+                   'http', at)
+        await _put(profile_id, uid, 'I pick the caf\ufffd', 'panel:5', 'panel', at)
+
+        assert len(await _seen(profile_id, uid)) == 2, \
+            '«�» проглотил хвост чужого текста'
+
+
 class TestTheValuesComeFromTheRule:
     """⚠⚠ Счёт значений живёт в правиле, а не глазами у вызывающего.
 
