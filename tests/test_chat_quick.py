@@ -696,4 +696,4 @@ class TestDoor:
         """Без сайта — пустой список, а не шаблоны всех сайтов разом."""
         got = await auth_client.get('/api/dating/chat-quick?site_id=0')
 
-        assert got.json() == {'result': [], 'after_sec': 0}
+        assert got.json() == {'result': [], 'after_sec': 0, 'gap_sec': 0}

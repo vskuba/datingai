@@ -19,7 +19,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
 from src.auth.auth import AuthUser, auth_required
-from src.dating.chat_quick import (QUICK_AFTER_SETTING, chat_quick_add,
+from src.dating.chat_quick import (QUICK_AFTER_SETTING, QUICK_SESSION_GAP_SETTING,
+                                   chat_quick_add,
                                    chat_quick_drop, chat_quick_list)
 from src.dating.site_setting import site_seconds
 
@@ -42,6 +43,8 @@ class DatingQuickList(BaseModel):
 
     result: list[DatingQuickRow]
     after_sec: int
+    # ⚠ Объявлено в модели: иначе обработчик отдаёт, а наружу не уходит молча.
+    gap_sec: int = 0
 
 
 class DatingQuickAdd(BaseModel):
@@ -63,13 +66,15 @@ async def chat_quick_list_rows(site_id: int = 0,
     Returns:
         dict: `result` — шаблоны, `after_sec` — настройка `chat_quick_after`:
         страница показывает его в подсказке («уходит через N с, если агент не
-        ответил»), и просить его вторым походом было бы второй дверью.
+        ответил»), и просить его вторым походом было бы второй дверью;
+        `gap_sec` — `chat_quick_session_gap`, его называет окно ⓘ.
     """
     if not int(site_id or 0):
-        return {'result': [], 'after_sec': 0}
+        return {'result': [], 'after_sec': 0, 'gap_sec': 0}
 
     return {'result': await chat_quick_list(int(site_id)),
-            'after_sec': await site_seconds(int(site_id), QUICK_AFTER_SETTING)}
+            'after_sec': await site_seconds(int(site_id), QUICK_AFTER_SETTING),
+            'gap_sec': await site_seconds(int(site_id), QUICK_SESSION_GAP_SETTING)}
 
 
 @router.post('', include_in_schema=False, response_model=DatingQuickRow)

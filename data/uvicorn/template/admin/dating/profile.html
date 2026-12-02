@@ -2448,6 +2448,30 @@
         min-width: 0;
     }
 
+    /* ⚠ Сетка забирает остаток высоты панели, а список прокручивается внутри:
+       иначе шестьдесят строк вытягивали панель ниже экрана, и пейджер под ними
+       не был виден вовсе (владелец 02.12.2026). */
+    [data-chat-pane="quick"] .quick-cols {
+        flex: 1 1 auto;
+        min-height: 0;
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    [data-chat-pane="quick"] .quick-cols > .mail-form {
+        align-self: start;
+    }
+
+    [data-chat-pane="quick"] .quick-list {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        height: 100%;
+    }
+
+    [data-chat-pane="quick"] .quick-list > .mail-sent {
+        flex: 1 1 auto;
+    }
+
     /* Узкий экран: колонки встают друг под другом, форма — сверху. Порог —
        ширина, на которой левой колонке с полем и правой с текстом шаблона
        становится тесно вдвоём. */
@@ -5845,6 +5869,8 @@
         const quickAddBtn = workEl.querySelector('[data-slot="chat-quick-add"]');
         if (quickAddBtn) quickAddBtn.addEventListener('click', quickAdd);
 
+        const quickInfo = workEl.querySelector('[data-slot="chat-quick-info"]');
+        if (quickInfo) quickInfo.addEventListener('click', quickInfoShow);
         const quickReload = workEl.querySelector('[data-slot="chat-quick-reload"]');
         if (quickReload) quickReload.addEventListener('click', quickLoad);
 
@@ -7369,6 +7395,8 @@
     // список выглядел бы списком, а «через сколько это уходит» человек искал
     // бы в настройках сайта.
     let quickRows = [];
+    // Окно «начала сессии» (`chat_quick_session_gap`), секунды — для окна ⓘ.
+    let quickGap = 0;
     // Страница списка шаблонов: их сотни (пул выбора агентом), одной простынёй
     // они уходили за прокрутку. Номер с нуля — как у `pagerRender`.
     let quickPage = 0;
@@ -7413,6 +7441,7 @@
 
             quickRows = got.result || [];
             quickAfter = Number(got.after_sec) || 0;
+            quickGap = Number(got.gap_sec) || 0;
         } catch (e) {
             quickRows = [];
             quickPaint();
@@ -7426,6 +7455,40 @@
 
         quickSite = site;
         quickPaint();
+    }
+
+    // Как работает быстрый ответ — окном. ⚠ Только рассказ: числа берутся из
+    // настроек сайта, пришедших со списком, правила — те, что в `chat_quick.py`
+    // и `chat_quick_pick.py`; поменяешь там — поправь здесь.
+    function quickInfoShow() {
+        const after = Number(quickAfter) || 0;
+        const gapMin = Math.round((Number(quickGap) || 0) / 60);
+        // Строки — общим `letterFact`: он экранирует, поэтому значения текстом.
+        const row = letterFact;
+
+        modalOpen({
+            title: 'Быстрый ответ: как работает',
+            body: row('Когда', after
+                    ? `его реплике прошло ${after} с по часам сайта, а ответа `
+                      + 'агента ещё нет — агент опаздывает к сроку «пропущенного чата»'
+                    : 'интервал = 0 — быстрый ответ выключен')
+                + row('Только начало сессии', `наших реплик (кроме инвайтов) не было `
+                    + `${gapMin || '—'} мин до его сообщения; посреди разговора `
+                    + 'шаблон не уходит')
+                + row('Вид строки', '«начало» (приветствие) — если в паре ничего не '
+                    + 'было 3 часа, иначе «продолжение»')
+                + row('Кто выбирает', 'агент: ~10 случайных строк нужного вида '
+                    + '(кроме 10 последних этой паре) уходят ему с перепиской, он '
+                    + 'берёт подходящую или «ни одна» — тогда не шлём ничего')
+                + row('Не уходит', 'если агент уже ответил или решил промолчать, '
+                    + 'собеседника нет в сети, анкета не в сети, автоответ выключен, '
+                    + 'пара в «Не пишем»; одна попытка на его реплику')
+                + row('После', 'настоящий ответ агента приходит всегда — быстрый '
+                    + 'входящее не закрывает; строка ложится в историю агента, '
+                    + 'чтобы он не повторился')
+                + row('Настройки', '«Настройки сайтов» → «Инвайты и чат» → '
+                    + '«Быстрый ответ»'),
+        });
     }
 
     function quickPaint() {
