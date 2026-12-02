@@ -581,6 +581,13 @@
                 </div>
             </div>
             <div class="quick-list">
+                {# Отбор по виду (владелец 02.12.2026): шаблонов сотни, и
+                   приветствия с продолжениями вперемешку не просмотреть. #}
+                <div class="quick-filter" data-slot="chat-quick-filter">
+                    <button type="button" class="on" data-quick-filter="">все</button>
+                    <button type="button" data-quick-filter="start">начало</button>
+                    <button type="button" data-quick-filter="continue">продолжение</button>
+                </div>
                 <div class="mail-sent" data-slot="chat-quick"></div>
                 <div class="pane-foot" data-slot="chat-quick-pager"></div>
             </div>

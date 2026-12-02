@@ -2468,6 +2468,77 @@
         height: 100%;
     }
 
+    /* Окно ⓘ быстрого ответа: шаги с номером, списки, шрифт крупнее обычного
+       окна письма. ⚠ Окно открывается поверх страницы, не внутри панели, —
+       поэтому правила без `[data-chat-pane]`. */
+    .quick-info {
+        font-size: 14px;
+        line-height: 1.5;
+        color: #1f2937;
+    }
+
+    .quick-info-part + .quick-info-part {
+        margin-top: 14px;
+    }
+
+    .quick-info h4 {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 4px;
+        font-size: 15px;
+    }
+
+    .quick-info-n {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: #eef2ff;
+        color: #4338ca;
+        font-size: 12px;
+    }
+
+    .quick-info ul {
+        margin: 0;
+        padding-left: 52px;
+    }
+
+    .quick-info-where {
+        margin: 16px 0 0;
+        padding-top: 10px;
+        border-top: 1px solid #e5e7eb;
+        color: #6b7280;
+        font-size: 13px;
+    }
+
+    /* Отбор по виду — тем же цветом, что метки вида у строк. */
+    [data-chat-pane="quick"] .quick-filter {
+        display: flex;
+        gap: 6px;
+        margin-bottom: 8px;
+    }
+
+    [data-chat-pane="quick"] .quick-filter button {
+        border: 1px solid #d1d5db;
+        background: #fff;
+        color: #4b5563;
+        border-radius: 12px;
+        padding: 2px 10px;
+        font-size: 11px;
+        text-transform: uppercase;
+        cursor: pointer;
+    }
+
+    [data-chat-pane="quick"] .quick-filter button.on {
+        border-color: #4f46e5;
+        background: #eef2ff;
+        color: #4338ca;
+        font-weight: 600;
+    }
+
     [data-chat-pane="quick"] .quick-list > .mail-sent {
         flex: 1 1 auto;
     }
@@ -5869,6 +5940,12 @@
         const quickAddBtn = workEl.querySelector('[data-slot="chat-quick-add"]');
         if (quickAddBtn) quickAddBtn.addEventListener('click', quickAdd);
 
+        workEl.querySelectorAll('[data-quick-filter]').forEach(btn =>
+            btn.addEventListener('click', () => {
+                quickFilter = btn.dataset.quickFilter || '';
+                quickPage = 0;
+                quickPaint();
+            }));
         const quickInfo = workEl.querySelector('[data-slot="chat-quick-info"]');
         if (quickInfo) quickInfo.addEventListener('click', quickInfoShow);
         const quickReload = workEl.querySelector('[data-slot="chat-quick-reload"]');
@@ -7397,6 +7474,9 @@
     let quickRows = [];
     // Окно «начала сессии» (`chat_quick_session_gap`), секунды — для окна ⓘ.
     let quickGap = 0;
+    // Отбор по виду: '' — все, 'start', 'continue'. Считается на странице —
+    // список приходит целиком, сотни строк.
+    let quickFilter = '';
     // Страница списка шаблонов: их сотни (пул выбора агентом), одной простынёй
     // они уходили за прокрутку. Номер с нуля — как у `pagerRender`.
     let quickPage = 0;
@@ -7463,31 +7543,37 @@
     function quickInfoShow() {
         const after = Number(quickAfter) || 0;
         const gapMin = Math.round((Number(quickGap) || 0) / 60);
-        // Строки — общим `letterFact`: он экранирует, поэтому значения текстом.
-        const row = letterFact;
+        // ⚠ Крупно и по шагам (владелец 02.12.2026): строками «ключ — значение»
+        // мелким шрифтом правило не читалось. Числа — из настроек сайта.
+        const part = (n, title, items) => '<section class="quick-info-part">'
+            + `<h4><span class="quick-info-n">${n}</span>${title}</h4><ul>`
+            + items.map(t => `<li>${t}</li>`).join('') + '</ul></section>';
 
         modalOpen({
             title: 'Быстрый ответ: как работает',
-            body: row('Когда', after
-                    ? `его реплике прошло ${after} с по часам сайта, а ответа `
-                      + 'агента ещё нет — агент опаздывает к сроку «пропущенного чата»'
-                    : 'интервал = 0 — быстрый ответ выключен')
-                + row('Только начало сессии', `наших реплик (кроме инвайтов) не было `
-                    + `${gapMin || '—'} мин до его сообщения; посреди разговора `
-                    + 'шаблон не уходит')
-                + row('Вид строки', '«начало» (приветствие) — если в паре ничего не '
-                    + 'было 3 часа, иначе «продолжение»')
-                + row('Кто выбирает', 'агент: ~10 случайных строк нужного вида '
-                    + '(кроме 10 последних этой паре) уходят ему с перепиской, он '
-                    + 'берёт подходящую или «ни одна» — тогда не шлём ничего')
-                + row('Не уходит', 'если агент уже ответил или решил промолчать, '
-                    + 'собеседника нет в сети, анкета не в сети, автоответ выключен, '
-                    + 'пара в «Не пишем»; одна попытка на его реплику')
-                + row('После', 'настоящий ответ агента приходит всегда — быстрый '
-                    + 'входящее не закрывает; строка ложится в историю агента, '
-                    + 'чтобы он не повторился')
-                + row('Настройки', '«Настройки сайтов» → «Инвайты и чат» → '
-                    + '«Быстрый ответ»'),
+            body: '<div class="quick-info">'
+                + part(1, 'Когда уходит', after
+                    ? [`его реплике прошло <b>${after} с</b> по часам сайта, а ответа агента ещё нет`,
+                       'то есть агент опаздывает к сроку «пропущенного чата» (~40 с)']
+                    : ['интервал = 0 — <b>быстрый ответ выключен</b>'])
+                + part(2, 'Только в начале сессии', [
+                    `наших реплик (кроме инвайтов) не было <b>${gapMin || '—'} мин</b> до его сообщения`,
+                    'посреди разговора шаблон не уходит'])
+                + part(3, 'Какая строка', [
+                    '<b>«начало»</b> (приветствие) — если в паре ничего не было 3 часа',
+                    'иначе <b>«продолжение»</b>',
+                    'агенту уходят ~10 случайных строк нужного вида с перепиской, кроме 10 последних этой паре',
+                    'агент берёт подходящую или <b>«ни одна»</b> — тогда не шлём ничего'])
+                + part(4, 'Когда не уходит', [
+                    'агент уже ответил или решил промолчать',
+                    'собеседника или анкеты нет в сети',
+                    'автоответ выключен или пара в «Не пишем»',
+                    'попытка одна на его реплику'])
+                + part(5, 'Что потом', [
+                    '<b>настоящий ответ агента приходит всегда</b> — быстрый входящее не закрывает',
+                    'строка ложится в историю агента, чтобы он не повторился'])
+                + '<p class="quick-info-where">Настройки: «Настройки сайтов» → '
+                + '«Инвайты и чат» → «Быстрый ответ»</p></div>',
         });
     }
 
@@ -7528,9 +7614,19 @@
         // ⚠ Вид строки — меткой у текста: агент берёт кандидатов **своего** вида
         // (`chat_quick_pick.py`), и строка не того вида не уйдёт никогда.
         const kindLabel = {start: 'начало', continue: 'продолжение'};
-        const pages = Math.max(1, Math.ceil(quickRows.length / QUICK_PAGE_SIZE));
+        const count = kind => quickRows.filter(r => (r.kind || 'continue') === kind).length;
+        workEl.querySelectorAll('[data-quick-filter]').forEach(btn => {
+            const kind = btn.dataset.quickFilter;
+            btn.classList.toggle('on', kind === quickFilter);
+            btn.textContent = (kind ? kindLabel[kind] : 'все') + ' · '
+                + (kind ? count(kind) : quickRows.length);
+        });
+        const picked = quickFilter
+            ? quickRows.filter(r => (r.kind || 'continue') === quickFilter)
+            : quickRows;
+        const pages = Math.max(1, Math.ceil(picked.length / QUICK_PAGE_SIZE));
         quickPage = Math.min(quickPage, pages - 1);
-        const shown = quickRows.slice(quickPage * QUICK_PAGE_SIZE,
+        const shown = picked.slice(quickPage * QUICK_PAGE_SIZE,
                                       (quickPage + 1) * QUICK_PAGE_SIZE);
         const pagerEl = workEl.querySelector('[data-chat-pane="quick"]'
                                              + ' [data-slot="chat-quick-pager"]');
@@ -7538,7 +7634,7 @@
             pagerRender(pagerEl, pages, quickPage, page => {
                 quickPage = page;
                 quickPaint();
-            }, `шаблонов ${quickRows.length}`);
+            }, `шаблонов ${picked.length}`);
         }
         const rowHtml = row =>
             '<tr>'
