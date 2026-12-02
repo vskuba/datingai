@@ -44,6 +44,7 @@ import json
 from uuid import uuid4
 
 from logging_.logging_ import logger_info
+from redis_.redis_ import redis_conn_get
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.site_setting import site_seconds
@@ -143,6 +144,15 @@ ANSWER_TAIL_LIMIT = 10
 # разошлись бы при первой правке. У круга инициативы его взять нельзя — он сам
 # читает этот модуль, и импорт замкнул бы круг.
 ANSWER_INVITE_WAIT_SEC = CHAT_REQUEST_WAIT_SEC
+
+
+
+# ⚠⚠ Сколько раз ответ на одну его реплику снимается как **почти повтор**
+# (общая формула, `send._said_already`), прежде чем третий вариант уйдёт как
+# есть: ответ обязан уйти (владелец 02.12.2026), а агент может упрямо
+# возвращать ту же формулу. Точный дубль не уходит никогда.
+ANSWER_NEAR_TRIES = 2
+ANSWER_NEAR_KEY = 'dating:answer:near:{id}'
 
 
 async def answer_run(profile: dict, presence: dict, agent_id: int,
@@ -391,14 +401,15 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
         photo = ({'raw': gift['raw'], 'kind': gift['kind'],
                   'about': (gift.get('file') or {}).get('description') or ''}
                  if gift.get('raw') else None)
+        near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
         result = await send_message(profile, presence, uid, answer,
                                     may_invite=True, since=row.get('created_at'),
-                                    by_agent=True, photo=photo)
+                                    by_agent=True, photo=photo, allow_near=near_ok)
         if photo and result.get('no_media'):
             gift = {**gift, 'raw': None, 'why': result.get('error') or 'медиа закрыто'}
             result = await send_message(profile, presence, uid, answer,
                                         may_invite=True, since=row.get('created_at'),
-                                        by_agent=True)
+                                        by_agent=True, allow_near=near_ok)
         # ⚠⚠ Доставку отмечаем **только у ушедшего**, и это вся суть правки.
         # Сосед записал обмен внутри прогона — до того, как мы постучались к
         # сайту. Не отметь мы её отдельно, агент увидел бы в истории реплику,
@@ -448,8 +459,10 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             # не отправляем»). Черновик снимается, а не повторяется: следующий
             # круг спросит агента заново, и ответ на его реплику всё равно уйдёт.
             await chat_reply_drop(int(ready['id']))
+            if result.get('near'):
+                _near_tries(int(row['id']), add=True)
             await log_write(profile_id, 'info',
-                            f"{me} → {who}: не отправлено — дубль уже сказанного "
+                            f"{me} → {who}: не отправлено — {result['error']} "
                             f"«{answer[:120]}», спрошу агента заново")
         elif await block_deny(int(profile.get('site_id') or 0),
                               f"{result['error']} {result.get('response') or ''}"):
@@ -1609,3 +1622,25 @@ async def _tried_mark(profile_id: int, uid: str) -> None:
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отметка попытки не проставилась: {e}')
+
+
+def _near_tries(message_id: int, add: bool = False) -> int:
+    """Сколько раз ответ на эту его реплику снимали как почти повтор.
+
+    Счёт в Redis на час: повод живёт минуты. Сбой Redis — `ANSWER_NEAR_TRIES`:
+    лучше отпустить формулу, чем оставить его без ответа.
+    """
+    key = ANSWER_NEAR_KEY.format(id=int(message_id))
+    try:
+        conn = redis_conn_get()
+        if add:
+            n = int(conn.incr(key))
+            conn.expire(key, 3600)
+
+            return n
+
+        return int(conn.get(key) or 0)
+    except Exception as e:
+        logger_info(f'[dating] счёт почти повторов #{message_id}: {e}')
+
+        return ANSWER_NEAR_TRIES

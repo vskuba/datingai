@@ -123,13 +123,26 @@ SAID_ALREADY_WINDOW_SEC = 24 * 3600
 # «mmm» люди законно повторяют за вечер, а дубль подряд — всё равно поломка.
 SAID_ALREADY_SHORT = 15
 
+# ⚠⚠ Почти повтор — общая «формула» из стольких слов подряд с недавней нашей
+# репликой. 02.12.2026 Yana → Henry трижды за вечер кончила реплику «…then pull
+# you close and whisper thank you», а Diana той же формулой писала ему же
+# параллельно: точная сверка разное начало пропускает. Шесть слов, а не меньше:
+# «what about you, henry» — законная связка, четыре слова.
+SAID_FORMULA_WORDS = 6
+
+# Сверка формулы идёт ещё и **по всем анкетам сайта этому же человеку** — он
+# пишет двум нашим девушкам сразу и видит одни слова у обеих (Henry ↔ Diana и
+# Yana, 02.12.2026). Сколько их реплик ему за сутки берём.
+SAID_FORMULA_ACROSS = 30
+
 
 async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
                               to_history: bool = True,
                               may_invite: bool = False, since=None,
                               by_agent: bool = False,
                               photo: dict | None = None,
-                              quick: bool = False) -> dict:
+                              quick: bool = False,
+                              allow_near: bool = False) -> dict:
     """Шлёт сообщение собеседнику и записывает его в переписку.
 
     Args:
@@ -157,6 +170,9 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
             снимок не берут и отвечают `no_media`, ничего не отправив, — решает
             вызывающий. Удача несёт `media` — адреса снимка, они ложатся в
             `message.media`.
+        allow_near: пропустить **почти повтор** (общую формулу), но не точный
+            дубль. Ставит ответ после `ANSWER_NEAR_TRIES` неудачных пересочинений:
+            ответ на его реплику обязан уйти (владелец 02.12.2026).
         quick: это **быстрый ответ** по шаблону, а не реплика разговора
             (`chat_quick.py`). Удача записывается иначе трёх обычных мест:
             строка с `source='quick'`, `by_agent=0`, и **без** `_answered_mark`
@@ -234,10 +250,14 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
     # Стоит после запрета выключенной анкеты (тот дешевле — не ходит в базу) и
     # **до** проверки онлайна: незачем спрашивать снимок ради сообщения, которое
     # мы всё равно не отправим.
-    if await _said_already(int(profile['id']), to_uid, text):
-        return {'ok': False, 'error': 'это сообщение уже отправлено (дубль)',
+    said = await _said_already(int(profile['id']), to_uid, text,
+                               int(profile.get('site_id') or 0))
+    if said == 'exact' or (said == 'near' and not allow_near):
+        return {'ok': False,
+                'error': ('это сообщение уже отправлено (дубль)' if said == 'exact'
+                          else 'почти повтор уже сказанного (та же формула)'),
                 'offline': False, 'response': '', 'message_uid': '',
-                'duplicate': True}
+                'duplicate': True, 'near': said == 'near'}
 
     # ⚠ **Собеседника нет в сети — не шлём вовсе.**
     #
@@ -780,30 +800,49 @@ def _said_skeleton(text: str) -> str:
     return re.sub(r'[\W_]+', '', str(text or '').casefold())
 
 
-async def _said_already(profile_id: int, to_uid: str, text: str) -> bool:
-    """Эта реплика уже уходила паре недавно — и слать её снова нельзя.
+def _said_words(text: str) -> list[str]:
+    """Слова реплики без регистра и знаков: `i’d` и `i'd` — одно слово `id`."""
+    return [w for w in (re.sub(r'[\W_]+', '', part)
+                        for part in str(text or '').casefold().split()) if w]
+
+
+def _said_formula(text: str, before: str) -> bool:
+    """Делят ли две реплики «формулу» — `SAID_FORMULA_WORDS` слов подряд."""
+    n = SAID_FORMULA_WORDS
+    mine = _said_words(text)
+    if len(mine) < n:
+        return False
+
+    grams = {tuple(mine[i:i + n]) for i in range(len(mine) - n + 1)}
+    theirs = _said_words(before)
+
+    return any(tuple(theirs[i:i + n]) in grams for i in range(len(theirs) - n + 1))
+
+
+async def _said_already(profile_id: int, to_uid: str, text: str,
+                        site_id: int = 0) -> str:
+    """Эта реплика (или её формула) уже уходила недавно — и слать её снова нельзя.
 
     Returns:
-        bool: `True` — отправлять не надо. Сбой базы даёт `False`: молча не
-        отправить хуже, чем отправить второй раз, — потерянный ответ человек не
-        увидит вовсе, а дубль хотя бы заметен.
+        str: `'exact'` — дубль по сути, не уходит никогда; `'near'` — почти
+        повтор (общая формула); `''` — можно. Сбой базы даёт `''`: молча не
+        отправить хуже, чем отправить второй раз.
 
     Правило (владелец 03.12.2026: «дубликаты мы не должны отправлять»):
     * сверяется **суть** (`_said_skeleton`), а не буквы;
     * реплика длиннее `SAID_ALREADY_SHORT` — с последними
-      `SAID_ALREADY_LOOKBACK` нашими за сутки, кто бы ни говорил между ними;
+      `SAID_ALREADY_LOOKBACK` нашими этой паре за сутки, кто бы ни говорил между;
     * короткая — только с последней репликой диалога, если та наша: «haha» за
       вечер дважды законно, подряд — нет;
-    * реплика из одних знаков («:)», эмодзи) — точным текстом с последней.
+    * реплика из одних знаков («:)», эмодзи) — точным текстом с последней;
+    * ⚠⚠ **формула** (`_said_formula`) — с теми же репликами пары **и** с
+      репликами всех анкет сайта этому же человеку за сутки.
 
     ⚠ **Порядок по времени, а не по `id`.** Импорт переписки из панели агентства
-    кладёт историю за неделю сегодня, то есть с наибольшими `id`: по `id`
-    «последней» оказалась бы недельной давности реплика (`dating.md`, §5.8).
+    кладёт историю за неделю сегодня, то есть с наибольшими `id`.
 
     ⚠ **Быстрая строка здесь не считается** (`source <> 'quick'`): она — не
-    сказанное слово разговора, а жест вежливости в паузе. С ней ответ «Hi!»
-    сразу после нашего же «hi» считался бы повтором и не ушёл бы вовсе — а
-    именно это быстрый ответ и обязан пережить: параллельный ответ агента.
+    сказанное слово разговора, а жест вежливости в паузе.
     """
     try:
         async with mysql_get_db_async() as db:
@@ -820,21 +859,37 @@ async def _said_already(profile_id: int, to_uid: str, text: str) -> bool:
                              ' ORDER BY created_at DESC, id DESC LIMIT %s',
                              (profile_id, str(to_uid)[:32],
                               SAID_ALREADY_WINDOW_SEC, SAID_ALREADY_LOOKBACK))
-            ours = await db.fetchall()
+            ours = list(await db.fetchall() or [])
+            others = []
+            if int(site_id or 0):
+                await db.execute('SELECT m.text FROM message m '
+                                 '  JOIN profile p ON p.id = m.profile_id '
+                                 ' WHERE p.site_id = %s AND m.sender_uid = %s '
+                                 '   AND m.profile_id <> %s '
+                                 "   AND m.direction = 'out' AND m.source <> 'quick' "
+                                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND '
+                                 ' ORDER BY m.created_at DESC LIMIT %s',
+                                 (int(site_id), str(to_uid)[:32], profile_id,
+                                  SAID_ALREADY_WINDOW_SEC, SAID_FORMULA_ACROSS))
+                others = list(await db.fetchall() or [])
     except Exception as e:
         logger_info(f'[dating] последние реплики не прочитались: {e}')
 
-        return False
+        return ''
 
     mine = _said_skeleton(text)
     if len(mine) >= SAID_ALREADY_SHORT:
-        return any(_said_skeleton(row.get('text')) == mine for row in ours or [])
+        if any(_said_skeleton(row.get('text')) == mine for row in ours):
+            return 'exact'
+    elif last and str(last.get('direction')) == 'out':
+        if not mine:
+            if str(last.get('text') or '').strip().casefold() \
+                    == str(text or '').strip().casefold():
+                return 'exact'
+        elif _said_skeleton(last.get('text')) == mine:
+            return 'exact'
 
-    if not last or str(last.get('direction')) != 'out':
-        return False
+    if any(_said_formula(text, row.get('text')) for row in ours + others):
+        return 'near'
 
-    if not mine:
-        return str(last.get('text') or '').strip().casefold() \
-            == str(text or '').strip().casefold()
-
-    return _said_skeleton(last.get('text')) == mine
+    return ''

@@ -266,7 +266,7 @@ class TestNoDoubleSend:
 
         dialogue['put'](last)
 
-        assert await _said_already(PROFILE_ID, UID, sending) is duplicate
+        assert (await _said_already(PROFILE_ID, UID, sending) == 'exact') is duplicate
 
     async def test_a_long_repeat_behind_his_reply_is_refused(self, dialogue):
         """⚠⚠ Diana → Henry, 02.12.2026: ответ, его реплика, и инициатива слово в
@@ -279,7 +279,7 @@ class TestNoDoubleSend:
 
         assert await _said_already(
             PROFILE_ID, UID,
-            "i'd let you feed me pieces, slow, while we talk about your three kids") is True
+            "i'd let you feed me pieces, slow, while we talk about your three kids") == 'exact'
 
     async def test_a_short_word_again_later_is_fine(self, dialogue):
         """«haha» за вечер дважды — законно: короткие сверяются только с
@@ -289,7 +289,31 @@ class TestNoDoubleSend:
         dialogue['put']('you are funny', direction='in')
         dialogue['ours'] = ['haha']
 
-        assert await _said_already(PROFILE_ID, UID, 'haha') is False
+        assert await _said_already(PROFILE_ID, UID, 'haha') == ''
+
+    async def test_the_same_formula_is_a_near_repeat(self, dialogue):
+        """⚠⚠ Yana → Henry, 02.12.2026: «…then pull you close and whisper thank
+        you» трижды за вечер с разным началом. Точная сверка их не различала."""
+        from src.dating.send import _said_already
+
+        dialogue['put']('mmmmmmmmmmmm', direction='in')
+        dialogue['ours'] = ['yes, i’d let you taste every shiver, then pull you '
+                            'close and whisper thank you']
+
+        assert await _said_already(
+            PROFILE_ID, UID, "i'd let you take your time, then pull you close and "
+                             'whisper thank you') == 'near'
+
+    async def test_a_shared_short_phrase_is_not_a_formula(self, dialogue):
+        """Связка короче шести слов — не формула: «what about you, henry»
+        законно звучит в разговоре много раз."""
+        from src.dating.send import _said_already
+
+        dialogue['put']('i love the sea', direction='in')
+        dialogue['ours'] = ['i love mountains. what about you, henry?']
+
+        assert await _said_already(
+            PROFILE_ID, UID, 'the sea is calm tonight. what about you, henry?') == ''
 
     async def test_other_text_goes_through(self, dialogue, online, saved, monkeypatch):
         """Обратная сторона: другой текст отправляется.
