@@ -129,6 +129,10 @@ QUICK_TRIED_TTL_SEC = 7200
 # одно быстрое сообщение на одно входящее, чем бы попытка ни кончилась.
 QUICK_TRIED_KEY = 'dating:chat_quick:tried:{id}'
 
+# Тишина с нашей стороны, после которой его реплика — начало сессии и годится
+# для быстрого ответа. Ровно столько, сколько паузы отделяют сессии сайта.
+QUICK_SESSION_GAP_SEC = 900
+
 # Виды строки пула (`chat_quick.kind`): приветствие и продолжение разговора.
 QUICK_KINDS = ('start', 'continue')
 
@@ -369,12 +373,24 @@ async def _waiting_pairs(site_id: int, after_sec: int) -> list[dict]:
                 # молча — при сроке 35 от приёма шаблон уходил на 45–56 с.
                 # `received_at` остаётся признаком «реплика доехала».
                 '   AND m.received_at IS NOT NULL'
+                # ⚠⚠ Только **начало сессии** (02.12.2026): пропуск сайт считает
+                # по первой реплике сессии, а быстрый ответ посреди живого
+                # разговора давал «шаблон, потом ответ» на каждой реплике —
+                # Henry спросил прямо: «are you sure you are not an AI bot?».
+                # Наша реплика (кроме инвайта) за 15 минут до его — сессия идёт.
+                '   AND NOT EXISTS (SELECT 1 FROM message o'
+                '                    WHERE o.profile_id = m.profile_id'
+                '                      AND o.sender_uid = m.sender_uid'
+                "                      AND o.direction = 'out' AND o.source <> 'invite'"
+                '                      AND o.created_at < m.created_at'
+                '                      AND o.created_at >= m.created_at'
+                '                          - INTERVAL %s SECOND)'
                 '   AND m.created_at < NOW() - INTERVAL %s SECOND'
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 # …и не старше десяти минут — даже при огромном сроке.
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
-                (int(site_id), int(site_id), int(after_sec),
+                (int(site_id), int(site_id), QUICK_SESSION_GAP_SEC, int(after_sec),
                  int(after_sec) + QUICK_WINDOW_SEC, QUICK_FRESH_SEC, QUICK_LIMIT))
             rows = await db.fetchall()
     except Exception as e:

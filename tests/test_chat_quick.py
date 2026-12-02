@@ -313,6 +313,26 @@ class TestSelection:
         assert (await env['run']())['sent'] == 0
         assert env['calls'] == []
 
+    async def test_mid_conversation_gets_no_quick(self, env, girl_make):
+        """⚠⚠ Наша реплика за 15 минут до его — сессия идёт, быстрого нет: пропуск
+        сайт считает по первой реплике сессии, а посреди разговора шаблон только
+        двоит (Henry: «are you sure you are not an AI bot?»)."""
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', direction='out', source='socket', age_sec=400)
+        await _said(girl, 'u-quick', age_sec=90)
+
+        assert (await env['run']())['sent'] == 0
+
+    async def test_our_invite_before_does_not_block(self, env, girl_make):
+        """Ответ на инвайт — начало сессии: инвайт нашей репликой сессии не считается."""
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', direction='out', source='invite', age_sec=200)
+        await _said(girl, 'u-quick', age_sec=90)
+
+        assert (await env['run']())['sent'] == 1
+
     async def test_agent_found_nothing_fitting_sends_nothing(self, env, girl_make):
         """⚠⚠ Агент не выбрал ни одной строки — не уходит ничего: невпопад хуже
         опоздания. Попытка при этом сожжена — второго опроса по той же реплике нет."""

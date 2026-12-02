@@ -38,6 +38,20 @@ class TestTheKindFollowsHisSilence:
         assert set(seen['options']) <= {'mm, give me a second', 'haha you made me smile'}
 
 
+    async def test_our_reply_within_three_hours_is_a_continuation(self, girl_make,
+                                                                  monkeypatch):
+        """Приветствие — только настоящему началу: наша реплика час назад — уже
+        продолжение, хотя он молчал дольше 15 минут."""
+        girl = await girl_make(online=True)
+        await _said(girl, 'u-pick', direction='out', source='socket', age_sec=3600)
+        message_id = await _said(girl, 'u-pick', age_sec=40)
+        seen = _agent_spy(monkeypatch, answer=1)
+
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert set(seen['options']) <= {'mm, give me a second', 'haha you made me smile'}
+
+
 class TestTheAgentDecides:
     async def test_chosen_number_gives_its_line(self, girl_make, monkeypatch):
         girl = await girl_make(online=True)

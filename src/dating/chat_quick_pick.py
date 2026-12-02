@@ -18,9 +18,9 @@ LadaDate считает чат пропущенным, если на его ре
 ## ⚠ Вид строки — начало или продолжение
 
 `start` — приветствие, `continue` — нейтральная поддержка разговора. Решает
-**его** тишина до этой реплики: прошлой его реплики не было дольше
-`CHAT_QUICK_START_GAP_SEC` (15 минут) — это начало, иначе продолжение
-(правило владельца 01.12.2026). «hi there» посреди разговора и «mm, give me a
+тишина **всей пары** (кроме инвайтов) до его реплики: ничего за
+`CHAT_QUICK_START_GAP_SEC` (3 часа) — начало, иначе продолжение. Прежние
+15 минут его тишины давали приветствия посреди флирта (02.12.2026). «hi there» посреди разговора и «mm, give me a
 sec» первой репликой одинаково выдают шаблон.
 
 ## ⚠ Когда — решает круг быстрого ответа, а не этот модуль
@@ -42,8 +42,16 @@ from src.dating.answer import answer_quick_choose
 # номера; меньше — чаще «ни один не подошёл».
 CHAT_QUICK_PICK_COUNT = 10
 
-# Его тишина до этой реплики, после которой она считается началом разговора.
-CHAT_QUICK_START_GAP_SEC = 900
+# Тишина всей пары (обе стороны, кроме инвайтов) до его реплики, после которой
+# она — **начало разговора** и годится приветствие. ⚠ Не 15 минут, как было:
+# «hey, a nice hello deserves a nice reply» уходило на «Nice body mmmmm» и
+# «Going for a shower» посреди флирта (02.12.2026). Первая реплика пары вообще —
+# тоже начало.
+CHAT_QUICK_START_GAP_SEC = 3 * 3600
+
+# Сколько прошлых быстрых строк пары не предлагать снова: «mm, i’m taking that
+# to heart» уходило Henry трижды за вечер.
+CHAT_QUICK_NO_REPEAT = 10
 
 # Виды строк пула. ⚠ Те же слова, что в столбце `chat_quick.kind`.
 CHAT_QUICK_KIND_START = 'start'
@@ -64,11 +72,11 @@ async def chat_quick_pick(row: dict, presence: dict, templates: list) -> str:
     """
     uid = str(row['sender_uid'])
     kind = await _kind(int(row['id']), uid, int(row['message_id']))
-    last = await _last_quick(int(row['id']), uid)
+    used = await _last_quick(int(row['id']), uid)
 
     pool = [str(one['body']) for one in templates
             if str(one.get('kind') or CHAT_QUICK_KIND_CONTINUE) == kind
-            and str(one['body']).strip() != last]
+            and str(one['body']).strip() not in used]
     if not pool:
         return ''
 
@@ -93,13 +101,14 @@ async def chat_quick_pick(row: dict, presence: dict, templates: list) -> str:
 
 
 async def _kind(profile_id: int, uid: str, message_id: int) -> str:
-    """Начало или продолжение: была ли его реплика за 15 минут до этой."""
+    """Начало или продолжение: было ли что-то в паре (кроме инвайтов) за 3 часа до
+    его реплики. Ничего — начало разговора, иначе продолжение."""
     async with mysql_get_db_async() as db:
         await db.execute(
             'SELECT 1 FROM message p'
             '  JOIN message m ON m.id = %s'
             ' WHERE p.profile_id = %s AND p.sender_uid = %s'
-            "   AND p.direction = 'in' AND p.id <> m.id"
+            "   AND p.id <> m.id AND p.source <> 'invite'"
             '   AND p.created_at <= m.created_at'
             '   AND p.created_at >= m.created_at - INTERVAL %s SECOND'
             ' LIMIT 1',
@@ -109,21 +118,22 @@ async def _kind(profile_id: int, uid: str, message_id: int) -> str:
     return CHAT_QUICK_KIND_CONTINUE if found else CHAT_QUICK_KIND_START
 
 
-async def _last_quick(profile_id: int, uid: str) -> str:
-    """Текст прошлого быстрого ответа этой паре — его не повторяем. Сбой — ''."""
+async def _last_quick(profile_id: int, uid: str) -> set:
+    """Тексты последних быстрых ответов этой паре — их не повторяем. Сбой — пусто."""
     try:
         async with mysql_get_db_async() as db:
             await db.execute(
                 'SELECT text FROM message'
                 " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
-                ' ORDER BY id DESC LIMIT 1', (int(profile_id), str(uid)))
-            row = await db.fetchone()
+                ' ORDER BY id DESC LIMIT %s',
+                (int(profile_id), str(uid), CHAT_QUICK_NO_REPEAT))
+            rows = await db.fetchall()
     except Exception as e:
-        logger_info(f'[dating] прошлый быстрый ответ {profile_id} → {uid} не спросился: {e}')
+        logger_info(f'[dating] прошлые быстрые ответы {profile_id} → {uid} не спросились: {e}')
 
-        return ''
+        return set()
 
-    return str((row or {}).get('text') or '').strip()
+    return {str(row.get('text') or '').strip() for row in rows or []}
 
 
 async def _his_text(message_id: int) -> str:
