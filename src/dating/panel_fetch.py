@@ -50,6 +50,12 @@ from http_.http_heartbeat import http_heartbeat_client, http_heartbeat_cookies
 from src.dating.json_column import json_column_load
 
 
+
+# Слот круга панели дольше этого — ручная заслонка от входов, а не обычный срок
+# `admin_every`: увод на вход его не снимает (`_panel_recheck`).
+PANEL_RECHECK_KEEP_SEC = 3600
+
+
 class DatingPanelFetchError(RuntimeError):
     """Страница не прочиталась. Текст годен и для журнала, и для ответа ручки."""
 
@@ -582,6 +588,14 @@ def _panel_recheck(site_id: int) -> None:
     импорт сверху замкнул бы их друг на друга.
     """
     from src.dating.panel_round import PANEL_ROUND_KEY
-    from src.dating.round import round_slot_release
+    from src.dating.round import round_slot_left, round_slot_release
+
+    # ⚠⚠ Долгую ручную заслонку не трогаем: у Step2Love слот круга ставят на
+    # неделю, пока панель держит блокировку «login attempt limit», — каждый вход
+    # её продлевает. Первая редакция снимала и её: 03.12.2026 в 22:25 круг сам
+    # пошёл входить в заблокированную панель. Обычный слот живёт `admin_every`
+    # (минуты), заслонка — сутки и дольше.
+    if round_slot_left(PANEL_ROUND_KEY, int(site_id), 'панели') > PANEL_RECHECK_KEEP_SEC:
+        return
 
     round_slot_release(PANEL_ROUND_KEY, int(site_id), 'панели')
