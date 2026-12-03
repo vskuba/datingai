@@ -516,6 +516,8 @@ async def _page(site_id: int, base: str, path: str, params: dict, answer,
                     'панель увела на вход: сессия не признана', started,
                     method=method)
 
+        _panel_recheck(site_id)
+
         raise DatingPanelFetchError('панель увела на вход: сессия не признана')
 
     if answer.status_code >= 400 or (answer.status_code != 200 and not redirect_ok):
@@ -564,3 +566,22 @@ async def _note(site_id: int, base: str, path: str, params: dict, status: int,
         door=REQUEST_PANEL, profile_id=0, site_id=int(site_id),
         method=str(method or 'GET'), path=shown, status=int(status or 0),
         ok=not error, error=error, ms=request_ms(started))
+
+
+def _panel_recheck(site_id: int) -> None:
+    """Сессия панели умерла — пусть круг панели спросит её на ближайшем тике.
+
+    ⚠⚠ Перевход делает `panel_keep`, а круг зовёт его раз в `admin_every`
+    (5 минут): сессия, умершая сразу после проверки, держала забор переписки
+    на уводе на вход до пяти минут — LadaDate 02.12.2026 19:03–19:07 и
+    03.12.2026 14:20–14:24, сорок отказов подряд. Снятый слот круга значит
+    проверку на следующем тике (раз в минуту); придержку после неудачных
+    входов `panel_keep` спрашивает сам, так что лишних входов не будет.
+
+    ⚠ Импорт внутри: круг панели сам читает панель через этот модуль, и
+    импорт сверху замкнул бы их друг на друга.
+    """
+    from src.dating.panel_round import PANEL_ROUND_KEY
+    from src.dating.round import round_slot_release
+
+    round_slot_release(PANEL_ROUND_KEY, int(site_id), 'панели')
