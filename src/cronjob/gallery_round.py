@@ -33,6 +33,7 @@
 """
 
 import asyncio
+import time
 
 from logging_.logging_ import logger_exception, logger_info
 from src.dating.error import error_catch_install  # noqa: E402
@@ -47,6 +48,14 @@ from src.dating.site_setting import site_seconds
 # Ключ слота темпа. ⚠ Метится `{id}` — номером **сайта**: чужая метка осталась
 # бы в ключе текстом, то есть одним общим слотом на все сайты (`round.md`).
 GALLERY_ROUND_SLOT = 'dating:gallery:{id}'
+
+# ⚠⚠ Бюджет захода, секунды. Планировщик держит задание 280 с, а заход шёл без
+# своего предела: сайты подряд, у каждого — обход папок всех анкет на Диске и
+# пачка разбора. Когда Диск отвечал медленно, заход не укладывался (03–04.12.2026,
+# трижды «не уложилось в 280 с») и ронялся целиком. Теперь после бюджета новые
+# анкеты и снимки не берутся — остаток уходит на следующий заход (индекс и
+# очередь разбора помнят, где остановились).
+GALLERY_ROUND_BUDGET_SEC = 240
 
 # Настройки сайта, которыми правят заход.
 GALLERY_EVERY_KEY = 'gallery_every_minutes'
@@ -94,6 +103,9 @@ async def gallery_round_run() -> dict:
     """
     out = {'sites': 0, 'profiles': 0, 'found': 0, 'added': 0, 'gone': 0,
            'failed': 0, 'vision': {'took': 0, 'done': 0, 'failed': 0}}
+
+    global _deadline
+    _deadline = time.monotonic() + GALLERY_ROUND_BUDGET_SEC
 
     rows = await round_sites(what='галерея')
     done = await round_sites_run(rows, work=_site_work, every=_every,
@@ -146,6 +158,8 @@ async def _site_work(row, minutes: int) -> dict:
     got = {'profiles': 0, 'found': 0, 'added': 0, 'gone': 0, 'failed': 0}
 
     for profile in await _profiles(site_id):
+        if _late():
+            break
         one = await gallery_index_sync(profile['id'],
                                        gallery_folder_name(profile), site_id)
         got['profiles'] += 1
@@ -156,10 +170,20 @@ async def _site_work(row, minutes: int) -> dict:
             got[key] += one[key]
 
     batch = await site_seconds(site_id, GALLERY_BATCH_KEY)
-    got['vision'] = (await gallery_vision_run(batch, site_id) if batch
+    got['vision'] = (await gallery_vision_run(batch, site_id, _deadline)
+                     if batch and not _late()
                      else {'took': 0, 'done': 0, 'failed': 0})
 
     return got
+
+
+# Момент `time.monotonic()`, после которого заход новое не берёт (бюджет выше).
+_deadline = 0.0
+
+
+def _late() -> bool:
+    """Бюджет захода исчерпан — остаток на следующий час."""
+    return bool(_deadline) and time.monotonic() >= _deadline
 
 
 async def _every(site_id: int) -> int:

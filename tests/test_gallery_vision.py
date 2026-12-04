@@ -508,3 +508,47 @@ async def _try_at(row_id: int, when: str) -> None:
         await db.execute('UPDATE gallery_file SET described_try_at = %s WHERE id = %s',
                          (when, row_id))
         await db.connection.commit()
+
+
+class TestTheRoundBudget:
+    """⚠⚠ Заход галереи не роняется пределом планировщика (03–04.12.2026: трижды
+    «не уложилось в 280 с»): после бюджета новые снимки не берутся."""
+
+    async def test_past_deadline_takes_nothing(self, monkeypatch):
+        import time
+
+        from src.dating import gallery_vision as vision
+
+        async def _due(limit, site_id):
+            return [{'id': 1}, {'id': 2}]
+
+        called = []
+
+        async def _one(row):
+            called.append(row['id'])
+
+        monkeypatch.setattr(vision, 'gallery_vision_due', _due)
+        monkeypatch.setattr(vision, 'gallery_vision_one', _one)
+
+        got = await vision.gallery_vision_run(5, 343, deadline=time.monotonic() - 1)
+
+        assert called == []
+        assert got['done'] == 0
+
+    async def test_no_deadline_takes_all(self, monkeypatch):
+        from src.dating import gallery_vision as vision
+
+        async def _due(limit, site_id):
+            return [{'id': 1}, {'id': 2}]
+
+        called = []
+
+        async def _one(row):
+            called.append(row['id'])
+
+        monkeypatch.setattr(vision, 'gallery_vision_due', _due)
+        monkeypatch.setattr(vision, 'gallery_vision_one', _one)
+
+        got = await vision.gallery_vision_run(5, 343)
+
+        assert called == [1, 2] and got['done'] == 2

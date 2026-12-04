@@ -23,6 +23,7 @@
 и отвечают `400 Failed to load image`, а на Диске лежат именно PNG.
 """
 
+import time
 import base64
 import json
 
@@ -212,7 +213,7 @@ async def gallery_vision_due(limit: int = GALLERY_VISION_BATCH,
 
 
 async def gallery_vision_run(limit: int = GALLERY_VISION_BATCH,
-                             site_id: int = 0) -> dict:
+                             site_id: int = 0, deadline: float = 0.0) -> dict:
     """Разобрать очередную пачку снимков. Итог — числами для журнала задания.
 
     Returns:
@@ -220,11 +221,17 @@ async def gallery_vision_run(limit: int = GALLERY_VISION_BATCH,
 
     Не бросает: отказ по одному снимку не должен уносить остальную пачку —
     причина ложится в `described_error` и строка остаётся на следующий заход.
+
+    ⚠ `deadline` — `time.monotonic()`, после которого новый снимок не берётся:
+    задание галереи живёт под пределом планировщика, и недоделанное уходит на
+    следующий заход, а не роняет весь (`gallery_round.py`). Ноль — без предела.
     """
     rows = await gallery_vision_due(limit, site_id)
     done = failed = 0
 
     for row in rows:
+        if deadline and time.monotonic() >= deadline:
+            break
         try:
             await gallery_vision_one(row)
             done += 1
