@@ -20,6 +20,7 @@ from src.dating.site.site_goldenbride import (DatingSiteChatGoldenbride,
                                               DatingSiteProfileGoldenbride)
 from src.dating.site.site_guests import DatingSiteGuests
 from src.dating.site.site_favorite import (DatingSiteFavorite,
+                                           DatingSiteFavoriteLuxee,
                                            DatingSiteFavoriteStep2Love)
 from src.dating.site.site_feed import DatingSiteFeed
 from src.dating.site.site_feed_step2love import DatingSiteFeedStep2Love
@@ -123,6 +124,8 @@ DATING_SITE_GUESTS_DRIVERS = {
 # ставится сценарием»; в таблице только те, у кого своя дорога.
 DATING_SITE_FAVORITE_DRIVERS = {
     DatingSiteFavoriteStep2Love.name: DatingSiteFavoriteStep2Love,
+    # Luxee: звезда диалога событием сокета панели, без сценария и без входа.
+    DatingSiteFavoriteLuxee.name: DatingSiteFavoriteLuxee,
 }
 
 # Восьмая таблица: ленты «Все онлайн» и «Гости» под сессией анкеты. ⚠ Умолчание

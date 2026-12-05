@@ -202,6 +202,39 @@ async def site_socket_luxee_messages(sock, girl: int, identity: str,
             and (mark is None or int(m.get('index') or 0) > mark)]
 
 
+async def site_socket_luxee_favorite(sock, girl: int, identity: str, status: int) -> None:
+    """Зажечь или погасить звезду диалога (`cl_tg_favorite`) и дождаться подтверждения.
+
+    Args:
+        girl: номер девушки на сайте (`ownerUid`).
+        identity: номер диалога.
+        status: `2` — в избранное, `1` — убрать (константы страницы).
+
+    Raises:
+        asyncio.TimeoutError: сервер не подтвердил за `SITE_SOCKET_LUXEE_ASK_SEC`
+            — так он молчит, например, сверх предела в 20 избранных.
+
+    ⚠⚠ **Ответа по ключу на это событие нет** — замер 05.12.2026: ждали ответ
+    с тем же `key`, как у прочих запросов (`site_socket_luxee_ask`), и ловили
+    таймаут при уже зажжённой звезде. Сервер подтверждает рассылкой
+    `server_c_update` с диалогом, у которого `favorite` уже новый (рядом —
+    `s_favourites_count`). Ждём именно её.
+    """
+    await sock.emit('message', {'type': 'cl_tg_favorite', 'key': _key('cl_tg_favorite'),
+                                'data': {'ownerUid': int(girl), 'identity': str(identity),
+                                         'status': int(status)}})
+
+    def _done(kind, data):
+        channel = ((data.get('message') or {}).get('channel') or {}) \
+            if isinstance(data.get('message'), dict) else {}
+
+        return (kind == 'server_c_update'
+                and str(channel.get('identity') or '') == str(identity)
+                and str(channel.get('favorite') or '') == str(int(status)))
+
+    await _wait(sock, _done)
+
+
 async def site_socket_luxee_tasks(sock) -> list[dict]:
     """Задания очереди Catch Up: диалоги, где он написал, а ответа нет.
 
