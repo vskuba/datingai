@@ -29,6 +29,7 @@
 import re
 import asyncio
 import json
+import secrets
 import time
 
 import httpx
@@ -165,11 +166,14 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
             тогда несёт `skipped: True`. Прочим транспортам не нужен.
         by_agent: реплику сочинил агент — уезжает в `message.by_agent`
             (`send_message_remember`). Кнопка оператора его не ставит.
-        photo: снимок к реплике `{raw, kind}` — уходит одним сообщением с
-            текстом. ⚠ Умеет только транспорт `panel_socket` (Luxee); прочие
-            снимок не берут и отвечают `no_media`, ничего не отправив, — решает
-            вызывающий. Удача несёт `media` — адреса снимка, они ложатся в
-            `message.media`.
+        photo: снимок к реплике `{raw, kind}` — уходит вместе с текстом. Умеют
+            `panel_socket` (Luxee: снимок в том же сообщении) и `http` с
+            `presence.send.photo_path` (LadaDate: текст, затем снимок отдельным
+            multipart-POST-ом). Прочим снимок не идёт — отвечают `no_media`,
+            ничего не отправив, — решает вызывающий. ⚠ Удача несёт `media` —
+            элементы снимка (подпись ложит `_media_about`); у `http` непринявшийся
+            снимок **не ломает реплику**: текст уже ушёл, а причина лежит в
+            результате (`photo_error`).
         allow_near: пропустить **почти повтор** (общую формулу), но не точный
             дубль. Ставит ответ после `ANSWER_NEAR_TRIES` неудачных пересочинений:
             ответ на его реплику обязан уйти (владелец 02.12.2026).
@@ -287,10 +291,12 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
     # присутствие, письма и списки — и ни одной реплики чата.
     started = time.monotonic()
 
-    # ⚠ Снимок к реплике умеет только сокет панели. Прочим — отказ без
-    # отправки: уйди реплика текстом молча, вызывающий счёл бы подарок
-    # врученным.
-    if photo and transport != 'panel_socket':
+    # ⚠ Снимок к реплике умеют сокет панели (одним сообщением с текстом) и ручка
+    # `http` с `presence.send.photo_path` (текст, затем снимок — отдельный POST;
+    # LadaDate). Прочим — отказ без отправки: уйди реплика текстом молча,
+    # вызывающий счёл бы подарок врученным.
+    if photo and transport != 'panel_socket' \
+            and not (transport == 'http' and str(send.get('photo_path') or '').strip()):
         return {'ok': False, 'error': 'этот путь отправки снимков не умеет',
                 'offline': False, 'response': '', 'message_uid': '', 'no_media': True}
 
@@ -311,7 +317,7 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
         result = await send_panel_socket_run(profile, presence, to_uid, text,
                                              message_uid, since, photo)
     else:
-        result = await _send_http(profile, presence, send, to_uid, text, message_uid)
+        result = await _send_http(profile, presence, send, to_uid, text, message_uid, photo)
 
     await _note_send(profile, presence, send, transport, to_uid, text, result, started)
 
@@ -652,8 +658,15 @@ async def _send_ws_run(profile: dict, site, to_uid: str, text: str,
 
 
 async def _send_http(profile: dict, presence: dict, send: dict, to_uid: str, text: str,
-                     message_uid: str) -> dict:
-    """Обычный POST — путь сайтов, у которых отправка живёт в HTTP-ручке."""
+                     message_uid: str, photo: dict | None = None) -> dict:
+    """Обычный POST — путь сайтов, у которых отправка живёт в HTTP-ручке.
+
+    Снимок (`photo`) умеет этот путь, когда у сайта задан `presence.send.photo_path`:
+    текст уходит первым, затем снимок — отдельным multipart-POST-ом на `photo_path`,
+    под той же сессией и через тот же выход (`_send_http_photo`). ⚠ Отказ снимка
+    **не** отменяет реплику: текст уже принят, а причина снимка лежит в результате
+    (`photo_error`) — вызывающий закрывает с ней намерение, не пересылая текст.
+    """
     if not send.get('path'):
         return _fail('у сайта не задан адрес отправки (presence.send.path)')
 
@@ -674,17 +687,19 @@ async def _send_http(profile: dict, presence: dict, send: dict, to_uid: str, tex
         # Клиент разовый — куки на анкету, — а соединение из общего транспорта
         # (`http_pool.py`): отправка идёт по каждой анкете, и заводить TLS
         # на каждое письмо незачем. Не закрываем: ушёл бы и общий пул.
+        # ⚠ `Content-Type` задаёт **запрос**, а не клиент: у снимка тело —
+        # multipart, и заголовок-умолчание клиента подменило бы его тип.
         client = httpx.AsyncClient(timeout=DATING_PRESENCE_TIMEOUT, cookies=cookies,
                                    follow_redirects=True,
                                    headers={'User-Agent': DATING_PRESENCE_UA,
-                                            'Content-Type': str(send.get('content_type')
-                                                                or 'application/x-www-form-urlencoded'),
                                             **(presence.get('headers') or {})},
                                    # Выход анкеты, а не общий: отправка идёт под
                                    # той же учёткой, что и вход (`proxy.py`).
                                    transport=http_pool_transport(await proxy_url(profile)))
         response = await client.post(str(presence.get('base', '')).rstrip('/') + send['path'],
-                                     content=body)
+                                     content=body,
+                                     headers={'Content-Type': str(send.get('content_type')
+                                                                  or 'application/x-www-form-urlencoded')})
     except Exception as e:
         return _fail(f'{type(e).__name__}: {e}')
 
@@ -698,9 +713,66 @@ async def _send_http(profile: dict, presence: dict, send: dict, to_uid: str, tex
     # путей отправки одна, и читателю не надо помнить, каким она пришла.
     # `status` — для журнала запросов: по коду отличают «сайт лёг» от «сайт
     # ответил отказом», и без него во вкладке «Запросы» стоял бы ноль.
-    return {'ok': ok, 'offline': False, 'response': answer, 'message_uid': message_uid,
-            'status': response.status_code,
-            'error': '' if ok else f'сайт ответил {response.status_code}: {answer[:200]}'}
+    result = {'ok': ok, 'offline': False, 'response': answer, 'message_uid': message_uid,
+              'status': response.status_code,
+              'error': '' if ok else f'сайт ответил {response.status_code}: {answer[:200]}'}
+
+    # ⚠⚠ **Снимок — вторая просьба, а не условие первой.** Текст уже принят:
+    # непринявшийся снимок не отменяет реплику и не шлёт её заново — причина
+    # снимка ложится в `photo_error`, и вызывающий закрывает с ней намерение
+    # подарка. Без `photo_path` снимок молча опускается — путь так и работал до
+    # появления снимков в чате.
+    if ok and photo and str(send.get('photo_path') or '').strip():
+        why = await _send_http_photo(client,
+                                     str(presence.get('base', '')).rstrip('/')
+                                     + str(send['photo_path']),
+                                     profile, to_uid, photo)
+        if not why:
+            # Сайт адреса снимка не возвращает — элемент `media` несёт только
+            # подпись: `_media_about` кладёт её из описания файла галереи.
+            result['media'] = [{}]
+        else:
+            result['photo_error'] = why
+
+    return result
+
+
+async def _send_http_photo(client: httpx.AsyncClient, url: str, profile: dict,
+                           to_uid: str, photo: dict) -> str:
+    """Снимок к реплике HTTP-ручкой — multipart, слово в слово как со страницы.
+
+    Поля — с живой страницы LadaDate (`chat-app.js`, POST `/chat-photo`): `id` —
+    кому, `uid` — ключ загрузки (свежий на каждый снимок), `isPaid` — платная ли
+    отправка (настройка сайта `chat_photo_paid`; умолчание — бесплатно), `file` —
+    сам файл (страница зовёт его `photo.jpg`, до 10 МБ, сайт сам режет до 1280px).
+
+    Returns:
+        str: пусто — снимок принят (`IsSuccess`); иначе причина словами — она
+        уезжает в `photo_error` результата отправки.
+    """
+    paid = str(await site_setting(int(profile.get('site_id') or 0),
+                                  'chat_photo_paid')).strip()
+    try:
+        response = await client.post(url,
+                                     data={'id': str(to_uid),
+                                           'uid': secrets.token_hex(16),
+                                           'isPaid': 'true' if paid == '1' else 'false'},
+                                     files={'file': ('photo.jpg', photo.get('raw') or b'',
+                                                     'image/jpeg')},
+                                     headers={'X-Requested-With': 'XMLHttpRequest',
+                                              'Accept': 'application/json'})
+    except Exception as e:
+        return f'{type(e).__name__}: {e}'
+
+    try:
+        got = json.loads(response.text or '{}')
+    except ValueError:
+        got = {}
+    if response.status_code == 200 and isinstance(got, dict) and got.get('IsSuccess'):
+        return ''
+
+    why = str((got or {}).get('Message') or '').strip() if isinstance(got, dict) else ''
+    return why or f'сайт ответил {response.status_code} на снимок'
 
 
 async def _open_dialog(socket, to_uid: str, site) -> None:

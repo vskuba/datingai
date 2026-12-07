@@ -66,8 +66,11 @@ async def _profile(profile_id: int) -> dict:
 
 class TestWhenAGiftIsAllowed:
     async def test_not_where_photos_cannot_go_to_chat(self, girl):
+        # ⚠ Сайт без снимков в чате — драйвер, не переопределивший `chat_photo()`
+        # (база — `False`). LadaDate с 12.2026 умеет снимок (`/chat-photo`) и здесь
+        # не пример: её свой тест — `test_ladadate_photo_gift.py`.
         assert not await gift_mod.photo_gift_due(await _profile(girl),
-                                                 {'driver': 'ladadate'}, 'u-g')
+                                                 {'driver': 'step2love'}, 'u-g')
 
     async def test_after_enough_of_his_messages(self, girl, open_all):
         await _said(girl, 'u-g3', 3)
@@ -175,8 +178,14 @@ class TestTheChatShowsThePhoto:
         assert got[0]['media'] == shot
 
 
-class TestOnlyThePanelSocketCarriesPhotos:
-    async def test_other_transports_refuse_without_sending(self, girl, monkeypatch):
+class TestPhotoNeedsAPathToRide:
+    """Снимок едет только там, где ему есть чем ехать: сокет панели несёт его
+    сам, а HTTP-путь — лишь когда у сайта задан `presence.send.photo_path`.
+    Без пути реплика уходит одна, и отказ снимка молчалив.
+    """
+
+    async def test_http_without_a_photo_path_refuses_without_sending(self, girl,
+                                                                     monkeypatch):
         from src.dating import send as send_mod
 
         async def _transport(site_id, key):

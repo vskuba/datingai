@@ -410,6 +410,16 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             result = await send_message(profile, presence, uid, answer,
                                         may_invite=True, since=row.get('created_at'),
                                         by_agent=True, allow_near=near_ok)
+        # ⚠⚠ **Текст ушёл, снимок сайт не принял** (LadaDate: `photo_error` у
+        # результата `http`-пути). Реплика не переотправляется — она принята; а
+        # подарок закрывается с причиной, и файл галереи **не** помечается
+        # отправленным: снимок обещан, но в чат не дошёл, и следующий круг вправе
+        # попробовать другой.
+        if photo and result['ok'] and result.get('photo_error'):
+            gift = {**gift, 'raw': None,
+                    'why': f"снимок не принят: {result['photo_error']}"}
+            await log_write(profile_id, 'info',
+                            f'{who}: текст ушёл, снимок не принят — {result["photo_error"]}')
         # ⚠⚠ Доставку отмечаем **только у ушедшего**, и это вся суть правки.
         # Сосед записал обмен внутри прогона — до того, как мы постучались к
         # сайту. Не отметь мы её отдельно, агент увидел бы в истории реплику,

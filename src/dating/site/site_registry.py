@@ -13,6 +13,7 @@
 from src.dating.site.site_about import (DatingSiteAbout,
                                         DatingSiteAboutLadadate)
 from src.dating.site.site_about_step2love import DatingSiteAboutStep2Love
+from src.dating.site.site_chat_ladadate import DatingSiteChatLadadate
 from src.dating.site.site_chat_luxee import DatingSiteChatLuxee
 from src.dating.site.site_chat_step2love import DatingSiteChatStep2Love
 from src.dating.site.site_base import DatingSiteChat
@@ -44,6 +45,10 @@ DATING_SITE_DRIVERS = {
     DatingSiteChatStep2Love.name: DatingSiteChatStep2Love,
     # Мессенджер: реплика ждёт собеседника и не в сети (`reaches_offline`).
     DatingSiteChatLuxee.name: DatingSiteChatLuxee,
+    # Сеть Goldenbride: кадры те же, что у умолчания, — но снимок в чат умеет
+    # (`POST /chat-photo`, `_send_http` в `send.py`). Умолчание снимка не знает,
+    # поэтому фото-подарку нужен именно этот драйвер: `presence.driver = 'ladadate'`.
+    DatingSiteChatLadadate.name: DatingSiteChatLadadate,
     DatingSiteChat.name: DatingSiteChat,
 }
 
