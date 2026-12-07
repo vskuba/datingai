@@ -35,6 +35,15 @@ Cookie берутся из `site_.panel_state`, а живость держит �
 панель нас не признала, `panel_fetch` **не входит сама**: вход — дело
 круга, и заводить его из читателя значило бы получить два входа наперегонки, когда
 за таблицами придут двое.
+
+## ⚠ Выход панели — через настройку сайта
+
+Ненулевая настройка `panel_proxy_id` (номер прокси в реестре соседа) означает,
+что и чтение, и отправка идут через этот выход: клиент берётся с его адресом, а
+в журнал запросов пишется адрес, под которым панель нас видит. ⚠ Выход один на
+всю панель (вход, проверку и эти запросы), иначе панель увидела бы два адреса у
+одной сессии; неразрешимый ненулевой выход — отказ, а не тихий откат на прямой.
+Пусто (0) — прямой клиент, как ходили до появления выходов.
 """
 
 from html.parser import HTMLParser
@@ -48,6 +57,7 @@ from logging_.logging_ import logger_info
 from http_.http_heartbeat import http_heartbeat_client, http_heartbeat_cookies
 
 from src.dating.json_column import json_column_load
+from src.dating.proxy import DatingProxyError, proxy_panel, proxy_panel_ip
 
 
 
@@ -93,15 +103,24 @@ async def panel_fetch_html(site_id: int, path: str, params: dict = None,
 
     Raises:
         DatingPanelFetchError: панели нет в настройках, сессии нет, панель увела на
-            форму входа или ответила отказом.
+            форму входа, ответила отказом — или выход панели не разрешается.
 
     ⚠ **Переадресацию не идём** (`follow_redirects=False`), и это главная проверка:
     панель уводит гостя на форму входа, а вошедшего пускает с `200`. Пойди мы за
     ней, ответом стала бы страница входа — с кодом `200` и без единой строки
     таблицы, то есть «панель отдала пусто» вместо «сессия протухла».
     """
+    # Выход панели: ненулевая настройка — запрос идёт через него. ⚠ Отказ
+    # закрыт: неразрешимый выход — отказ словами, а не тихий прямой поход, где
+    # панель увидела бы второй адрес у одной сессии.
+    try:
+        _, proxy_url = await proxy_panel(site_id)
+        proxy_ip = await proxy_panel_ip(site_id)
+    except DatingProxyError as e:
+        raise DatingPanelFetchError(str(e)) from e
+
     base, cookies = await _session(site_id)
-    client = http_heartbeat_client()
+    client = http_heartbeat_client(proxy=proxy_url)
     started = time.monotonic()
     try:
         answer = await client.get(panel_fetch_address(base, path),
@@ -117,13 +136,14 @@ async def panel_fetch_html(site_id: int, path: str, params: dict = None,
     except Exception as e:
         await _note(site_id, base, path, params, 0,
                     f'панель не ответила: {type(e).__name__}: {e}', started,
-                    method='GET')
+                    method='GET', proxy_ip=proxy_ip)
 
         raise DatingPanelFetchError(f'панель не ответила: {type(e).__name__}: {e}')
     finally:
         await client.aclose()
 
-    return await _page(site_id, base, path, params, answer, started, 'GET')
+    return await _page(site_id, base, path, params, answer, started, 'GET',
+                       proxy_ip=proxy_ip)
 
 
 async def panel_fetch_post(site_id: int, path: str, data: dict,
@@ -173,8 +193,15 @@ async def panel_fetch_post(site_id: int, path: str, data: dict,
     нельзя, поэтому исход отправки решает не она, а перечитывание страницы
     вызывающим: `mail_reply_panel.py` смотрит, закрылась ли форма ответа.
     """
+    # Выход панели — тот же, что у чтения: одна сессия, один адрес.
+    try:
+        _, proxy_url = await proxy_panel(site_id)
+        proxy_ip = await proxy_panel_ip(site_id)
+    except DatingProxyError as e:
+        raise DatingPanelFetchError(str(e)) from e
+
     base, cookies = await _session(site_id)
-    client = http_heartbeat_client()
+    client = http_heartbeat_client(proxy=proxy_url)
     started = time.monotonic()
     try:
         answer = await client.post(panel_fetch_address(base, path),
@@ -187,14 +214,14 @@ async def panel_fetch_post(site_id: int, path: str, data: dict,
     except Exception as e:
         await _note(site_id, base, path, None, 0,
                     f'панель не ответила: {type(e).__name__}: {e}', started,
-                    method='POST')
+                    method='POST', proxy_ip=proxy_ip)
 
         raise DatingPanelFetchError(f'панель не ответила: {type(e).__name__}: {e}')
     finally:
         await client.aclose()
 
     return await _page(site_id, base, path, None, answer, started, 'POST',
-                      redirect_ok=True)
+                      redirect_ok=True, proxy_ip=proxy_ip)
 
 
 def panel_fetch_address(base: str, path: str) -> str:
@@ -496,7 +523,8 @@ async def _session(site_id: int) -> tuple[str, dict]:
 
 
 async def _page(site_id: int, base: str, path: str, params: dict, answer,
-                started: float, method: str, redirect_ok: bool = False) -> str:
+                started: float, method: str, redirect_ok: bool = False,
+                proxy_ip: str = '') -> str:
     """Исход ответа панели: разметка или отказ с разобранной причиной.
 
     Args:
@@ -520,7 +548,7 @@ async def _page(site_id: int, base: str, path: str, params: dict, answer,
     if not redirect_ok and answer.status_code in (301, 302, 303, 307, 308):
         await _note(site_id, base, path, params, answer.status_code,
                     'панель увела на вход: сессия не признана', started,
-                    method=method)
+                    method=method, proxy_ip=proxy_ip)
 
         _panel_recheck(site_id)
 
@@ -529,18 +557,19 @@ async def _page(site_id: int, base: str, path: str, params: dict, answer,
     if answer.status_code >= 400 or (answer.status_code != 200 and not redirect_ok):
         await _note(site_id, base, path, params, answer.status_code,
                     f'панель ответила {answer.status_code}', started,
-                    method=method)
+                    method=method, proxy_ip=proxy_ip)
 
         raise DatingPanelFetchError(f'панель ответила {answer.status_code}')
 
     await _note(site_id, base, path, params, answer.status_code, '', started,
-                method=method)
+                method=method, proxy_ip=proxy_ip)
 
     return answer.text
 
 
 async def _note(site_id: int, base: str, path: str, params: dict, status: int,
-                error: str, started: float, method: str = 'GET') -> None:
+                error: str, started: float, method: str = 'GET',
+                proxy_ip: str = '') -> None:
     """Строка в журнал запросов. Панель — дверь **сайта**, а не анкеты.
 
     ⚠ Поэтому `profile_id` здесь ноль: сессию панели держит сайт целиком
@@ -568,10 +597,13 @@ async def _note(site_id: int, base: str, path: str, params: dict, status: int,
     # `raw_path` — путь со строкой запроса и без адреса сайта, ровно как в запросе.
     shown = url.raw_path.decode('utf-8', 'replace')
 
+    # ⚠ `proxy_ip` — адрес, под которым панель видит нас: при выходе через прокси
+    # он отвечает на вопрос «с какого адреса панель нас видела», и без него строка
+    # журнала молчит о самом важном для разбора блокировки.
     await request_write(
         door=REQUEST_PANEL, profile_id=0, site_id=int(site_id),
         method=str(method or 'GET'), path=shown, status=int(status or 0),
-        ok=not error, error=error, ms=request_ms(started))
+        ok=not error, error=error, ms=request_ms(started), proxy_ip=proxy_ip)
 
 
 def _panel_recheck(site_id: int) -> None:

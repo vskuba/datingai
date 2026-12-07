@@ -140,6 +140,19 @@ class RhapsodyFake:
         # это умолчание: большинству тестов агенты не нужны вовсе.
         self.agents: list[dict] = []
 
+        # Реестр выходов соседа (`/api/browser/proxy/address`), строки в его виде:
+        # `{id, name, url, check_ip, check_ok, is_enabled}`. Два выхода — один с
+        # живым пином, один с провальным: явный выбор человека номером не должен
+        # зависеть от свежести пинга.
+        self.proxies: list[dict] = [
+            {'id': 7, 'name': 'Выход панели', 'check_ip': '10.7.0.1',
+             'url': 'socks5://panel:pass@10.7.0.1:1080',
+             'check_ok': True, 'check_ms': 120, 'is_enabled': True},
+            {'id': 8, 'name': 'Второй выход', 'check_ip': '',
+             'url': 'socks5://panel2:pass@10.7.0.2:1080',
+             'check_ok': False, 'check_ms': 0, 'is_enabled': True},
+        ]
+
         self._refuse: tuple[int, str, str] | None = None
         self._offline = ''
 
@@ -229,6 +242,9 @@ class RhapsodyFake:
 
         if path.endswith('/run'):
             found = self._by_id(self.scenarios, path.split('/')[-2])
+            # Тело прогона записывается: «сходили на /run» о том, **что**
+            # отправлено, не говорит — номер выхода в теле не менее важен.
+            self.bodies[path] = json.loads(request.content or b'{}')
 
             return self._ok(self.run) if found \
                 else self._json(404, {'detail': 'нет такого сценария'})
@@ -238,6 +254,11 @@ class RhapsodyFake:
 
             return self._ok(found) if found \
                 else self._json(404, {'detail': 'нет такого сценария'})
+
+        if path == '/api/browser/proxy/address':
+            # ⚠ Флаг `ready` соседний код учитывает сам: фильтр накладывается в
+            # `rhapsody_api_proxy_list` после кэша, заглушка отдаёт весь реестр.
+            return self._ok(self.proxies)
 
         return self._json(404, {'detail': f'заглушка не знает пути {path}'})
 

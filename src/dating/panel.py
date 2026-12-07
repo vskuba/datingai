@@ -39,6 +39,16 @@
 `panel_password`) — их подставляет его же сценарий. Мы зовём сценарий по имени и
 пароля не видим. Копия здесь означала бы второе место, где он протухает.
 
+## ⚠ Один выход на всё (настройка сайта `panel_proxy_id`)
+
+Номер прокси в реестре соседа задаёт, через какой выход панель ходит: вход
+сценарием (`proxy_id` в прогоне), проверку сессии и все запросы к панели по
+cookie — через один и тот же адрес. ⚠ Два адреса у одной сессии выглядят для
+панели как угон, поэтому выход один на всё; неразрешимый ненулевой выход —
+честная ошибка, а не тихий откат на прямой адрес. ⚠ Выход **не зависит** от
+галочки `proxy_enabled`: та отвечает за анкеты, а панель — учётка агентства
+на сайт. Пусто (0) — панель ходит напрямую, как ходила до появления выходов.
+
 ## ⚠ Примета входа обязательна
 
 Панель отдаёт форму входа тем же кодом `200`, что и кабинет: у Ladadate форма
@@ -57,6 +67,7 @@ from http_.http_heartbeat import (http_heartbeat_check, http_heartbeat_client,
                                   http_heartbeat_cookies)
 
 from src.dating.json_column import json_column_load
+from src.dating.proxy import DatingProxyError, proxy_panel
 from src.dating.scenario import scenario_run
 from src.dating.site_setting import site_seconds, site_setting
 from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_scenario_find,
@@ -162,7 +173,15 @@ async def panel_check(site_id: int) -> dict:
 
         return answer
 
-    client = http_heartbeat_client()
+    # Выход панели: ненулевая настройка — проверка идёт через него. ⚠ Отказ
+    # закрыт: неразрешимый выход — `error`, а не `offline`, иначе круг гонял бы
+    # браузер соседа из-за нашей же настройки, а не из-за панели.
+    try:
+        _, proxy_url = await proxy_panel(site_id)
+    except DatingProxyError as e:
+        return {'status': 'error', 'error': str(e)[:PANEL_ERROR_MAX], 'ms': 0}
+
+    client = http_heartbeat_client(proxy=proxy_url)
     try:
         answer = await http_heartbeat_check(client, cookies, await _config(site_id))
     finally:
@@ -199,11 +218,21 @@ async def panel_login(site_id: int) -> dict:
 
         return {'status': 'error', 'error': error}
 
+    # Выход панели для входа: сценарий идёт у соседа, и прогон получает номер
+    # выхода (`proxy_id`). ⚠ Тот же довод, что у проверки: вход напрямую — это
+    # второй адрес у одной сессии, и панель может счесть его угоном.
+    try:
+        proxy_id, _ = await proxy_panel(site_id)
+    except DatingProxyError as e:
+        await _save(site_id, {'status': 'error', 'error': str(e)})
+
+        return {'status': 'error', 'error': str(e)}
+
     # Общей дверью (`scenario_run`): она пишет прогон в журнал прогонов.
     # Анкеты у входа в панель нет и быть не может — учётка агентства одна на сайт.
     try:
         run = await scenario_run(scenario, site_id, 0, '', {}, {},
-                                        keep_session=True)
+                                        keep_session=True, proxy_id=proxy_id)
     except RhapsodyError as e:
         await _save(site_id, {'status': 'error', 'error': str(e)})
 
