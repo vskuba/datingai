@@ -6,6 +6,10 @@
 снимка не топит текст**: реплика принята, подарок закрывается с причиной, файл
 галереи не помечается отправленным — следующий круг вправе попробовать другой.
 
+«Открыто ли» — не всегда «да»: снимок принимается только в платной текстовой
+сессии мужчины, и с 07.12.2026 драйвер спрашивает `POST /chat-sync` под её
+cookie. Ответ помним секундами, не часами: сессия живёт минуты.
+
 Живого сайта в этих тестах нет: транспорт подменён `httpx.MockTransport`, выход
 и настройки — заглушками. Что снимок приходит **без адреса** (сайт не отдаёт URL)
 и потому окно рисует только подпись — проверено чтением кода страницы, а не сетью.
@@ -19,9 +23,12 @@ import httpx
 import pytest
 
 from src.dating import answer as answer_mod
+from src.dating import photo_gift as gift_mod
 from src.dating import send as send_mod
-from src.dating.site.site_base import site_base_encode, site_base_render
+from src.dating import site_session as session_mod
+from src.dating.site.site_base import DatingSiteChat, site_base_encode, site_base_render
 from src.dating.site.site_chat_ladadate import DatingSiteChatLadadate
+from src.dating.site.site_chat_luxee import DatingSiteChatLuxee
 from src.dating.site.site_registry import site_registry_chat
 
 pytestmark = pytest.mark.chat
@@ -81,17 +88,51 @@ async def _send(http_ride, send=None, photo=None):
                                      'u-g', 'hello there', 'uid-1', photo)
 
 
+@pytest.fixture
+def sync_ride(monkeypatch):
+    """Дверь `site_session_post` вместо сайта — MockTransport: чем ей ответят.
+
+    `ride` — чем тест управляет: `seen` — запросы по порядку, `json`/`code` —
+    чем сайт ответит на `/chat-sync`, `html` — ответить не-JSON (страница
+    входа под кодом успеха), `break_sync` — исключение вместо ответа.
+    """
+    ride = {'seen': [], 'code': 200,
+            'json': {'IsSuccess': True, 'ChatSessions': []},
+            'html': None, 'break_sync': None}
+
+    def _transport():
+        async def _handle(request):
+            ride['seen'].append(request)
+            if ride['break_sync']:
+                raise ride['break_sync']
+            if ride['html'] is not None:
+                return httpx.Response(ride['code'], text=ride['html'])
+            return httpx.Response(ride['code'], json=ride['json'])
+        return httpx.MockTransport(_handle)
+
+    async def _no_proxy(profile, claim=True):
+        return ''
+
+    monkeypatch.setattr(session_mod, 'http_pool_transport', _transport)
+    monkeypatch.setattr(session_mod, 'proxy_url', _no_proxy)
+    return ride
+
+
+async def _open_question(sync_ride, uid='9001', profile=None):
+    """Один вопрос драйвера «открыто ли» — через настоящую дверь сессии."""
+    return await DatingSiteChatLadadate(LADA).chat_photo_open(
+        343, LADA, profile if profile is not None else LADA_PROFILE, uid)
+
+
 class TestTheDriverKnowsThePhoto:
     def test_the_driver_declares_photos(self):
         assert DatingSiteChatLadadate({}).chat_photo() is True
 
-    async def test_the_open_dialog_needs_no_asking(self):
-        """Отправки снимков не переключаются — спрашивать сайт не о чем.
-
-        ⚠ Порядок «сначала текст, потом снимок» сам держит условие «работает в
-        активном чате»: без текста диалога снимок не уйдёт.
-        """
-        assert await DatingSiteChatLadadate({}).chat_photo_open(343, LADA, 'girl', 'u-g')
+    def test_the_open_dialog_is_asked_not_assumed(self):
+        """⚠ Молчаливого True больше нет: у базы ответ «закрыто», и LadaDate
+        обязан переопределять вопрос, а не подразумевать open."""
+        assert DatingSiteChatLadadate.chat_photo_open is not \
+            DatingSiteChat.chat_photo_open
 
     def test_registry_picks_it_for_ladadate(self):
         driver = site_registry_chat({'driver': 'ladadate'})
@@ -104,6 +145,138 @@ class TestTheDriverKnowsThePhoto:
         driver = site_registry_chat({})
 
         assert not isinstance(driver, DatingSiteChatLadadate) and not driver.chat_photo()
+
+
+class TestTheOpenQuestion:
+    """`chat_photo_open` — один POST `/chat-sync` пустым телом под её cookie.
+
+    Активно ровно тогда, когда в `ChatSessions` есть его строка с
+    `IsTextChat: true`; всякая неудача — «закрыто» (fail closed).
+    """
+
+    async def test_the_paid_session_opens_the_photo(self, sync_ride):
+        sync_ride['json'] = {'IsSuccess': True,
+                             'ChatSessions': [{'AccountId': 9001,
+                                              'IsTextChat': True, 'ChatMinutes': 4}]}
+
+        assert await _open_question(sync_ride) is True
+        assert len(sync_ride['seen']) == 1, 'один вопрос — один запрос'
+
+    async def test_his_session_among_others_opens_it_too(self, sync_ride):
+        """Номер сравниваем строкой: сайт шлёт `AccountId` и числом, и строкой."""
+        sync_ride['json'] = {'IsSuccess': True, 'ChatSessions': [
+            {'AccountId': '44', 'IsTextChat': True},
+            {'AccountId': 9001, 'IsTextChat': True}]}
+
+        assert await _open_question(sync_ride, uid='9001') is True
+
+    async def test_nothing_of_his_says_closed(self, sync_ride):
+        """Ни одной сессии — закрыто. Инцидент 07.12.2026: текст есть, сессии нет."""
+        sync_ride['json'] = {'IsSuccess': True, 'ChatSessions': [],
+                             'ChatRequests': [{'AccountId': 9001}]}
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_someone_elses_session_is_not_hers_with_him(self, sync_ride):
+        sync_ride['json'] = {'IsSuccess': True,
+                             'ChatSessions': [{'AccountId': 777, 'IsTextChat': True}]}
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_his_row_without_the_text_flag_is_closed(self, sync_ride):
+        """⚠ Ровно та развилка инцидента: он отвечал через запрос, `IsTextChat`
+        — false; снимок сайт отверг бы «Photos can be sent during an active
+        chat», и дарить нечего."""
+        sync_ride['json'] = {'IsSuccess': True,
+                             'ChatSessions': [{'AccountId': 9001, 'IsTextChat': False}]}
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_the_refused_answer_is_closed(self, sync_ride):
+        sync_ride['json'] = {'IsSuccess': False, 'Reason': 'AUTH_REQUIRED'}
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_the_answer_that_is_not_json_is_closed(self, sync_ride):
+        """Страница входа под кодом успеха (редирект) — тоже «закрыто», не исключение."""
+        sync_ride['html'] = '<html><body>Sign in</body></html>'
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_the_broken_sync_is_closed_not_open(self, sync_ride):
+        """Сбой сети решает «закрыто»: ложное «открыто» стоит отказа сайта."""
+        sync_ride['break_sync'] = httpx.ConnectError('connection refused')
+
+        assert await _open_question(sync_ride) is False
+
+    async def test_the_profile_without_a_session_is_closed(self, sync_ride):
+        """Дверь не пустит анкету без входа — и это «закрыто», а не авария круга."""
+        assert await _open_question(sync_ride,
+                                    profile={'id': 5, 'site_id': 343}) is False
+        assert sync_ride['seen'] == [], 'на сайт не ходили'
+
+    async def test_the_request_is_the_pages_sync(self, sync_ride):
+        """Запрос — слово в слово как у страницы: пустое тело, JSON-заголовки,
+        ссылка на `/chat`; cookie — её, а не анонимно."""
+        await _open_question(sync_ride)
+        request = sync_ride['seen'][0]
+
+        assert request.method == 'POST' and request.url.path == '/chat-sync'
+        assert request.content == b'', 'тело пустое — ручка ничего не ждёт'
+        assert request.headers['content-type'] == 'application/json'
+        assert request.headers['accept'] == 'application/json'
+        assert request.headers['x-requested-with'] == 'XMLHttpRequest'
+        assert request.headers['referer'] == 'https://ladadate.com/chat'
+        assert 'sess=v-1' in request.headers.get('cookie', '')
+
+
+class TestTheAnswerAgeIsTheDrivers:
+    """Срок памяти ответа «открыто ли» — у драйвера: у LadaDate сессия живёт
+    минуты, у Luxee медиа открывается разговором и не закрывается."""
+
+    def test_lada_dates_clock_is_seconds(self):
+        driver = DatingSiteChatLadadate({})
+
+        assert driver.photo_open_ttl_yes == 60 and driver.photo_open_ttl_no == 60
+
+    def test_the_old_sites_keep_the_hours(self):
+        """⚠ Luxee и умолчание не тронуты: 6 часов на «открыто», полчаса на «закрыто»."""
+        for driver in (DatingSiteChat({}), DatingSiteChatLuxee({})):
+            assert driver.photo_open_ttl_yes == 6 * 3600
+            assert driver.photo_open_ttl_no == 1800
+
+    async def test_the_gift_asks_the_drivers_clock(self, monkeypatch):
+        """`photo_gift._open` берёт срок у драйвера, своей у него больше нет."""
+        asks = []
+
+        class _Driver:
+            photo_open_ttl_yes = 60
+            photo_open_ttl_no = 60
+
+            async def chat_photo_open(self, site_id, presence, profile, uid):
+                asks.append(uid)
+                return True
+
+        class _Clock:
+            now = 1000.0
+
+            def monotonic(self):
+                return self.now
+
+        clock = _Clock()
+        monkeypatch.setattr(gift_mod, 'time', clock)
+        gift_mod._OPEN.clear()
+
+        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+                                    '9001') is True
+        clock.now += 30
+        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+                                    '9001') is True
+        assert asks == ['9001'], 'полминуты помним, не дёргаем сайт'
+        clock.now += 40
+        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+                                    '9001') is True
+        assert asks == ['9001', '9001'], 'минута платной сессии — спрашиваем снова'
 
 
 class TestThePhotoRidesTheHttpHand:

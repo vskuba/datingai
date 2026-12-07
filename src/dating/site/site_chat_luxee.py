@@ -71,12 +71,13 @@ class DatingSiteChatLuxee(DatingSiteChatGoldenbride):
     def chat_photo(self) -> bool:
         return True
 
-    async def chat_photo_open(self, site_id: int, presence: dict, girl: str,
+    async def chat_photo_open(self, site_id: int, presence: dict, profile: dict,
                               uid: str) -> bool:
         """Спросить сервер чата (`cl_m_is_available_media`). Сбой — «закрыто»."""
         from src.dating.send_panel_socket import send_panel_socket_identity
 
-        if not str(girl or '').isdigit():
+        girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
+        if not girl.isdigit():
             return False
         try:
             async with site_socket_luxee_open(int(site_id), presence, int(girl)) as sock:

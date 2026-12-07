@@ -96,9 +96,10 @@ async def site_session_get(profile: dict, url: str,
 
 async def site_session_post(profile: dict, url: str, data: dict | None = None,
                             headers: dict | None = None,
-                            timeout: float = SITE_SESSION_TIMEOUT
+                            timeout: float = SITE_SESSION_TIMEOUT,
+                            content: bytes | None = None
                             ) -> httpx.Response:
-    """POST формой под сессией анкеты.
+    """POST под сессией анкеты: формой либо сырыми байтами тела.
 
     Args:
         profile: строка `profile` — нужны `storage_state` и выход наружу.
@@ -108,6 +109,11 @@ async def site_session_post(profile: dict, url: str, data: dict | None = None,
             без них отказ приезжает **под кодом успеха**: Step2Love без
             `X-Requested-With` отвечает `200` и телом «look like not Ajax».
         timeout: сколько ждать, секунд.
+        content: тело байтами вместо формы — ручкам, которым нужен заголовок
+            `application/json`, но не нужно само тело (LadaDate `/chat-sync`);
+            `b''` — пустое тело. ⚠ С `content` поля `data` не идут, а
+            `Content-Type` сырые байты за собой не несут — он приедет только
+            из `headers`.
 
     Returns:
         httpx.Response: ответ как есть. Код **не проверяется** — что считать
@@ -127,8 +133,12 @@ async def site_session_post(profile: dict, url: str, data: dict | None = None,
     client = await _client(profile, cookies, timeout)
 
     try:
+        if content is None:
+            return await client.post(
+                str(url), data=dict(data or {}),
+                headers={'user-agent': SITE_SESSION_UA, **(headers or {})})
         return await client.post(
-            str(url), data=dict(data or {}),
+            str(url), content=content,
             headers={'user-agent': SITE_SESSION_UA, **(headers or {})})
     except Exception as e:
         raise DatingSiteSessionError(f'сайт не ответил: {e}') from e

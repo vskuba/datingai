@@ -64,11 +64,11 @@ PHOTO_GIFT_GROUP = 'public'
 PHOTO_GIFT_WIDTH = 1600
 
 # Память ответа «открыто ли медиа в диалоге»: `{(сайт, она, он): (когда, да/нет)}`.
-# ⚠ Открытое не закрывают — помним долго; закрытое откроется разговором —
-# спрашиваем снова через полчаса. Без памяти каждый ответ открывал бы сокет.
+# ⚠ Сколько помнить каждый ответ — **у драйвера сайта** (`photo_open_ttl_yes` /
+# `photo_open_ttl_no`): у Luxee медиа открывает разговор и само не закрывается —
+# часы; у LadaDate за открытостью платная сессия текста, живущая минуты —
+# секунды. Без памяти каждый ответ открывал бы сокет или ходил бы на сайт.
 _OPEN: dict = {}
-PHOTO_GIFT_OPEN_YES_SEC = 6 * 3600
-PHOTO_GIFT_OPEN_NO_SEC = 1800
 
 
 async def photo_gift_due(profile: dict, presence: dict, uid: str) -> bool:
@@ -173,11 +173,11 @@ async def _open(driver, site_id: int, presence: dict, profile: dict, uid: str) -
     key = (site_id, girl, uid)
     seen = _OPEN.get(key)
     if seen:
-        ttl = PHOTO_GIFT_OPEN_YES_SEC if seen[1] else PHOTO_GIFT_OPEN_NO_SEC
+        ttl = driver.photo_open_ttl_yes if seen[1] else driver.photo_open_ttl_no
         if time.monotonic() - seen[0] < ttl:
             return seen[1]
 
-    answer = await driver.chat_photo_open(site_id, presence, girl, uid)
+    answer = await driver.chat_photo_open(site_id, presence, profile, uid)
     _OPEN[key] = (time.monotonic(), bool(answer))
 
     return bool(answer)

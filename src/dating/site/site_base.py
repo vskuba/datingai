@@ -239,17 +239,34 @@ class DatingSiteChat:
         """
         return set()
 
+    # Сколько помнить ответ `chat_photo_open` (`photo_gift._open`): «открыто» и
+    # «закрыто» — разный срок. Умолчание — сайтам, где медиа в диалоге открывает
+    # разговор и само не закрывается: открытое помним часами, закрытое — полчаса.
+    # Сайту, где за открытостью стоит состояние, живущее минуты, — свои значения
+    # (LadaDate: платная сессия текста, 60 с на оба ответа).
+    photo_open_ttl_yes = 6 * 3600
+    photo_open_ttl_no = 1800
+
     def chat_photo(self) -> bool:
         """Умеет ли наша отправка класть снимок в реплику чата.
 
-        ⚠ `False` у всех, кроме Luxee (сокет панели, `send_panel_socket.py`):
-        у прочих снимок уходит только письмом.
+        ⚠ `False` у всех, кроме Luxee (сокет панели, `send_panel_socket.py`) и
+        LadaDate (второй POST-ом `/chat-photo`, `send.py`): у прочих снимок
+        уходит только письмом.
         """
         return False
 
-    async def chat_photo_open(self, site_id: int, presence: dict, girl: str,
+    async def chat_photo_open(self, site_id: int, presence: dict, profile: dict,
                               uid: str) -> bool:
-        """Открыта ли отправка снимков в диалоге этой пары прямо сейчас."""
+        """Открыта ли отправка снимков в диалоге этой пары прямо сейчас.
+
+        Args:
+            profile: строка `profile` нашей девушки — спросить сайт нечем без её
+                сессии (`storage_state`) и её выхода наружу.
+
+        ⚠ Сбой решаем **закрытым**: снимок, принятый там, где его не ждали,
+        дороже лишней паузы до следующего жребия.
+        """
         return False
 
     async def required_skip(self, site_id: int, presence: dict, owner: str,
