@@ -55,7 +55,8 @@ from src.dating.chat_intention import (chat_intention_delivered,
                                        chat_intention_done,
                                        chat_intention_put)
 from src.dating.companion_gallery import companion_gallery_sent
-from src.dating.photo_gift import photo_gift_attach, photo_gift_due
+from src.dating.photo_gift import (PHOTO_GIFT_DONE_PREFIX, photo_gift_attach,
+                                   photo_gift_due)
 from src.dating.message_vision import message_vision_line, message_vision_run
 from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
@@ -1073,6 +1074,9 @@ async def _gift_close(profile: dict, uid: str, gift: dict) -> None:
 
     ⚠ Закрывается **всегда**: подарок не обещание, и ждать в пуле ему нечего —
     оставленный открытым, он висел бы вечно (исполнителя у круга нет).
+
+    ⚠ Префикс записки со снимком — `PHOTO_GIFT_DONE_PREFIX`: по нему `photo_gift._due`
+    считает пределы подарка (владелец 08.12.2026, письма в счёт не входят).
     """
     if not gift.get('intention_id'):
         return
@@ -1082,7 +1086,7 @@ async def _gift_close(profile: dict, uid: str, gift: dict) -> None:
         await companion_gallery_sent(int(profile['id']), int(profile['site_id']),
                                      str(uid), int(file.get('id') or 0))
         await chat_intention_done(int(gift['intention_id']),
-                                  f"снимок ушёл с ответом: {file.get('name') or ''}")
+                                  f"{PHOTO_GIFT_DONE_PREFIX}: {file.get('name') or ''}")
         await log_write(int(profile['id']), 'out',
                         f"Фото-подарок → {uid}: {file.get('name') or ''}")
     else:

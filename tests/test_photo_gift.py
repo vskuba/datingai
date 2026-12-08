@@ -5,6 +5,10 @@
 фактами (`photo_gift.py`), «хочется ли» — жребий соседа. Снимок уходит вместе
 с ответом одним сообщением, а окно разговора показывает его превью.
 
+Пределы (сутки, пауза, его сообщения) — по подаркам, ушедшим в чат: закрытым
+строкам `chat_intention` с запиской `_gift_close`; почтовые фото в счёт не
+идут (владелец 08.12.2026).
+
 ⚠ Наружу сюита не ходит: сокет, Диск и драйвер подменяются.
 """
 
@@ -58,6 +62,42 @@ async def _said(profile_id: int, uid: str, n: int) -> None:
         await db.connection.commit()
 
 
+async def _sent_in_chat(profile_id: int, uid: str, ago_sec: int = 3600) -> None:
+    """Подарок, ушедший в чат `ago_sec` назад, — строка, какой его пишет
+    `_gift_close`.
+
+    ⚠ Пределы (сутки, пауза, отсчёт его сообщений) смотрят только на такие
+    закрытые намерения, а не на `companion_gallery_file`: та таблица копит и
+    почтовые фото (владелец 08.12.2026).
+    """
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'INSERT INTO chat_intention (site_id, profile_id, uid, intention,'
+            "  status, done_at, done_note)"
+            ' SELECT site_id, id, %s, %s, %s, NOW() - INTERVAL %s SECOND, %s'
+            '   FROM profile WHERE id = %s',
+            (uid, gift_mod.PHOTO_GIFT_INTENTION, 'done', int(ago_sec),
+             f'{gift_mod.PHOTO_GIFT_DONE_PREFIX}: a.jpg', int(profile_id)))
+        await db.connection.commit()
+
+
+async def _mail_photo(profile_id: int, uid: str) -> None:
+    """Снимок, показанный этому человеку ПИСЬМОМ час назад: строка галереи."""
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'INSERT INTO gallery_file (profile_id, file_id, path, name, mime, kind)'
+            " VALUES (%s, %s, 'photo/public/a.jpg', 'a.jpg', 'image/jpeg', 'image')",
+            (int(profile_id), f'mail-{uuid.uuid4().hex[:10]}'))
+        shot = int(db.lastrowid)
+        await db.execute(
+            'INSERT INTO companion_gallery_file (profile_id, site_id, uid,'
+            '  gallery_file_id, sent_at)'
+            ' SELECT %s, site_id, %s, %s, NOW() - INTERVAL 1 HOUR'
+            '   FROM profile WHERE id = %s',
+            (int(profile_id), uid, shot, int(profile_id)))
+        await db.connection.commit()
+
+
 async def _profile(profile_id: int) -> dict:
     async with mysql_get_db_async() as db:
         await db.execute('SELECT * FROM profile WHERE id = %s', (int(profile_id),))
@@ -84,21 +124,42 @@ class TestWhenAGiftIsAllowed:
             'порог 2–3 его сообщения, а не одно'
 
     async def test_not_soon_after_a_photo(self, girl, open_all):
+        """Пауза держится на подарке, ушедшем в чат, — не на всяком показанном
+        снимке (владелец 08.12.2026).
+
+        Строка та же, что пишет `answer._gift_close`, закрывая намерение:
+        закрытое `chat_intention` с запиской `снимок ушёл с ответом…`.
+        """
         await _said(girl, 'u-gp', 5)
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                "INSERT INTO gallery_file (profile_id, file_id, path, name, mime, kind)"
-                " VALUES (%s, %s, 'photo/public/a.jpg', 'a.jpg', 'image/jpeg', 'image')",
-                (girl, f'gift-{uuid.uuid4().hex[:10]}'))
-            shot = int(db.lastrowid)
-            await db.execute(
-                'INSERT INTO companion_gallery_file (profile_id, site_id, uid, gallery_file_id, sent_at)'
-                ' SELECT %s, site_id, %s, %s, NOW() - INTERVAL 1 HOUR FROM profile WHERE id = %s',
-                (girl, 'u-gp', shot, girl))
-            await db.connection.commit()
+        await _sent_in_chat(girl, 'u-gp')
 
         assert not await gift_mod.photo_gift_due(await _profile(girl), LUXEE, 'u-gp'), \
-            'пауза 3 часа от прошлого снимка'
+            'пауза 3 часа от прошлого снимка в чате'
+
+    async def test_a_mail_photo_does_not_hold_the_pause(self, girl, open_all):
+        """⚠ Снимок, ушедший ПИСЬМОМ, предела не касается (владелец 08.12.2026):
+        `companion_gallery_file` копит и почту, и по ней подарок почти всегда
+        казался бы не вовремя. Паузу держит только закрытое намерение чата."""
+        await _said(girl, 'u-gm', 5)
+        await _mail_photo(girl, 'u-gm')
+
+        assert await gift_mod.photo_gift_due(await _profile(girl), LUXEE, 'u-gm'), \
+            'письмо со снимком не подарок — паузу держать не должно'
+
+        await _sent_in_chat(girl, 'u-gm')
+
+        assert not await gift_mod.photo_gift_due(await _profile(girl), LUXEE, 'u-gm'), \
+            'а снимок, ушедший с ответом в чат, держит'
+
+    async def test_not_after_the_daily_limit_of_chat_gifts(self, girl, open_all):
+        """Суточный предел — тоже по подаркам в чате: два закрытых намерения
+        старше паузы, и третьего сегодня не будет."""
+        await _said(girl, 'u-gd', 5)
+        await _sent_in_chat(girl, 'u-gd', 10 * 3600)
+        await _sent_in_chat(girl, 'u-gd', 10 * 3600)
+
+        assert not await gift_mod.photo_gift_due(await _profile(girl), LUXEE, 'u-gd'), \
+            'два подарка за сутки — предел исчерпан'
 
     async def test_closed_media_means_no(self, girl, open_all, monkeypatch):
         from src.dating.site.site_chat_luxee import DatingSiteChatLuxee

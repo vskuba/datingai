@@ -28,7 +28,20 @@
 
 Свежий бросок на каждом его сообщении превратил бы «2–3» в «2»: первое же
 низкое выпадение уносит пару. Бросок привязан к паре и времени последнего
-снимка — `dice_steady`, как срок инициативы.
+снимка в чате — `dice_steady`, как срок инициативы.
+
+## ⚠⚠ Пределы считают подарки в чате, а не всякий показанный снимок
+
+Решение владельца 08.12.2026. `companion_gallery_file` копит и почтовые
+фото: считать по нему суточный предел и паузу — подарок почти никогда бы не
+проходил, его вечно отодвигало бы последнее письмо. Пределы идут по
+самим подаркам: строки `chat_intention` с меткой `she_just_send_photo`,
+`status = 'done'` и запиской `снимок ушёл с ответом…`, которую пишет
+`answer._gift_close`. Префикс записки — константа `PHOTO_GIFT_DONE_PREFIX`:
+ответ её пишет и счётчик по ней же отбирает — разойтись не могут.
+Свежесть снимка (`companion_gallery_fresh`) — как прежде по всем показанным:
+подарок не вправе повторять кадр, который человек уже видел, откуда бы тот
+ни приходил.
 """
 
 import time
@@ -46,6 +59,11 @@ from src.dating.site_setting import site_seconds
 # Метка намерения — слово в слово как у соседа (ветка подпотока
 # `intention_context` и шаг «Подарок: намерение» в `dating_talk`).
 PHOTO_GIFT_INTENTION = 'she_just_send_photo'
+
+# Начало записки закрытия: «снимок ушёл с ответом: имя». Пишет `answer._gift_close`,
+# по нему `_due` отличает подарки в чате от прочих закрытых намерений. Общая
+# константа — чтобы пишущий и считающий не разъехались (владелец 08.12.2026).
+PHOTO_GIFT_DONE_PREFIX = 'снимок ушёл с ответом'
 
 # Настройки сайта (вкладка «Намерения и действия»).
 PHOTO_GIFT_PER_DAY_SETTING = 'photo_gift_per_day'
@@ -138,13 +156,20 @@ async def _due(profile: dict, presence: dict, uid: str) -> bool:
         return False
 
     async with mysql_get_db_async() as db:
+        # ⚠ Пределы — по подаркам в чате, а не по `companion_gallery_file`:
+        # та таблица копит и почтовые фото, и пауза вечно уезжала бы за
+        # последнее письмо (владелец 08.12.2026). Подарок в чате — закрытое
+        # намерение с запиской `PHOTO_GIFT_DONE_PREFIX` от `_gift_close`.
         await db.execute(
-            'SELECT MAX(sent_at) AS last_at,'
-            '       SUM(sent_at > NOW() - INTERVAL 1 DAY) AS day,'
-            '       TIMESTAMPDIFF(SECOND, MAX(sent_at), NOW()) AS ago'
-            '  FROM companion_gallery_file'
-            ' WHERE profile_id = %s AND site_id = %s AND uid = %s',
-            (profile_id, site_id, uid))
+            'SELECT MAX(done_at) AS last_at,'
+            '       SUM(done_at > NOW() - INTERVAL 1 DAY) AS day,'
+            '       TIMESTAMPDIFF(SECOND, MAX(done_at), NOW()) AS ago'
+            '  FROM chat_intention'
+            " WHERE profile_id = %s AND site_id = %s AND uid = %s"
+            "   AND intention = %s AND status = 'done'"
+            '   AND done_note LIKE %s',
+            (profile_id, site_id, uid, PHOTO_GIFT_INTENTION,
+             PHOTO_GIFT_DONE_PREFIX + '%'))
         shown = (await db.fetchone()) or {}
         if int(shown.get('day') or 0) >= per_day:
             return False
