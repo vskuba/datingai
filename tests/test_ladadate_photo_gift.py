@@ -11,16 +11,21 @@
 cookie. Ответ помним секундами, не часами: сессия живёт минуты.
 
 Живого сайта в этих тестах нет: транспорт подменён `httpx.MockTransport`, выход
-и настройки — заглушками. Что снимок приходит **без адреса** (сайт не отдаёт URL)
-и потому окно рисует только подпись — проверено чтением кода страницы, а не сетью.
+и настройки — заглушками. Снимок приходит **без адреса** (сайт не отдаёт URL),
+поэтому превью в окне — адрес прокси панели для файла галереи
+(`/api/dating/gallery/<анкета>/img/<файл>?w=…`): малая ширина — плитку диалога,
+большая — ссылку полного размера. Что окно рисует `thumb`/`src` так же, как у
+Luxee, — проверено чтением кода страницы, а не сетью.
 """
 
 import inspect
 import json
+import pathlib
 import re
 
 import httpx
 import pytest
+from google_drive_.google_drive_bytes import GOOGLE_DRIVE_THUMB_SIZES
 
 from src.dating import answer as answer_mod
 from src.dating import photo_gift as gift_mod
@@ -46,7 +51,9 @@ LADA_PROFILE = {'id': 5, 'site_id': 343,
                     {'name': 'sess', 'value': 'v-1', 'domain': '.ladadate.com'}]})}
 
 SHOT = {'raw': b'\xff\xd8\xff\xe0jpeg bytes\xff\xd9', 'kind': 'image/jpeg',
-        'about': 'a girl by the sea'}
+        'about': 'a girl by the sea',
+        'file': {'id': 11, 'file_id': 'gf-99', 'name': 'sea.jpg',
+                 'description': 'a girl by the sea'}}
 
 
 @pytest.fixture
@@ -344,15 +351,20 @@ class TestThePhotoRidesTheHttpHand:
         assert len(uids) == 2 and len(set(uids)) == 2
 
     async def test_the_success_comes_back_without_an_address(self, http_ride):
-        """Сайт снимок принял, но адреса не отдал — в окне остаётся подпись.
+        """Сайт снимок принял, но адреса не отдал — превью берёт прокси панели.
 
-        `media` — пустой элемент: окно дорисует его как «снимок без ссылки» с
-        подписью `about`; переотправка не нужна, реплика принята.
+        `media` — элемент с `thumb` и `src`: адрес прокси галереи для
+        **отправленного** файла (малая ширина — плитку диалога, большая —
+        полный размер); подпись доложит `_media_about` при записи. Переотправка
+        не нужна, реплика принята.
         """
         result = await _send(http_ride, photo=SHOT)
 
         assert result['ok'] is True and result['status'] == 200
-        assert result['media'] == [{}] and 'photo_error' not in result
+        assert 'photo_error' not in result
+        (item,) = result['media']
+        assert item['thumb'] == '/api/dating/gallery/5/img/gf-99?w=200'
+        assert item['src'] == '/api/dating/gallery/5/img/gf-99?w=1600'
 
     async def test_the_refusal_keeps_the_text_and_names_the_reason(self, http_ride):
         """⚠ Снимок сайт не принял — текст **не** переотправляется.
@@ -385,6 +397,50 @@ class TestThePhotoRidesTheHttpHand:
         assert [r.url.path for r in http_ride['seen']] == ['/chat-send']
         assert result['ok'] is True
         assert 'media' not in result and 'photo_error' not in result
+
+
+class TestTheGiftPreviewIsTheGalleryProxy:
+    """Превью принятого снимка — прокси панели для файла галереи, без новых ручек.
+
+    Сайт адреса не отдаёт, поэтому `thumb`/`src` строит `gallery_img_url`: прокси
+    галереи сверяет владельца файла и тянет байты с Диска; ширины — из закрытого
+    набора прокси (`GOOGLE_DRIVE_THUMB_SIZES`). Окно рисует их так же, как у
+    Luxee: корень-относительный адрес годится прямо в `<img src>`.
+    """
+
+    def test_the_url_is_the_proxy_route_of_the_sent_file(self):
+        item = send_mod._http_photo_media(LADA_PROFILE, SHOT)[0]
+
+        assert item['thumb'] == '/api/dating/gallery/5/img/gf-99?w=200'
+        assert item['src'] == '/api/dating/gallery/5/img/gf-99?w=1600'
+        assert send_mod.GALLERY_PREVIEW_THUMB_W in GOOGLE_DRIVE_THUMB_SIZES
+        assert send_mod.GALLERY_PREVIEW_SRC_W in GOOGLE_DRIVE_THUMB_SIZES
+
+    def test_the_saved_row_carries_the_preview_and_the_caption(self):
+        """Запись в переписке — превью плюс подпись из описания файла галереи."""
+        media = send_mod._media_about(send_mod._http_photo_media(LADA_PROFILE, SHOT),
+                                      SHOT)
+
+        assert media == [{'thumb': '/api/dating/gallery/5/img/gf-99?w=200',
+                          'src': '/api/dating/gallery/5/img/gf-99?w=1600',
+                          'about': 'a girl by the sea'}]
+
+    def test_the_photo_without_a_gallery_file_keeps_the_bare_item(self):
+        """⚠ Снимка галереи нет — превью не обещаем: элемент голый, подпись
+        (`about`) всё равно доложится `_media_about` как раньше."""
+        assert send_mod._http_photo_media({'id': 5}, {'raw': b'x'}) == [{}]
+        assert send_mod._media_about([{}], {'about': 'a girl by the sea'}) == \
+            [{'about': 'a girl by the sea'}]
+
+    def test_the_window_renders_thumb_and_src_like_luxee(self):
+        """Окно диалога рисует `x.thumb || x.src` в картинке и `x.src || x.thumb`
+        в ссылке — те же ключи, что у Luxee; корень-относительный адрес годится
+        прямо в `src` (страница и прокси на одном хосте)."""
+        html = (pathlib.Path(__file__).resolve().parents[1]
+                / 'data/uvicorn/template/admin/dating/profile.html').read_text(encoding='utf-8')
+
+        assert 'x.thumb || x.src' in html and 'x.src || x.thumb' in html
+        assert 'x.about' in html
 
 
 class TestTheRefusalClosesTheGiftWithoutTheGallery:

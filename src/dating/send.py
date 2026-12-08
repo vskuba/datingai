@@ -48,6 +48,8 @@ from src.dating.site_setting import site_setting
 from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_scenario_find,
                                        rhapsody_api_site_variable)
 
+from src.dating.gallery import (GALLERY_PREVIEW_SRC_W, GALLERY_PREVIEW_THUMB_W,
+                                gallery_img_url)
 from src.dating.presence import DATING_PRESENCE_TIMEOUT, DATING_PRESENCE_UA
 from src.dating.proxy import proxy_url
 from src.dating.send_connection import send_connection_run
@@ -728,13 +730,35 @@ async def _send_http(profile: dict, presence: dict, send: dict, to_uid: str, tex
                                      + str(send['photo_path']),
                                      profile, to_uid, photo)
         if not why:
-            # Сайт адреса снимка не возвращает — элемент `media` несёт только
-            # подпись: `_media_about` кладёт её из описания файла галереи.
-            result['media'] = [{}]
+            # Сайт адреса снимка не возвращает — адрес превью наш: прокси панели
+            # для файла галереи (`gallery_img_url`), окно рисует снимок так же,
+            # как у Luxee. Подпись кладёт поверх `_media_about` из описания файла.
+            result['media'] = _http_photo_media(profile, photo)
         else:
             result['photo_error'] = why
 
     return result
+
+
+def _http_photo_media(profile: dict, photo: dict) -> list:
+    """Элемент `media` принятого http-снимка — превью через прокси панели.
+
+    Сайт адреса снимка не возвращает, поэтому адрес превью наш: прокси
+    галереи (`/api/dating/gallery/<анкета>/img/<файл>`) сверяет, что файл
+    принадлежит этой анкете, и тянет байты с Диска. `thumb` — маленький, плитку
+    диалога; `src` — большой, ссылку «полный размер» (обе ширины из закрытого
+    набора прокси). Снимка файла галереи нет — элемент остаётся голым: подпись
+    всё равно кладёт `_media_about`, превью тогда не обещаем.
+    """
+    file = (photo or {}).get('file') or {}
+    file_id = str(file.get('file_id') or '').strip()
+    profile_id = int((profile or {}).get('id') or 0)
+
+    if not (profile_id and file_id):
+        return [{}]
+
+    return [{'thumb': gallery_img_url(profile_id, file_id, GALLERY_PREVIEW_THUMB_W),
+             'src': gallery_img_url(profile_id, file_id, GALLERY_PREVIEW_SRC_W)}]
 
 
 async def _send_http_photo(client: httpx.AsyncClient, url: str, profile: dict,

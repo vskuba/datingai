@@ -55,6 +55,28 @@ GALLERY_ROUND_EVERY_SEC = 3600
 # «два часа» разъехалась бы с ним при первой же правке расписания.
 GALLERY_ROUND_LATE_STEPS = 2
 
+# Корень ручек галереи — дверь панели (`src/uvicorn/routers/dating/gallery.py`).
+# Адрес живёт здесь, а не в пишущем коде, чтобы составитель превью-ссылок и сама
+# дверь не разъехались: сменится корень — сменится и в ссылках.
+GALLERY_API_PREFIX = '/api/dating/gallery'
+
+# Ширины превью для окна разговора: маленький — плитку диалога, большой — ссылку
+# «полный размер». Обе — из закрытого набора прокси (`GOOGLE_DRIVE_THUMB_SIZES`),
+# чужая ширина отвечает `422`.
+GALLERY_PREVIEW_THUMB_W = 200
+GALLERY_PREVIEW_SRC_W = 1600
+
+
+def gallery_img_url(profile_id: int, file_id: str, width: int) -> str:
+    """Адрес превью файла через прокси панели — корень-относительный.
+
+    Окно вставляет его прямо в `<img src>`: запрос уходит с cookie оператора,
+    прокси сверяет, что файл принадлежит **этой** анкете, и отдаёт байты с Диска
+    (токен Диска наружу не уходит). `width` — из `GOOGLE_DRIVE_THUMB_SIZES`.
+    """
+    return (f'{GALLERY_API_PREFIX}/{int(profile_id)}/img/'
+            f'{file_id}?w={int(width)}')
+
 
 def gallery_folder_name(profile: dict) -> str:
     """Имя папки девушки на Диске — то, что выбрал человек, и ничего больше.

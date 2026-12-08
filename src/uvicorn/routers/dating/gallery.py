@@ -29,15 +29,17 @@ from google_drive_.google_drive_bytes import (GOOGLE_DRIVE_THUMB_SIZES,
                                               google_drive_bytes)
 
 from src.auth.auth import AuthUser, auth_required
-from src.dating.gallery import (gallery_folder_name, gallery_round_when,
-                                gallery_view)
+from src.dating.gallery import (GALLERY_API_PREFIX, gallery_folder_name,
+                                gallery_round_when, gallery_view)
 from src.dating.gallery_index import (gallery_index_folders, gallery_index_sync)
 from src.dating.gallery_vision import (GALLERY_VISION_GROUP_TITLES,
                                        GALLERY_VISION_TAGS,
                                        gallery_vision_tags_keep)
 from src.uvicorn.routers.dating.profile_ import profile_row
 
-router = APIRouter(prefix='/api/dating/gallery', tags=['dating'])
+# ⚠ Корень — из `src/dating/gallery.py`: там живут составители превью-ссылок
+# (`gallery_img_url`), и разъехались бы адреса — окно вёл бы на закрытую дверь.
+router = APIRouter(prefix=GALLERY_API_PREFIX, tags=['dating'])
 
 # Сколько браузеру держать превью. Час: за это время человек успевает
 # пролистать галерею и вернуться, а сменившаяся на Диске фотография приедет под
