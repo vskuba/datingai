@@ -17,6 +17,7 @@
 отправку.
 """
 
+import json
 import uuid
 
 import pytest
@@ -24,7 +25,7 @@ import pytest
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_panel import chat_panel_save
-from src.dating.message_twin import message_twin_skip
+from src.dating.message_twin import MESSAGE_TWIN_PHOTO_TEXTS, message_twin_skip
 
 pytestmark = pytest.mark.chat
 
@@ -61,13 +62,19 @@ async def pair():
         await db.connection.commit()
 
 
-async def _put(profile_id, uid, text, uid_key, source, at, direction='out'):
+async def _put(profile_id, uid, text, uid_key, source, at, direction='out', media=None):
+    """Строка в `message`. `media` — список, как его пишет `send.py`; пусто — NULL.
+
+    ⚠ Колонка `media` **JSON**: список уходит `json.dumps`, иначе вставка
+    отвергается (невалидный JSON), а `JSON_LENGTH` на строке ведёт себя иначе.
+    """
     async with mysql_get_db_async() as db:
         await db.execute(
             'INSERT INTO message (profile_id, sender_uid, sender_name, text,'
-            ' message_uid, direction, is_read, source, created_at)'
-            " VALUES (%s, %s, '', %s, %s, %s, 1, %s, %s)",
-            (profile_id, uid, text, uid_key, direction, source, at))
+            ' message_uid, direction, is_read, source, created_at, media)'
+            " VALUES (%s, %s, '', %s, %s, %s, 1, %s, %s, %s)",
+            (profile_id, uid, text, uid_key, direction, source, at,
+             json.dumps(media) if media else None))
         await db.connection.commit()
 
         return db.lastrowid
@@ -869,3 +876,119 @@ class TestTheValuesComeFromTheRule:
 
         assert 'message_twin_absent_args' in inspect.getsource(mod), \
             'импорт снова перечисляет значения условия сам'
+
+
+class TestThePhotoGiftIsTwin:
+    """⚠⚠ Наш фото-подарок лежит в журнале **двумя строками** — вторая с
+    заглушкой сайта вместо текста, и текстовое правило её не узнаёт.
+
+    Прод 08.12.2026, LadaDate: 1537696 (наша, с `media`) и 1537699 (панель,
+    текст `📷 Photo`, та же секунда); 1538971/1538975. Строка-отражение ездила
+    в показ и докладывалась операторской. См. шапку `message_twin.py`.
+    """
+
+    # Заглушка берётся **из правила**: правка в константе не должна тянуть за
+    # собой правку здесь — тот же принцип, что у счёта значений в условии.
+    PHOTO = MESSAGE_TWIN_PHOTO_TEXTS[0]
+
+    MEDIA = [{'thumb': 'https://pics.example/t.jpg', 'src': 'https://pics.example/f.jpg',
+              'about': 'gift'}]
+
+    @staticmethod
+    async def _ours_photo(profile_id, uid, text, at):
+        """Наша строка фото-подарка — так её пишет `send.py`: текст ответа и `media`."""
+        return await _put(profile_id, uid, text, uuid.uuid4().hex[:26], 'http', at,
+                          media=TestThePhotoGiftIsTwin.MEDIA)
+
+    async def test_the_photo_line_shows_once(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-08 05:35:56'
+
+        ours = await self._ours_photo(profile_id, uid, 'Happy birthday!', at)
+        await _put(profile_id, uid, self.PHOTO, 'panel:77', 'panel', at)
+
+        seen = await _seen(profile_id, uid)
+
+        assert [one['id'] for one in seen] == [ours], \
+            f'снимок показан второй строкой: {seen}'
+
+    async def test_the_import_does_not_create_the_photo_line(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-08 05:35:56'
+
+        await self._ours_photo(profile_id, uid, 'Happy birthday!', at)
+        got = await chat_panel_save([_row(profile_id, uid, self.PHOTO, 'panel:78', at)])
+
+        assert got['added'] == 0, 'импорт завёл строку-отражение нашего снимка'
+        assert len(await _all(profile_id, uid)) == 1
+
+    async def test_the_operators_photo_is_imported(self, pair):
+        """⚠ Снимок **оператора** — настоящее сообщение: его прятать нельзя.
+
+        Рядом нет нашей строки с `media` — отражением такая строка не считается.
+        """
+        profile_id, uid = pair
+        at = '2026-12-08 07:10:00'
+
+        await _put(profile_id, uid, 'look at this', uuid.uuid4().hex[:26], 'http', at)
+        got = await chat_panel_save([_row(profile_id, uid, self.PHOTO, 'panel:79', at)])
+
+        assert got['added'] == 1, 'операторский снимок спрятали как отражение'
+        assert len(await _seen(profile_id, uid)) == 2
+
+    async def test_our_row_without_media_does_not_hide_it(self, pair):
+        """Без `media` наша строка — текстовый ответ, а не снимок: не пара."""
+        profile_id, uid = pair
+        at = '2026-12-08 07:20:00'
+
+        await _put(profile_id, uid, 'Happy birthday!', uuid.uuid4().hex[:26], 'http', at)
+        got = await chat_panel_save([_row(profile_id, uid, self.PHOTO, 'panel:80', at)])
+
+        assert got['added'] == 1
+
+    async def test_the_window_is_the_common_one(self, pair):
+        """⚠ Допуск тот же, что у текстовых близнецов: ±`MESSAGE_TWIN_WINDOW_OUT`.
+
+        За окном строка **не** отражение и заводится — правило не имеет права
+        молча съедать операторские снимки старше окна.
+        """
+        profile_id, uid = pair
+
+        await self._ours_photo(profile_id, uid, 'gift', '2026-12-08 06:00:00')
+        inside = await chat_panel_save(
+            [_row(profile_id, uid, self.PHOTO, 'panel:81', '2026-12-08 06:00:59')])
+        assert inside['added'] == 0
+
+        outside = await chat_panel_save(
+            [_row(profile_id, uid, self.PHOTO, 'panel:82', '2026-12-08 06:01:01')])
+        assert outside['added'] == 1, 'окно шире общего допуска'
+
+    async def test_the_incoming_photo_line_is_kept(self, pair):
+        """Его фото — единственная строка своего снимка; входящие не тронуты."""
+        profile_id, uid = pair
+        at = '2026-12-08 08:00:00'
+
+        await self._ours_photo(profile_id, uid, 'nice photo', at)
+        got = await chat_panel_save(
+            [_row(profile_id, uid, self.PHOTO, 'panel:83', at, direction='in')])
+
+        assert got['added'] == 1, 'входящий снимок сайта спрятали за нашим media'
+
+    async def test_the_placeholder_is_compared_exactly(self, pair):
+        """⚠ Побайтово: в `utf8mb4_unicode_ci` любой эмодзи равен любому.
+
+        Похожая строка («📸 Photo», «Photo» без эмодзи, без пробела) — не заглушка
+        сайта, а живой текст: под наше `media` она не прячется.
+        """
+        profile_id, uid = pair
+
+        await self._ours_photo(profile_id, uid, 'gift', '2026-12-08 09:00:00')
+        got = await chat_panel_save([
+            # ⚠ С разницей больше окна: иначе строки панели стали бы близнецами
+            # **друг друга** по скелету (`📸 Photo` → «Photo») — про другое правило.
+            _row(profile_id, uid, '📸 Photo', 'panel:84', '2026-12-08 09:00:01'),
+            _row(profile_id, uid, 'Photo', 'panel:85', '2026-12-08 09:15:00'),
+            _row(profile_id, uid, '📷Photo', 'panel:86', '2026-12-08 09:30:00'),
+        ])
+
+        assert got['added'] == 3, 'заглушка стала сравниваться по-старому'

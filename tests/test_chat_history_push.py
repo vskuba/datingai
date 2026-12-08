@@ -33,6 +33,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating import chat
 from src.dating.chat import _message_save
 from src.dating.chat_history import chat_history_heard, chat_history_said
+from src.dating.message_twin import MESSAGE_TWIN_PHOTO_TEXTS
 from src.uvicorn.routers.dating.profile_ import (DatingProfileSave,
                                                  profile_create,
                                                  profile_delete)
@@ -487,3 +488,51 @@ class TestWhatDidNotFitIsSentLater:
 
         assert await chat_history_heard(SITE) == 0 and put == []
 
+
+
+class TestThePhotoMirrorIsNotTold:
+    """⚠⚠⚠ Строка-отражение нашего фото-подарка — не реплика оператора.
+
+    Прод 08.12.2026, LadaDate: журнал вернул снимок отдельной строкой с
+    заглушкой сайта (`📷 Photo`) и `by_agent = 0`; доклад считал её
+    операторской и уносил соседу, а агент продолжал разговор от её имени.
+    Та же пара, что прячет показ: наша строка с `media` в общем окне
+    (`message_twin.py`, раздел про фото).
+    """
+
+    PHOTO = MESSAGE_TWIN_PHOTO_TEXTS[0]
+
+    @staticmethod
+    async def _ours_photo(girl: int, text: str, ago_min: int = 60) -> None:
+        """Наш снимок: `send.py` кладёт текст ответа и `media` одной строкой."""
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                "INSERT INTO message (profile_id, sender_uid, sender_name, text,"
+                " message_uid, direction, is_read, source, created_at, media,"
+                " by_agent)"
+                " VALUES (%s, %s, '', %s, %s, 'out', 1, 'http',"
+                "         NOW() - INTERVAL %s MINUTE, %s, 1)",
+                (girl, UID, text, uuid.uuid4().hex[:20], ago_min,
+                 json.dumps([{'thumb': 'https://pics.example/t.jpg',
+                              'src': 'https://pics.example/f.jpg'}])))
+            await db.connection.commit()
+
+    async def test_the_mirror_never_reaches_the_neighbour(self, girl, put):
+        """Ради этого и чинили: техническая строка не должна уезжать вовсе."""
+        await TestWhatTheOperatorWroteInThePanel._his_reply(girl)
+        await self._ours_photo(girl, 'Happy birthday!')
+        row = await TestWhatTheOperatorWroteInThePanel._panel_out(girl, self.PHOTO)
+
+        assert await chat_history_said(SITE) == 0, \
+            'отражение нашего снимка доложено как реплика оператора'
+        assert put == []
+        assert await TestWhatTheOperatorWroteInThePanel._marked(row) is None, \
+            'скрытую строку всё равно отметили доложенной'
+
+    async def test_the_operators_photo_is_still_told(self, girl, put):
+        """Снимок самого оператора (без нашей строки рядом) — настоящее сообщение."""
+        await TestWhatTheOperatorWroteInThePanel._his_reply(girl)
+        await TestWhatTheOperatorWroteInThePanel._panel_out(girl, self.PHOTO)
+
+        assert await chat_history_said(SITE) == 1
+        assert len(put) == 1 and put[0]['answer'] == self.PHOTO
