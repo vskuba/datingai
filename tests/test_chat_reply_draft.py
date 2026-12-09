@@ -193,6 +193,10 @@ class TestItShowsInTheTalk:
         assert [one['text'] for one in row['messages_last']] == ['вопрос']
 
 
+async def _never(*args, **kwargs):
+    return False
+
+
 class TestTheRoundWritesAhead:
     """⚠⚠ Главное: офлайн больше не значит «не спрашиваем агента»."""
 
@@ -220,6 +224,9 @@ class TestTheRoundWritesAhead:
     def _offline(self, monkeypatch):
         monkeypatch.setattr(answer_mod, 'online_sure',
                             lambda site_id, uid: False)
+        # ⚠ И свежая реплика не отпирает дверь (`_wrote_just_now`): строка
+        # сюиты легла только что, а тест изображает ушедшего.
+        monkeypatch.setattr(answer_mod, '_wrote_just_now', _never)
 
     def _online(self, monkeypatch):
         monkeypatch.setattr(answer_mod, 'online_sure',

@@ -132,8 +132,13 @@ class TestDraftKeepsTheNumber:
         _sending(monkeypatch, ok=True)
 
         # Первый заход: собеседника нет в сети — черновик лёг, отправки не было.
+        # ⚠ Свежая реплика сюиты не должна отпереть дверь (`_wrote_just_now`).
+        async def _never(*args, **kwargs):
+            return False
+
         monkeypatch.setattr(answer_mod, 'online_sure',
                             lambda site_id, uid: False)
+        monkeypatch.setattr(answer_mod, '_wrote_just_now', _never)
         await answer_mod.answer_run(await _profile(girl), {}, agent_id=7)
 
         assert marked == [], 'неотправленное отмечать нельзя'

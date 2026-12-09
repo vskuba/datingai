@@ -10,8 +10,11 @@
 
 import json
 import time
+import uuid
 
 import pytest
+
+from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating import online
 from src.dating.online import ONLINE_FRESH_SEC, online_check
@@ -23,6 +26,12 @@ SITE = 343
 # ветках, где отправка отказывает, — ветку легко переписать так, что она пройдёт.
 PROFILE_ID = 999_849
 UID = '999181685'
+
+# Собеседник живых тестов ниже — выдуманный двойник случая с прода 09.12.2026
+# (uid 292872, шесть сообщений за семь минут, пять пропущенных чатов).
+HIM = '999292872'
+# Сайт стенда: на нём `girl_make` заводит анкеты живых тестов.
+STAND = 999_343
 
 
 class _FakeRedis:
@@ -252,6 +261,133 @@ class TestGuardStandsInBothPaths:
         assert asked == ['вопрос']
         assert sent == ['ответ']
         assert result['sent'] == 1
+
+
+class TestFreshIncomingOpensTheDoor:
+    """⚠ Его собственная свежая входящая открывает дверь, даже когда ленты нет.
+
+    Прод 09.12.2026 (LadaDate, сайт 343): мужчина uid 292872 написал анкете 41
+    шесть сообщений за семь минут, черновики были сочинены — и ни одно не ушло.
+    Снимок «Все онлайн» свежий (46 с), но его в нём не было: строгая `online_sure`
+    не знала, что он тут, а он прямо сейчас печатал. Панель насчитала 5
+    пропущенных чатов. Кто скрыт от ленты — не получил бы ответа никогда.
+
+    Отпирает дверь его реплика, **приехавшая к нам** в последние
+    `ANSWER_FRESH_IN_SEC` секунд (`_wrote_just_now`). Проверяем обе стороны порога
+    на живой базе, и время ставим приёма (`received_at`), а не сайта
+    (`created_at`): импорт из панели приносит вчерашние реплики вчерашним
+    числом — по нему свежий разговор не узнать.
+    """
+
+    async def test_sends_when_he_wrote_thirty_seconds_ago(self, monkeypatch, redis,
+                                                          girl_make):
+        """Не в снимке сети, но его входящая легла 30 с назад → уходит."""
+        from src.dating import answer
+
+        profile_id = await girl_make('freshin')
+        msg_id = await _incoming(profile_id, age_sec=30)
+        redis.put(['999'])  # ⚠ его в снимке нет: решает одна свежая реплика
+
+        result, asked, sent = await _answer_once(monkeypatch, profile_id, msg_id)
+
+        assert await answer._wrote_just_now(profile_id, HIM) is True
+        assert asked == ['вопрос'], 'черновику взяться неоткуда'
+        assert sent == ['ответ'], 'свежая реплика не открыла дверь'
+        assert result['sent'] == 1 and result['offline'] == 0
+
+    async def test_offline_when_he_wrote_ten_minutes_ago(self, monkeypatch, redis,
+                                                        girl_make):
+        """⚠ Порог обязан протухать: реплике десять минут, его в сети нет → не шлём.
+
+        Без срока дверь открылась бы навсегда и вернулась бы беда 08.11.2026 —
+        гоньба за тем, кто ушёл после **нашего** ответа (199 стуков за четыре часа).
+        """
+        from src.dating import answer
+
+        profile_id = await girl_make('freshold')
+        msg_id = await _incoming(profile_id, age_sec=600)
+        redis.put(['999'])
+
+        result, asked, sent = await _answer_once(monkeypatch, profile_id, msg_id)
+
+        assert await answer._wrote_just_now(profile_id, HIM) is False
+        assert asked == ['вопрос'], 'текст перестали сочинять — черновик не копится'
+        assert not sent, 'протухшая реплика открыла дверь'
+        assert result['drafted'] == 1 and result['offline'] == 1
+
+    async def test_a_broken_database_reads_as_not_written(self, monkeypatch):
+        """Сбой базы — «не писал»: проверка лишь отпирает, вслепую опираться нельзя."""
+        from src.dating import answer
+
+        def _broken():
+            raise RuntimeError('база отвалилась')
+
+        monkeypatch.setattr(answer, 'mysql_get_db_async', _broken)
+
+        assert await answer._wrote_just_now(1, 'x') is False
+
+
+async def _incoming(profile_id: int, age_sec: int) -> int:
+    """Его входящая реплика, приехавшая к нам `age_sec` секунд назад; номер строки.
+
+    ⚠ `received_at` старим намеренно, `created_at` оставляем «сейчас»: ровно так
+    живёт импорт из панели, и ровно эта пара столбцов решает исход в
+    `_wrote_just_now`.
+    """
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'INSERT INTO message (profile_id, sender_uid, sender_name, text,'
+            '  message_uid, direction, source, by_agent, created_at, received_at)'
+            ' VALUES (%s, %s, %s, %s, %s, %s, %s, 0, NOW(),'
+            '         NOW() - INTERVAL %s SECOND)',
+            (int(profile_id), HIM, 'Semen', 'вопрос',
+             f'og-{uuid.uuid4().hex[:12]}', 'in', 'socket', int(age_sec)))
+        await db.connection.commit()
+
+        return int(db.lastrowid)
+
+
+async def _answer_once(monkeypatch, profile_id: int, msg_id: int) -> tuple:
+    """Один заход `answer_run`: отбор, агент и отправка подменены, остальное живое.
+
+    Отбор — потому что тест задаёт повод строкой, а не ждёт живого часа; агента и
+    отправку — потому что тут проверяется дверь, а не сайт и не LLM. Возвращает
+    `(счетчики, какие вопросы спросили, что отправили)`.
+    """
+    from src.dating import answer
+
+    asked, sent = [], []
+
+    async def _waiting(profile_id, limit, only, lead, required=frozenset()):
+        return [{'id': msg_id, 'sender_uid': HIM, 'sender_name': 'Semen',
+                 'text': 'вопрос', 'direction': 'in'}]
+
+    async def _ask(agent_id, question, language, profile=None, history='',
+                   uid='', name='', **_):
+        asked.append(question)
+
+        return ('ответ', '', 0, {})
+
+    async def _send(profile, presence, uid, text, **_):
+        sent.append(text)
+
+        return {'ok': True, 'error': '', 'offline': False, 'response': '',
+                'message_uid': 'x'}
+
+    async def _nothing(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr(answer, '_waiting_find', _waiting)
+    monkeypatch.setattr(answer, '_agent_ask', _ask)
+    monkeypatch.setattr(answer, 'send_message', _send)
+    monkeypatch.setattr(answer, 'log_write', _nothing)
+    monkeypatch.setattr(answer, '_tried_mark', _nothing)
+    monkeypatch.setattr(answer, '_answered_mark', _nothing, raising=False)
+
+    result = await answer.answer_run({'id': int(profile_id), 'site_id': STAND,
+                                      'role': 'lady'}, {}, agent_id=1, limit=5)
+
+    return result, asked, sent
 
 
 class TestKeyMatchesTheSnapshot:
