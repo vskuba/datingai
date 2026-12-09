@@ -986,6 +986,29 @@ class TestTheDonePreview:
                                       f"{file['file_id']}?w=200")
         assert row['photo_path'] == file['path']
 
+    async def test_a_done_row_without_a_shot_does_not_break_the_list(self, girl,
+                                                                     shot):
+        """⚠⚠ Исполненное без снимка рядом со снимочным — список не падает.
+
+        Прод 09.12.2026: строка без снимка давала пустой ключ, распаковка
+        роняла `ValueError`, и колонка «Сделано» показывала «внутренняя ошибка».
+        """
+        file = await shot('sea.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {PROMISE: {'tags': 'beach'}})
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {PROMISE: {'letter': 'a story'}})
+        first, second = await _open(girl)
+        await chat_intention_done(first['id'], note='ушло в чат со снимком sea.png',
+                                  gallery_file_id=file['id'])
+        await chat_intention_done(second['id'], note='рассказ ушёл письмом')
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+
+        assert len(got['rows']) == 2
+        assert sum(1 for row in got['rows'] if row.get('photo_thumb')) == 1
+
     async def test_an_old_row_is_found_by_the_note_name(self, girl, shot):
         """⚠ Строка, закрытая до метки: снимок ищется именем из заметки —
         префикс двери чата «ушло в чат со снимком …»."""

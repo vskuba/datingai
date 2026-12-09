@@ -875,9 +875,12 @@ async def _done_shots(rows: list) -> None:
     by_name = {(int(file['profile_id']), str(file['name'])): file for file in files}
 
     for row in done:
-        kind, pid, value = _done_shot_key(row)
-        if not kind:
+        # ⚠ Пустой ключ — намерение без снимка (рассказ): распаковка пустого
+        # кортежа роняла весь список «Сделано» (`ValueError`, прод 09.12.2026).
+        key = _done_shot_key(row)
+        if not key:
             continue
+        kind, pid, value = key
 
         file = by_id.get(value) if kind == 'id' else by_name.get((pid, value))
         if not file or not file.get('file_id'):
