@@ -423,14 +423,20 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
                   'about': (gift.get('file') or {}).get('description') or ''}
                  if gift.get('raw') else None)
         near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
+        # ⚠⚠ Граница отметки «отвечено» — сам повод (`answered_upto`): его
+        # реплика, пришедшая, пока агент писал, ответом не охвачена и остаётся
+        # открытой (`_late_lift` ниже).
+        upto = int(row['id']) if row.get('direction') == 'in' else 0
         result = await send_message(profile, presence, uid, answer,
                                     may_invite=True, since=row.get('created_at'),
-                                    by_agent=True, photo=photo, allow_near=near_ok)
+                                    by_agent=True, photo=photo, allow_near=near_ok,
+                                    answered_upto=upto)
         if photo and result.get('no_media'):
             gift = {**gift, 'raw': None, 'why': result.get('error') or 'медиа закрыто'}
             result = await send_message(profile, presence, uid, answer,
                                         may_invite=True, since=row.get('created_at'),
-                                        by_agent=True, allow_near=near_ok)
+                                        by_agent=True, allow_near=near_ok,
+                                        answered_upto=upto)
         # ⚠⚠ **Текст ушёл, снимок сайт не принял** (LadaDate: `photo_error` у
         # результата `http`-пути). Реплика не переотправляется — она принята; а
         # подарок закрывается с причиной, и файл галереи **не** помечается
@@ -455,6 +461,10 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             sent += 1
             await chat_reply_sent(int(ready['id']))
             await log_write(profile_id, 'out', f'{me} → {who}: «{answer[:300]}»')
+            if upto and await _late_lift(profile_id, uid, upto):
+                await log_write(profile_id, 'info',
+                                f'{who}: написал, пока агент отвечал — отвечу '
+                                f'и на это')
         elif result['ok']:
             # ⚠⚠ Ушло **приглашением**: сайт принял, но текст ещё не у
             # собеседника — он лежит в списке запросов и ждёт галочки. Отметку
@@ -1235,6 +1245,41 @@ async def _anyway_first(site_id: int) -> int:
         logger_info(f'[dating] порог обязательного ответа не прочитался: {e}')
 
         return ANSWER_ANYWAY_FIRST_DEFAULT
+
+
+async def _late_lift(profile_id: int, uid: str, upto: int) -> int:
+    """Его реплики новее повода, оставшиеся без ответа, — снова в очередь.
+
+    Returns:
+        int: сколько реплик поднято.
+
+    ⚠⚠⚠ **Пришедшее, пока агент писал, обязано получить ответ** (владелец
+    09.12.2026). Отметка «отвечено» их не закрыла (`send._answered_mark` с
+    границей), но отбор круга смотрит на **последнюю** реплику пары по времени, а
+    наш ответ ушёл позже — пара выглядела бы отвеченной, и вопрос висел бы
+    вечно (анкета 57 ↔ 283331, «Do you have any toys?», 15:15:26 против нашего
+    15:15:37). Поэтому время такой реплики сдвигается за наш ответ — тот же
+    приём, что у поздно доехавшей из панели (`chat_panel._late_at`): по
+    смыслу разговора она и правда ждёт ответа после нашей.
+
+    ⚠ Ничего не бросает: сбой здесь не отменяет ушедший ответ.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'UPDATE message SET created_at = NOW() + INTERVAL 1 SECOND'
+                ' WHERE profile_id = %s AND sender_uid = %s'
+                "   AND direction = 'in' AND is_answered = 0"
+                '   AND answer_silent_at IS NULL AND id > %s',
+                (int(profile_id), str(uid or ''), int(upto)))
+            lifted = int(db.rowcount or 0)
+            await db.connection.commit()
+    except Exception as e:
+        logger_info(f'[dating] реплика, пришедшая во время ответа, не поднялась: {e}')
+
+        return 0
+
+    return lifted
 
 
 async def _waiting_find(profile_id: int, limit: int, only: list, lead: bool,

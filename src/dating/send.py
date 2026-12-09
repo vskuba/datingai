@@ -145,7 +145,8 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
                               by_agent: bool = False,
                               photo: dict | None = None,
                               quick: bool = False,
-                              allow_near: bool = False) -> dict:
+                              allow_near: bool = False,
+                              answered_upto: int = 0) -> dict:
     """Шлёт сообщение собеседнику и записывает его в переписку.
 
     Args:
@@ -365,7 +366,7 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
         # ответ пишется параллельно паузе, а не вместо неё. Поставить метку —
         # значит украсть у пары её ответ (`chat_quick.py`).
         if not quick:
-            await _answered_mark(int(profile['id']), to_uid)
+            await _answered_mark(int(profile['id']), to_uid, answered_upto)
 
     return result
 
@@ -471,14 +472,38 @@ def _media_about(media, photo: dict | None) -> list:
     return [{**x, 'about': about} for x in items] if about else items
 
 
-async def _answered_mark(profile_id: int, to_uid: str) -> None:
-    """Помечает входящие этого собеседника отвеченными: мы только что ответили."""
+async def _answered_mark(profile_id: int, to_uid: str, upto: int = 0) -> None:
+    """Помечает входящие этого собеседника отвеченными: мы только что ответили.
+
+    Args:
+        upto: номер его реплики, на которую отвечали (повод круга ответов). Ноль —
+            закрыть все его входящие (кнопка оператора, инвайт, инициатива).
+
+    ⚠⚠⚠ **Закрываем только то, что агент видел** (владелец 09.12.2026: пропускать
+    реплики нельзя). Ответ сочиняется десятки секунд, и реплика, пришедшая за это
+    время, ответом не охвачена: анкета 57 ↔ 283331, «Do you have any toys?»
+    легло в 15:15:26, ответ на прошлую реплику ушёл в 15:15:37 — и метка без
+    границы закрыла вопрос навсегда. С границей закрывается повод (по номеру) и
+    всё строго старше его по времени сайта — старая история, привезённая позже; пришедшее позже остаётся открытым, и круг ответов
+    поднимает его сам (`answer._late_lift`).
+    """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET is_answered = 1 '
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' AND is_answered = 0",
-                (profile_id, str(to_uid)[:32]))
+            if int(upto or 0):
+                await db.execute('SELECT created_at FROM message WHERE id = %s',
+                                 (int(upto),))
+                row = await db.fetchone()
+                at = (row or {}).get('created_at')
+                await db.execute(
+                    'UPDATE message SET is_answered = 1 '
+                    " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in'"
+                    '   AND is_answered = 0 AND (id <= %s OR created_at < %s)',
+                    (profile_id, str(to_uid)[:32], int(upto), at))
+            else:
+                await db.execute(
+                    'UPDATE message SET is_answered = 1 '
+                    " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' AND is_answered = 0",
+                    (profile_id, str(to_uid)[:32]))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] пометка «отвечено» не проставилась: {e}')
