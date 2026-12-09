@@ -210,8 +210,12 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
                 why.append(f'#{row["id"]}: {pick.get("why") or "снимок не выбрался"}')
                 continue
             raw, kind = await google_drive_bytes(file['file_id'], INTENTION_DO_WIDTH)
+            # ⚠⚠ `'file'` в фото нужен драйверу отправки: из него `_http_photo_media`
+            # строит `thumb`/`src` превью для `message.media` (окно разговора рисуется
+            # по этой записи). Без ключа элемент медиа остаётся голым — снимок ушёл,
+            # а превью в переписке нет (претензия с проде 09.12.2026: строки 156/157).
             photo = {'raw': raw, 'kind': kind or 'image/jpeg',
-                     'about': file.get('description') or ''}
+                     'about': file.get('description') or '', 'file': file}
 
         result = await send_message(profile, presence, str(row['uid']), body,
                                     by_agent=True, photo=photo)
@@ -223,8 +227,12 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
         if file:
             await companion_gallery_sent(int(row['profile_id']), int(row['site_id']),
                                          str(row['uid']), int(file['id']))
+        # ⚠ Номер снимка уходит в контекст намерения: колонка «Сделано» читает
+        # его, чтобы показать **ушедший** кадр, а не свежий отбор (старые строки
+        # без метки добирают снимок именем из заметки исполнения).
         await chat_intention_done(int(row['id']),
-                                  'ушло в чат' + (f" со снимком {file.get('name')}" if file else ''))
+                                  'ушло в чат' + (f" со снимком {file.get('name')}" if file else ''),
+                                  int(file.get('id') or 0))
         made += 1
 
     return {'made': made, 'skipped': skipped, 'why': why}
@@ -320,10 +328,15 @@ async def intention_mail_done(letter: dict) -> None:
     ⚠ Своя неудача эту дверь не роняет: письмо **уже ушло**, и исключение
     отсюда заставило бы вызывающего считать отправку несостоявшейся. Молча,
     впрочем, не проходит — строка в журнале остаётся.
+
+    ⚠ Номер снимка письма (`gallery_file_id`) уходит в контекст намерения —
+    той же дверью: колонка «Сделано» показывает им ушедший кадр. Письмо без
+    снимка закрывается с нулём, и контекст остаётся нетронутым.
     """
     try:
         await chat_intention_done(int(letter.get('intention_id') or 0),
-                                  _done_note(letter))
+                                  _done_note(letter),
+                                  int(letter.get('gallery_file_id') or 0))
     except Exception as e:
         logger_info(f'[dating] письмо-исполнение #{letter.get("id")} ушло, '
                     f'а обещание не закрылось: {e}')

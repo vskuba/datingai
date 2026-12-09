@@ -419,8 +419,12 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
         # пометил `she_just_send_photo`, и снимок — подпись к его строке о
         # снимке (`photo_gift.py`). Медиа закрыто — уходит один текст.
         gift = await _gift(profile, message_id, uid)
+        # ⚠ `'file'` в фото — из него драйвер строит превью `message.media`
+        # (`_http_photo_media`): тот же ключ, что у пути обещанного снимка
+        # (`intention_do.intention_chat_send`), форма одна на все три двери.
         photo = ({'raw': gift['raw'], 'kind': gift['kind'],
-                  'about': (gift.get('file') or {}).get('description') or ''}
+                  'about': (gift.get('file') or {}).get('description') or '',
+                  'file': gift.get('file') or {}}
                  if gift.get('raw') else None)
         near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
         # ⚠⚠ Граница отметки «отвечено» — сам повод (`answered_upto`): его
@@ -1113,6 +1117,10 @@ async def _gift_close(profile: dict, uid: str, gift: dict) -> None:
 
     ⚠ Префикс записки со снимком — `PHOTO_GIFT_DONE_PREFIX`: по нему `photo_gift._due`
     считает пределы подарка (владелец 08.12.2026, письма в счёт не входят).
+
+    ⚠ Номер снимка уходит третьим аргументом в контекст намерения — той же
+    дверью, что у двух других исполнителей: колонка «Сделано» показывает им
+    ушедший кадр. У отказа номер нулевой, и контекст остаётся нетронутым.
     """
     if not gift.get('intention_id'):
         return
@@ -1122,7 +1130,8 @@ async def _gift_close(profile: dict, uid: str, gift: dict) -> None:
         await companion_gallery_sent(int(profile['id']), int(profile['site_id']),
                                      str(uid), int(file.get('id') or 0))
         await chat_intention_done(int(gift['intention_id']),
-                                  f"{PHOTO_GIFT_DONE_PREFIX}: {file.get('name') or ''}")
+                                  f"{PHOTO_GIFT_DONE_PREFIX}: {file.get('name') or ''}",
+                                  int(file.get('id') or 0))
         await log_write(int(profile['id']), 'out',
                         f"Фото-подарок → {uid}: {file.get('name') or ''}")
     else:
