@@ -72,7 +72,7 @@ from src.dating.message_twin import message_twin_skip
 from src.dating.block import block_add, block_deny
 from src.dating.chat_history import chat_history_her_line
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
-from src.dating.online import online_sure
+from src.dating.online import online_sure, online_wrote_recently
 from src.dating.site.site_registry import site_registry_chat
 from src.dating.send import send_message
 
@@ -91,22 +91,6 @@ ANSWER_ROLE_LEAD = 'man'
 # Через сколько повторно спрашивать агента про то же сообщение, если он промолчал.
 # Меньше — трата LLM на одно и то же, больше — собеседник ждёт слишком долго.
 ANSWER_RETRY_SEC = 300
-
-# Сколько секунд его собственная входящая реплика считается доказательством
-# присутствия — второй ключ к двери «отправляем только в сеть» (`_wrote_just_now`).
-#
-# ⚠⚠ Заведено по проду 09.12.2026 (LadaDate, сайт 343): Jon (uid 292872)
-# написал анкете 41 шесть сообщений за семь минут, черновики были сочинены — и
-# ни одно не ушло: снимок ленты «Все онлайн» был свежий (46 с), но его в нём не
-# было. Панель насчитала 5 пропущенных чатов. Кто скрыт от ленты, тот не
-# получил бы ответа никогда — а пропускать чаты нельзя (владелец 09.12.2026).
-#
-# Свежая реплика **от него самого** говорит о присутствии не хуже ленты. Строгое
-# правило `online_sure` стояло не против этого: оно для мужчины, ушедшего сразу
-# после **нашего** ответа (08.11.2026 — 199 стуков за четыре часа). Здесь того не
-# выходит: нужно его собственное свежее сообщение, а через N секунд
-# доказательство протухает — пара возвращается под строгую дверь.
-ANSWER_FRESH_IN_SEC = 300
 
 # Сколько тишины после **нашей** реплики, прежде чем писать по заданию Catch Up
 # «напиши повторно». ⚠⚠ Без порога повтор уходил вслед за нашим же ответом через
@@ -404,12 +388,13 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
         # ⚠ Сайт-мессенджер (Luxee) — исключение: реплика ждёт его в диалоге,
         # а лента «Все онлайн» знает только сидящих сейчас (`reaches_offline`).
         #
-        # ⚠⚠ Третья проверка — его собственная свежая реплика (`_wrote_just_now`,
-        # довод и срок — у `ANSWER_FRESH_IN_SEC`). База спрашивается, только
-        # когда лента уже ответила «нет».
+        # ⚠⚠ Третья проверка — его собственная свежая реплика
+        # (`online_wrote_recently`, довод и срок — у `ONLINE_WROTE_SEC`). Та же
+        # проверка стоит и в самой отправке (`send.py`): одна без другой не
+        # работает — 09.12.2026 первая дверь открылась, а вторая закрыла.
         if not site_registry_chat(presence).reaches_offline() \
                 and not online_sure(int(profile.get('site_id') or 0), uid) \
-                and not await _wrote_just_now(profile_id, uid):
+                and not await online_wrote_recently(profile_id, uid):
             # ⚠ В журнал — молча. Повод тот же, текст тот же, круг ходит раз в
             # минуту: за ночь это тысяча одинаковых строк, в которых утонуло бы
             # всё остальное. Ждущий черновик и так виден в разговоре.
@@ -1250,34 +1235,6 @@ async def _anyway_first(site_id: int) -> int:
         logger_info(f'[dating] порог обязательного ответа не прочитался: {e}')
 
         return ANSWER_ANYWAY_FIRST_DEFAULT
-
-
-async def _wrote_just_now(profile_id: int, uid: str) -> bool:
-    """Писал ли он сам в эту пару в последние `ANSWER_FRESH_IN_SEC` секунд.
-
-    ⚠⚠ Меряем **`received_at` — минуту приёма к нам**, а не `created_at`:
-    второй столбец несёт время сайта, и импорт из панели приносит вчерашние
-    реплики вчерашним числом.
-
-    Сбой базы отвечает «нет»: проверка только **отпирает** строгую дверь, и
-    черновик в этом случае подождёт ленты «Все онлайн».
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT 1 FROM message'
-                ' WHERE profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in'"
-                '   AND received_at >= NOW() - INTERVAL %s SECOND'
-                ' LIMIT 1',
-                (int(profile_id), str(uid or ''), int(ANSWER_FRESH_IN_SEC)))
-            rows = await db.fetchall()
-    except Exception as e:
-        logger_info(f'[dating] свежее входящее не спросилось: {e}')
-
-        return False
-
-    return bool(rows)
 
 
 async def _waiting_find(profile_id: int, limit: int, only: list, lead: bool,

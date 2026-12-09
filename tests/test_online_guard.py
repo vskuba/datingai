@@ -273,7 +273,7 @@ class TestFreshIncomingOpensTheDoor:
     пропущенных чатов. Кто скрыт от ленты — не получил бы ответа никогда.
 
     Отпирает дверь его реплика, **приехавшая к нам** в последние
-    `ANSWER_FRESH_IN_SEC` секунд (`_wrote_just_now`). Проверяем обе стороны порога
+    `ONLINE_WROTE_SEC` секунд (`online_wrote_recently`). Проверяем обе стороны порога
     на живой базе, и время ставим приёма (`received_at`), а не сайта
     (`created_at`): импорт из панели приносит вчерашние реплики вчерашним
     числом — по нему свежий разговор не узнать.
@@ -290,7 +290,7 @@ class TestFreshIncomingOpensTheDoor:
 
         result, asked, sent = await _answer_once(monkeypatch, profile_id, msg_id)
 
-        assert await answer._wrote_just_now(profile_id, HIM) is True
+        assert await online.online_wrote_recently(profile_id, HIM) is True
         assert asked == ['вопрос'], 'черновику взяться неоткуда'
         assert sent == ['ответ'], 'свежая реплика не открыла дверь'
         assert result['sent'] == 1 and result['offline'] == 0
@@ -310,7 +310,7 @@ class TestFreshIncomingOpensTheDoor:
 
         result, asked, sent = await _answer_once(monkeypatch, profile_id, msg_id)
 
-        assert await answer._wrote_just_now(profile_id, HIM) is False
+        assert await online.online_wrote_recently(profile_id, HIM) is False
         assert asked == ['вопрос'], 'текст перестали сочинять — черновик не копится'
         assert not sent, 'протухшая реплика открыла дверь'
         assert result['drafted'] == 1 and result['offline'] == 1
@@ -322,9 +322,9 @@ class TestFreshIncomingOpensTheDoor:
         def _broken():
             raise RuntimeError('база отвалилась')
 
-        monkeypatch.setattr(answer, 'mysql_get_db_async', _broken)
+        monkeypatch.setattr(online, 'mysql_get_db_async', _broken)
 
-        assert await answer._wrote_just_now(1, 'x') is False
+        assert await online.online_wrote_recently(1, 'x') is False
 
 
 async def _incoming(profile_id: int, age_sec: int) -> int:
@@ -332,7 +332,7 @@ async def _incoming(profile_id: int, age_sec: int) -> int:
 
     ⚠ `received_at` старим намеренно, `created_at` оставляем «сейчас»: ровно так
     живёт импорт из панели, и ровно эта пара столбцов решает исход в
-    `_wrote_just_now`.
+    `online_wrote_recently`.
     """
     async with mysql_get_db_async() as db:
         await db.execute(

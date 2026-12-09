@@ -40,7 +40,7 @@ from http_.http_proxy import http_proxy_ws_url
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
-from src.dating.online import online_check
+from src.dating.online import online_check, online_wrote_recently
 from src.dating.ready import password_pick
 from src.dating.scenario import scenario_run
 from src.dating.scenario_field import scenario_field
@@ -276,8 +276,14 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
     # сообщение неотвеченным, страница гасит поле ввода.
     # ⚠ Кроме сайта-мессенджера: там реплика ждёт его в диалоге
     # (`reaches_offline`), а лента «Все онлайн» знает только сидящих сейчас.
+    # ⚠⚠ И кроме того, кто сам написал нам только что (`online_wrote_recently`):
+    # лента «Все онлайн» показывает не всех — 09.12.2026 Jon писал анкете 41
+    # на LadaDate, в свежем снимке его не было, и ответ стоял, хотя сайт его
+    # принимает. Правило общее с кругом ответов: открой его одна дверь, а
+    # другая нет, — ответ не уходит всё равно.
     away = online_check(site_id, to_uid)
-    if not away['online'] and not site_registry_chat(presence).reaches_offline():
+    if not away['online'] and not site_registry_chat(presence).reaches_offline() \
+            and not await online_wrote_recently(int(profile['id']), to_uid):
         return {'ok': False, 'error': 'собеседника нет в сети', 'offline': True,
                 'response': '', 'message_uid': ''}
 

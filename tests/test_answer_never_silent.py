@@ -66,3 +66,20 @@ class TestEmptyAnswerDoesNotCloseHisLine:
 
         assert guard < silent, \
             'пустой ответ на его реплику снова закрывает её молчанием'
+
+
+class TestBothDoorsKnowHeJustWrote:
+    """⚠⚠ Свежая его реплика открывает **обе** двери «только в сеть».
+
+    09.12.2026: правило поставили только в круг ответов, а сама отправка
+    (`send.send_message`) держала свою проверку ленты — и ответ Jon не ушёл,
+    хотя сайт его принимает.
+    """
+
+    def test_the_round_asks_it(self):
+        assert 'online_wrote_recently(' in inspect.getsource(answer.answer_run)
+
+    def test_the_send_asks_it(self):
+        from src.dating import send
+
+        assert 'online_wrote_recently(' in inspect.getsource(send.send_message)
