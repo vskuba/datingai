@@ -29,8 +29,9 @@ from src.dating.intention_round import intention_round_run
 from src.dating.companion_gallery import companion_gallery_seen
 from src.dating.intention_do import (INTENTION_DO_PAGE, INTENTION_DO_PHOTO,
                                      INTENTION_DO_STORY, DatingIntentionError,
-                                     intention_mail_attach, intention_mail_done,
-                                     intention_mail_draft, intention_mail_make,
+                                     intention_chat_send, intention_mail_attach,
+                                     intention_mail_done, intention_mail_draft,
+                                     intention_mail_make,
                                      )
 from src.dating.mail_shot import DatingMailShotError, mail_shot_ready
 from tests.conftest import intention_said, TEST_STAND_SITE
@@ -845,6 +846,126 @@ class TestTheStory:
 
         assert saves == ['_draft_save'], (
             f'строку пула пишет не одна функция, а {saves}')
+
+
+class TestTheChatDoor:
+    """Обещанный снимок уходит **репликой в чат** — дверь Luxee, где писем нет.
+
+    ## ⚠⚠ Что здесь стережётся
+
+    У двери чата своя беда, молчаливая: снимок **уходит**, а след его теряется.
+    Драйверу отправки фото нужен весь словарь — `raw`, `kind`, `about` и `file`:
+    из `file` `_http_photo_media` строит `thumb`/`src` для `message.media`, и
+    окно разговора рисуется по этой записи. Без ключа `file` элемент медиа
+    остаётся голым: собеседник получает снимок, а в переписке — пустое место.
+    Второй след — номер снимка в контексте намерения: колонка «Сделано» читает
+    его, чтобы показать **ушедший** кадр. Наружу не уходит ничего: отправка —
+    заглушка, Диск — `drive_fake.py`.
+    """
+
+    async def test_the_photo_rides_the_send(self, ready, monkeypatch):
+        """⚠ Словарь фото полный: байты, тип, описание и файл галереи — без
+        последнего превью в окне разговора не строится."""
+        sent = {}
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            sent.update({'profile': profile, 'to_uid': to_uid, 'text': text, **kw})
+            return {'ok': True}
+
+        marked = []
+
+        async def _sent(profile_id, site_id, uid, file_id):
+            marked.append((profile_id, site_id, uid, file_id))
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+        monkeypatch.setattr('src.dating.companion_gallery.companion_gallery_sent',
+                            _sent)
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'luxee'},
+                                        limit=1)
+
+        assert got['made'] == 1, f'снимок не ушёл: {got["why"]}'
+        assert sent['to_uid'] == ready['uid']
+        assert sent['text'] == 'here is the photo i promised you'
+        photo = sent['photo']
+        assert photo['raw'], 'байты снимка не доехали до отправки'
+        assert str(photo['kind']).startswith('image/'), 'тип снимка потерян'
+        assert photo['about'] == '', 'описание пустой галереи — пустая строка'
+        assert photo['file']['id'] == ready['files']['evening'], (
+            'файл галереи не доехал — превью в окне не строится')
+        assert photo['file']['file_id'], 'номер файла на Диске потерялся'
+        assert marked == [(ready['girl'], TEST_STAND_SITE, ready['uid'],
+                           ready['files']['evening'])], (
+            'отметка об отправке снимка не легла')
+
+    async def test_the_sent_promise_shows_the_shot(self, ready, monkeypatch):
+        """⚠ Исполненное намерение несёт номер ушедшего снимка: колонка
+        «Сделано» рисует превью именно этого кадра."""
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            return {'ok': True}
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'luxee'},
+                                        limit=1)
+
+        assert got['made'] == 1, f'снимок не ушёл: {got["why"]}'
+        rows = await chat_intention_rows(TEST_STAND_SITE, profile_id=ready['girl'],
+                                         status='done')
+
+        done = rows['rows'][0]
+        assert done['context']['gallery_file_id'] == ready['files']['evening'], (
+            'номер ушедшего снимка не дошёл до контекста намерения')
+        assert done['photo_thumb'].startswith(
+            f'/api/dating/gallery/{ready["girl"]}/img/'), (
+            'превью ушедшего кадра нет')
+        assert done['photo_thumb'].endswith('?w=200')
+        assert done['done_note'] == 'ушло в чат со снимком evening'
+
+    async def test_the_story_goes_as_text(self, girl, monkeypatch):
+        """⚠ История уходит текстом: фото у неё нет, и нулевая метка — не
+        недоделка, а законное состояние."""
+        sent = {}
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            sent.update({'text': text, **kw})
+            return {'ok': True}
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {INTENTION_DO_STORY: {'letter': 'Once upon a time'}})
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'luxee'})
+
+        assert got['made'] == 1, f'история не ушла: {got["why"]}'
+        assert sent['text'] == 'Once upon a time'
+        assert sent['photo'] is None, 'у истории прицепился снимок'
+
+        rows = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                         status='done')
+        assert rows['rows'][0]['context'] == {'letter': 'Once upon a time'}
+
+    async def test_a_failed_send_leaves_the_promise_open(self, ready, monkeypatch):
+        """⚠⚠ Отказ отправки не закрывает намерение: иначе обещание пропало бы
+        молча, а круг не проснулся бы повторно."""
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            return {'ok': False, 'error': 'сайт спит'}
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'luxee'},
+                                        limit=1)
+
+        assert got['made'] == 0 and got['skipped'] == 1
+        assert any('сайт спит' in line for line in got['why']), got['why']
+
+        left = await chat_intention_rows(TEST_STAND_SITE, profile_id=ready['girl'],
+                                         status='open')
+
+        assert len(left['rows']) == 1, 'намерение закрылось при отказе отправки'
 
 
 async def _drop(profile_id: int) -> None:

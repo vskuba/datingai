@@ -43,6 +43,7 @@ import json
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.gallery import GALLERY_PREVIEW_THUMB_W, gallery_img_url
 from src.dating.json_column import json_column_load
 
 # Предел длины метки, знаков — ровно тот, что у соседа
@@ -77,6 +78,15 @@ CHAT_INTENTION_PAGE = 50
 # стороне соседа значило бы учить склейку экранированию — то есть городить
 # JSON в шаблонизаторе, который про JSON ничего не знает.
 CHAT_INTENTION_PARAGRAPH = '[P]'
+
+# Префиксы заметок исполнения, в которых упоётся имя снятого файла. Их двое —
+# двери, закрывающие намерение **снимком**: «ушло в чат со снимком …»
+# (`intention_do.intention_chat_send`) и «снимок ушёл с ответом: …»
+# (`answer._gift_close`). Читатель по ним находит снимок для **старых** строк,
+# закрытых до того, как номер снимка стал писаться в контекст. Заметка двери
+# письма («отправлено фото письмом: …») имени не несёт — строки письма
+# покрыты картой вкладки «Написано» и меткой в контексте.
+_DONE_NOTE_SHOTS = ('ушло в чат со снимком ', 'снимок ушёл с ответом: ')
 
 
 async def chat_intention_put(profile_id: int, site_id: int, uid: str,
@@ -269,13 +279,17 @@ async def chat_intention_delivered(message_id: int) -> int:
     return opened
 
 
-async def chat_intention_done(intention_id: int, note: str = '') -> bool:
+async def chat_intention_done(intention_id: int, note: str = '',
+                              gallery_file_id: int = 0) -> bool:
     """Отмечает намерение исполненным.
 
     Args:
         intention_id: номер строки `chat_intention`.
         note: чем исполнили, словами — «отправлено фото public/a.png». Пусто
             законно: исполнитель может не иметь что сказать.
+        gallery_file_id: номер ушедшего снимка в `gallery_file`. Легает меткой
+            в контекст намерения, чтобы колонка «Сделано» показала **ушедший**
+            кадр, а не свежий отбор. Ноль — контекст остаётся нетронутым.
 
     Returns:
         bool: `True` — отметка наша; `False` — строки нет либо её уже закрыли,
@@ -293,18 +307,41 @@ async def chat_intention_done(intention_id: int, note: str = '') -> bool:
 
     ⚠ Заметка не нашей отметки никуда не пишется: условие одно на все столбцы, и
     второй исполнитель, опоздавший на миг, не затирает рассказ первого.
+
+    ## ⚠⚠ Метка снимка живёт в контексте, а не в отдельной колонке
+
+    Дверь закрытия одна на всех трёх исполнителей (чат, письмо, фото-подарок), и
+    контекст — единственный свободный карман в ней: колонка под метку означала бы
+    ещё одну форму строки, которую помнит каждый читатель. Слияние — на стороне
+    Python (`json_column_load`), тем же разбором, что и чтение контекста: SQL-выражение
+    JSON стало бы пятой копией разбора.
+
+    ⚠ Чтение и запись — в одном соединении: между ними контекст открытой строки
+    мог смениться (`chat_intention_delivered` переносит его при дубле), и слитая
+    метка легла бы поверх свежей. Окно — миг до записи `done`, после которого
+    контекст больше не пишут; строка при этом своя, потеря нестрашна.
     """
     if int(intention_id or 0) <= 0:
         return False
 
     said = str(note or '').strip()[:CHAT_INTENTION_NOTE_MAX]
+    shot = int(gallery_file_id or 0)
+    merged = None
 
     async with mysql_get_db_async() as db:
+        if shot > 0:
+            await db.execute('SELECT context FROM chat_intention WHERE id = %s',
+                             (int(intention_id),))
+            context = json_column_load((await db.fetchone() or {}).get('context')) or {}
+            context['gallery_file_id'] = shot
+            merged = json.dumps(context, ensure_ascii=False)
+
         await db.execute(
             "UPDATE chat_intention"
-            "   SET status = 'done', done_at = NOW(), done_note = %s"
+            "   SET status = 'done', done_at = NOW(), done_note = %s,"
+            "       context = COALESCE(%s, context)"
             " WHERE id = %s AND status = 'open'",
-            (said, int(intention_id)))
+            (said, merged, int(intention_id)))
         done = int(db.rowcount or 0)
         await db.connection.commit()
 
@@ -367,7 +404,8 @@ async def chat_intention_row(intention_id: int) -> dict:
 
     Returns:
         dict: та же форма, что у строки списка — имена обеих сторон,
-        разобранный контекст. Пустой словарь значит «такой строки нет».
+        разобранный контекст; у исполненного — `photo_thumb` и `photo_path`
+        ушедшего снимка. Пустой словарь значит «такой строки нет».
 
     ⚠ Сайт здесь **не спрашивается**, хотя у списка он обязателен: номер строки
     однозначен сам по себе, и требовать к нему сайт значило бы заставить
@@ -394,7 +432,13 @@ async def chat_intention_row(intention_id: int) -> dict:
 
         return {}
 
-    return _intention_row(row) if row else {}
+    if not row:
+        return {}
+
+    got = _intention_row(row)
+    await _done_shots([got])
+
+    return got
 
 
 async def chat_intention_rows(site_id: int, profile_id: int = 0, uid: str = '',
@@ -417,7 +461,8 @@ async def chat_intention_rows(site_id: int, profile_id: int = 0, uid: str = '',
         per: строк на странице. Ноль — `CHAT_INTENTION_PAGE`.
 
     Returns:
-        dict: `rows`, `page`, `pages`, `total`.
+        dict: `rows`, `page`, `pages`, `total`. У исполненной строки — ещё
+        `photo_thumb` и `photo_path` ушедшего снимка (у строк без снимка полей нет).
 
     ⚠ **Сайт обязателен.** Круги панели обходят сайты поодиночке (`round_sites`),
     и отбор «по всем сразу» не нужен ни одному вызывающему. Ноль молча отдаёт
@@ -481,8 +526,10 @@ async def chat_intention_rows(site_id: int, profile_id: int = 0, uid: str = '',
 
         return _empty()
 
-    return {'rows': [_intention_row(row) for row in (rows or [])],
-            'page': page, 'pages': pages, 'total': total}
+    rows = [_intention_row(row) for row in (rows or [])]
+    await _done_shots(rows)
+
+    return {'rows': rows, 'page': page, 'pages': pages, 'total': total}
 
 
 async def chat_intention_pairs(site_id: int, profile_id: int = 0, page: int = 1,
@@ -745,3 +792,98 @@ def _intention_row(row: dict) -> dict:
         got[key] = str(got[key]) if got.get(key) else ''
 
     return got
+
+
+def _note_shot(note: str) -> str:
+    """Имя снятого файла из заметки исполнения, пусто — если имени в ней нет.
+
+    Заметку пишут три двери, и упоминают снимок две: дверь чата
+    («ушло в чат со снимком …») и дверь подарка («снимок ушёл с ответом: …»).
+    Дверь письма («отправлено фото письмом: …») имени не несёт — её снимок
+    покрыт меткой в контексте и картой вкладки «Написано».
+    """
+    said = str(note or '').strip()
+    for prefix in _DONE_NOTE_SHOTS:
+        if said.startswith(prefix):
+            return said[len(prefix):].strip()
+
+    return ''
+
+
+def _done_shot_key(row: dict) -> tuple:
+    """Где искать снимок исполненного намерения.
+
+    Отдаёт `('id', 0, номер)` — метка из контекста (`gallery_file_id`), либо
+    `('name', profile_id, имя)` — имя из заметки. Пустой кортеж значит, что
+    намерение сделано без снимка (сказку, например), и показывать нечего.
+
+    ⚠ Метка в контексте — источник главный: её пишут все три двери с тех пор,
+    как превью стало писаться при закрытии. Имя в заметке — подстраховка для строк,
+    закрытых до метки (прод 09.12.2026, строки 156/157).
+    """
+    shot = int((row.get('context') or {}).get('gallery_file_id') or 0)
+    if shot > 0:
+        return ('id', 0, shot)
+
+    name = _note_shot(row.get('done_note'))
+
+    return ('name', int(row.get('profile_id') or 0), name) if name else ()
+
+
+async def _done_shots(rows: list) -> None:
+    """Дописывает исполненным строкам `photo_thumb` и `photo_path` — превью ушедшего снимка.
+
+    ## ⚠⚠ Колонка «Сделано» должна показать **ушедший** кадр, а не свежий отбор
+
+    Отбор пересчитывается на каждый вопрос, и к моменту исполнения он мог
+    измениться; ушедший снимок — тот, что выбрали на момент закрытия. Превью —
+    прокси галереи (`gallery_img_url`) шириной 200, то же, что у карточки пула.
+
+    ⚠ Один запрос на всю страницу: снимок ищется то по метке (`id`), то по имени
+    (`profile_id` + `name`, подстраховка старых строк). Пропавший файл — законное
+    состояние: строка отдаётся без полей превью, и страница рисует пустое гнездо.
+
+    ⚠ Своя неудача не роняет весь читатель: намерения читаются, теряется лишь
+    превью — то же правило, что у читателя журнала доставки.
+    """
+    done = [row for row in (rows or []) if str(row.get('status') or '') == 'done']
+    keys = [key for key in map(_done_shot_key, done) if key]
+    if not keys:
+        return
+
+    conds, args = [], []
+    for kind, pid, value in keys:
+        if kind == 'id':
+            conds.append('id = %s')
+            args.append(value)
+        else:
+            conds.append('profile_id = %s AND name = %s')
+            args.extend((pid, value))
+
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT profile_id, id, file_id, name, path FROM gallery_file'
+                ' WHERE ' + ' OR '.join(conds), tuple(args))
+            files = [dict(file) for file in (await db.fetchall() or [])]
+    except Exception as e:
+        logger_info(f'[dating] превью исполненных намерений не прочиталось: {e}')
+
+        return
+
+    by_id = {int(file['id']): file for file in files}
+    by_name = {(int(file['profile_id']), str(file['name'])): file for file in files}
+
+    for row in done:
+        kind, pid, value = _done_shot_key(row)
+        if not kind:
+            continue
+
+        file = by_id.get(value) if kind == 'id' else by_name.get((pid, value))
+        if not file or not file.get('file_id'):
+            continue
+
+        row['photo_thumb'] = gallery_img_url(int(file['profile_id']),
+                                             str(file['file_id']),
+                                             GALLERY_PREVIEW_THUMB_W)
+        row['photo_path'] = str(file.get('path') or file.get('name') or '')

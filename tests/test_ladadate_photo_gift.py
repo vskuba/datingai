@@ -452,8 +452,8 @@ class TestTheRefusalClosesTheGiftWithoutTheGallery:
         """
         done, gallery = [], []
 
-        async def _done(intention_id, why):
-            done.append((intention_id, why))
+        async def _done(intention_id, why, shot=0):
+            done.append((intention_id, why, shot))
 
         async def _sent(profile_id, site_id, uid, file_id):
             gallery.append((profile_id, site_id, uid, file_id))
@@ -469,15 +469,17 @@ class TestTheRefusalClosesTheGiftWithoutTheGallery:
                                      {'intention_id': 77, 'raw': None,
                                       'why': 'снимок не принят: photo is too large'})
 
-        assert done == [(77, 'без снимка: снимок не принят: photo is too large')]
+        # ⚠ Отказ закрывается с нулевой меткой: снимка не было, и контекст
+        # намерения остаётся нетронутым — превью показывать не из чего.
+        assert done == [(77, 'без снимка: снимок не принят: photo is too large', 0)]
         assert gallery == []
 
     async def test_the_shot_closes_with_the_gallery(self, monkeypatch):
         """Противовес: снимок дошёл — галерея помечена, намерение закрыто с именем."""
         done, gallery = [], []
 
-        async def _done(intention_id, why):
-            done.append((intention_id, why))
+        async def _done(intention_id, why, shot=0):
+            done.append((intention_id, why, shot))
 
         async def _sent(profile_id, site_id, uid, file_id):
             gallery.append((profile_id, site_id, uid, file_id))
@@ -493,7 +495,9 @@ class TestTheRefusalClosesTheGiftWithoutTheGallery:
                                      {'intention_id': 77, 'raw': b'jpeg',
                                       'file': {'id': 7, 'name': 'sea.jpg'}})
 
-        assert done == [(77, 'снимок ушёл с ответом: sea.jpg')]
+        # ⚠ Снимок закрывается меткой номер 7: колонка «Сделано» покажет им
+        # ушедший кадр, а не свежий отбор.
+        assert done == [(77, 'снимок ушёл с ответом: sea.jpg', 7)]
         assert gallery == [(5, 343, 'u-g', 7)]
 
     def test_the_refusal_wiring_is_in_the_answer(self):

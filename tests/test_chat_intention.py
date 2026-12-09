@@ -896,3 +896,201 @@ class TestEveryDeliveryOpensIt:
             assert ours == theirs, (
                 f'{mod.__name__}: отметок у соседа {theirs}, открытий '
                 f'намерений {ours} — какая-то дорога забыта')
+
+
+@pytest.fixture
+async def shot(girl):
+    """Фабрика снимков галереи: строка индекса, её номер и адрес возвращает.
+
+    ⚠ Файлы заводятся **прямо в индексе**, без обхода Диска: обход — работа
+    соседнего занятия, и гонять его здесь значило бы проверять чужое. После
+    теста снимки анкеты удаляются — галерея остаётся чистой для следующих.
+    """
+    async def _make(name: str, tags: str = '') -> dict:
+        stem = name.rsplit('.', 1)[0]
+        file_id = f'{stem}-{uuid.uuid4().hex[:8]}'
+        async with mysql_get_db_async() as db:
+            # ⚠ `tags` — JSON-колонка: пустая строка в неё не встаёт, без меток кладём NULL.
+            await db.execute(
+                'INSERT INTO gallery_file (profile_id, file_id, path, name,'
+                '  mime, kind, is_gone, tags)'
+                " VALUES (%s, %s, %s, %s, 'image/png', 'image', 0, %s)",
+                (girl, file_id, f'public/{name}', name, tags or None))
+            got = {'id': int(db.lastrowid), 'file_id': file_id,
+                   'name': name, 'path': f'public/{name}'}
+            await db.connection.commit()
+
+        return got
+
+    yield _make
+
+    async with mysql_get_db_async() as db:
+        await db.execute('DELETE FROM gallery_file WHERE profile_id = %s', (girl,))
+        await db.connection.commit()
+
+
+class TestTheDonePreview:
+    """Превью ушедшего снимка в колонке «Сделано».
+
+    ## ⚠⚠ Почему это стерегут отдельно
+
+    Исполненное намерение обязано показывать **ушедший** снимок, а не свежий
+    отбор галереи: свежий отбор обещал бы кадр, которого не было. Метка живёт
+    в контексте (`gallery_file_id` — то же соглашение, что у `intention_mail`),
+    и читатель собирает из неё ссылку-превью — прокси галереи шириной 200.
+    Строки, закрытые до появления метки, добираются именем снимка из заметки
+    исполнения.
+    """
+
+    async def test_the_mark_lands_in_the_context(self, girl, shot):
+        """⚠ Номер пишется в контекст вместе с заметкой: колонка читает снимок
+        оттуда, а сам контекст (письмо, приметы) остаётся нетронутым."""
+        file = await shot('sea.png', '["beach", "smiling"]')
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {PROMISE: {'letter': 'Hi!', 'tags': 'beach'}})
+        one = (await _open(girl))[0]
+
+        assert await chat_intention_done(one['id'], note='ушло в чат',
+                                         gallery_file_id=file['id']) is True
+
+        got = json_column_load((await _rows(girl))[0]['context'])
+        assert got == {'letter': 'Hi!', 'tags': 'beach',
+                       'gallery_file_id': file['id']}
+
+    async def test_a_zero_mark_leaves_the_context(self, girl):
+        """⚠ Нулевой номер — «снимка не было»: контекст остаётся как был."""
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {PROMISE: {'letter': 'Hi'}})
+        one = (await _open(girl))[0]
+
+        await chat_intention_done(one['id'], note='сделано', gallery_file_id=0)
+
+        got = json_column_load((await _rows(girl))[0]['context'])
+        assert got == {'letter': 'Hi'}
+
+    async def test_the_list_shows_the_sent_shot(self, girl, shot):
+        """Строка «Сделано» несёт `photo_thumb` и `photo_path` ушедшего кадра:
+        прокси галереи по номеру файла на Диске и путь снимка."""
+        file = await shot('sea.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {PROMISE: {'tags': 'beach'}})
+        one = (await _open(girl))[0]
+        await chat_intention_done(one['id'], note='ушло в чат со снимком sea.png',
+                                  gallery_file_id=file['id'])
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+
+        row = got['rows'][0]
+        assert row['photo_thumb'] == (f'/api/dating/gallery/{girl}/img/'
+                                      f"{file['file_id']}?w=200")
+        assert row['photo_path'] == file['path']
+
+    async def test_an_old_row_is_found_by_the_note_name(self, girl, shot):
+        """⚠ Строка, закрытая до метки: снимок ищется именем из заметки —
+        префикс двери чата «ушло в чат со снимком …»."""
+        file = await shot('old.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(), {PROMISE: {'tags': 'a'}})
+        one = (await _open(girl))[0]
+
+        await chat_intention_done(one['id'], note='ушло в чат со снимком old.png')
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+        row = got['rows'][0]
+        assert row['photo_thumb'] == (f'/api/dating/gallery/{girl}/img/'
+                                      f"{file['file_id']}?w=200")
+        assert row['photo_path'] == file['path']
+
+    async def test_the_gift_note_finds_the_shot_too(self, girl, shot):
+        """Префикс подарка «снимок ушёл с ответом: …» — вторая дверь, и она
+        добирается тем же именем."""
+        file = await shot('gift.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(), {PROMISE: {'tags': 'a'}})
+        one = (await _open(girl))[0]
+
+        await chat_intention_done(one['id'], note='снимок ушёл с ответом: gift.png')
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+        assert got['rows'][0]['photo_thumb'] == (f'/api/dating/gallery/{girl}/img/'
+                                                 f"{file['file_id']}?w=200")
+
+    async def test_a_story_without_a_shot_has_no_preview(self, girl):
+        """⚠ Намерение без снимка (рассказ) превью не имеет: поля `photo_thumb`
+        в строке нет вовсе, и страница рисует ленивое гнездо."""
+        await intention_said(girl, TEST_STAND_SITE, _uid(),
+                             {'she_promise_tell_a_story': {'letter': 'Hi'}})
+        one = (await _open(girl))[0]
+
+        await chat_intention_done(one['id'], note='рассказ отправлен')
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+        assert 'photo_thumb' not in got['rows'][0]
+
+    async def test_an_open_row_has_no_preview_field(self, girl):
+        """Открытая строка живёт ленивой ручкой `/{id}/photo` — превью ей не
+        нужно, и поля `photo_thumb` в ней нет."""
+        await intention_said(girl, TEST_STAND_SITE, _uid(), {PROMISE: {'tags': 'a'}})
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='open')
+
+        assert 'photo_thumb' not in got['rows'][0]
+
+    async def test_one_row_reads_the_same_shape(self, girl, shot):
+        """⚠ Форма одной строки та же, что у списка: читатель превью общий."""
+        file = await shot('solo.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(), {PROMISE: {'tags': 'a'}})
+        one = (await _open(girl))[0]
+        await chat_intention_done(one['id'], note='ушло в чат со снимком solo.png',
+                                  gallery_file_id=file['id'])
+
+        got = await chat_intention_row(one['id'])
+
+        assert got['photo_thumb'] == (f'/api/dating/gallery/{girl}/img/'
+                                      f"{file['file_id']}?w=200")
+        assert got['photo_path'] == file['path']
+
+    async def test_a_vanished_file_does_not_break_the_row(self, girl, shot):
+        """⚠ Снимок могли удалить из галереи после исполнения: строка всё равно
+        возвращается, просто без превью — отказ был бы дороже пустоты."""
+        file = await shot('ghost.png')
+        await intention_said(girl, TEST_STAND_SITE, _uid(), {PROMISE: {'tags': 'a'}})
+        one = (await _open(girl))[0]
+        await chat_intention_done(one['id'], note='ушло в чат со снимком ghost.png',
+                                  gallery_file_id=file['id'])
+
+        async with mysql_get_db_async() as db:
+            await db.execute('DELETE FROM gallery_file WHERE id = %s', (file['id'],))
+            await db.connection.commit()
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+
+        assert got['rows'][0]['status'] == 'done'
+        assert 'photo_thumb' not in got['rows'][0]
+
+    async def test_mixed_marks_and_old_notes_in_one_list(self, girl, shot):
+        """⚠ Один список — и метка, и старая заметка: один запрос добирает оба
+        вида, и ни одна строка не остаётся без превью."""
+        marked = await shot('marked.png')
+        old = await shot('old.png')
+        uid1, uid2 = _uid(), _uid()
+        await intention_said(girl, TEST_STAND_SITE, uid1, {PROMISE: {'tags': 'a'}})
+        await intention_said(girl, TEST_STAND_SITE, uid2, {PROMISE: {'tags': 'b'}})
+        by_uid = {row['uid']: row for row in await _open(girl)}
+
+        await chat_intention_done(by_uid[uid1]['id'],
+                                  note='ушло в чат со снимком marked.png',
+                                  gallery_file_id=marked['id'])
+        await chat_intention_done(by_uid[uid2]['id'],
+                                  note='ушло в чат со снимком old.png')
+
+        got = await chat_intention_rows(TEST_STAND_SITE, profile_id=girl,
+                                        status='done')
+        thumbs = {row['uid']: row.get('photo_thumb') for row in got['rows']}
+
+        assert thumbs[uid1].endswith(f"{marked['file_id']}?w=200")
+        assert thumbs[uid2].endswith(f"{old['file_id']}?w=200")
