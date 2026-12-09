@@ -174,6 +174,67 @@ class TestABlockEndsThePair:
             'черновик пары остался в пуле'
 
 
+class TestNoDialogEndsTheDraft:
+    """⚠⚠ «Диалога с этим собеседником у анкеты нет» — отказ навсегда, не повтор.
+
+    У сайта-мессенджера (Luxee, сокет панели) реплика принимается только в уже
+    открытый мужчиной диалог; до его первого слова ответ не уйдёт никак. Общий
+    провал возвращал черновик в пул, и круг дёргал панель одним текстом:
+    09.12.2026 на проде — 532 попытки за 11 часов (анкета 61 → 2855473).
+    """
+
+    async def test_refusal_closes_the_draft_and_silences_the_reason(
+            self, girl, monkeypatch):
+        message_id = await _said(girl, 'u-ndlg-1', 'hey')
+        reply_id = await chat_reply_put(STAND_SITE, girl, message_id,
+                                        'u-ndlg-1', 'Brian', 'hi')
+        calls = []
+
+        async def _send(*args, **kwargs):
+            calls.append(args)
+
+            return {'ok': False, 'offline': False, 'no_dialog': True,
+                    'error': 'диалога с этим собеседником у анкеты нет',
+                    'response': '', 'message_uid': ''}
+
+        async def _ask(*args, **kwargs):
+            raise AssertionError('диалога нет — спрашивать агента не о чем')
+
+        async def _nothing(*args, **kwargs):
+            return 0
+
+        monkeypatch.setattr(answer_mod, 'send_message', _send)
+        monkeypatch.setattr(answer_mod, '_agent_ask', _ask)
+        monkeypatch.setattr(answer_mod, 'online_sure', lambda *a: True)
+        monkeypatch.setattr(answer_mod, '_invited_check', _nothing)
+
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
+            profile = dict(await db.fetchone())
+
+        await answer_mod.answer_run(profile, {}, 1)
+
+        assert len(calls) == 1, 'ответ не пытались отправить'
+
+        got = await _row(reply_id)
+
+        assert got['status'] == 'failed' and 'диалога' in got['error'], \
+            'черновик не закрыт отказом — круг повторит попытку'
+        assert await chat_reply_waiting(girl, message_id) == {}
+
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT answer_silent_at FROM message WHERE id = %s',
+                             (message_id,))
+            assert (await db.fetchone())['answer_silent_at'] is not None, \
+                'повод не закрыт молчанием — LLM спрашивали бы каждые ANSWER_RETRY_SEC'
+
+        # ⚠⚠ Второй круг: ни панели, ни агента. Напишет заново — будет новая
+        # строка, новой отметки и новый черновик; про эту — тишина.
+        await answer_mod.answer_run(profile, {}, 1)
+
+        assert len(calls) == 1, 'после отказа отправка повторилась'
+
+
 class TestHerSideAnsweredFirstInTheRound:
     """Ответ не ушёл, потому что девушка ответила сама: черновик закрыт, не повтор."""
 
