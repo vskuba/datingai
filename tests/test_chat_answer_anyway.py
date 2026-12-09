@@ -49,89 +49,6 @@ async def _said(profile_id: int, uid: str, direction: str = 'in',
         return int(db.lastrowid)
 
 
-class TestTheCount:
-    """Кого считаем обязательным — `_anyway_here`."""
-
-    async def test_before_the_first_answer_it_is_forced(self, girl):
-        await _said(girl, 'u-1')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True
-
-    async def test_past_the_threshold_it_stops(self, girl):
-        for _ in range(5):
-            await _said(girl, 'u-1', direction='out')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is False
-
-    async def test_the_boundary_counts_what_is_already_said(self, girl):
-        """⚠ Граница строгая: в момент вопроса её ответа ещё нет.
-
-        Четыре написанных ответа при пороге 5 — пятый ещё обязателен. Пять
-        написанных — шестой уже за обещанием.
-        """
-        for _ in range(4):
-            await _said(girl, 'u-1', direction='out')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True
-
-        await _said(girl, 'u-1', direction='out')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is False
-
-    async def test_zero_turns_it_off(self, girl):
-        await _said(girl, 'u-1')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 0) is False
-
-    async def test_his_replies_do_not_count(self, girl):
-        """⚠⚠ Считаем **её ответы**, а не его реплики.
-
-        Собеседник пишет очередями по три-пять сообщений, и счёт по входящим
-        выбирал бы порог за нас. На проде пара Diana ↔ Bruce при пороге 25: его
-        реплик 37, её ответов 21 — девушка замолчала посреди живого разговора.
-        """
-        for _ in range(9):
-            await _said(girl, 'u-1')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True
-
-    async def test_invites_do_not_count(self, girl):
-        """⚠ Инвайт разговор **открывает**, а не продолжает.
-
-        Перенесённые в историю приглашения (`chat_invites_to_history`) лежат
-        исходящими с `source = 'invite'`. Считай мы их, настройка «отвечать на
-        инвайты» тратилась бы на сам инвайт.
-        """
-        for _ in range(5):
-            await _said(girl, 'u-1', direction='out', source='invite')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True
-
-    async def test_a_panel_twin_is_not_a_second_answer(self, girl):
-        """⚠⚠ Своя реплика, вернувшаяся из журнала сайта, — та же реплика.
-
-        Наше исходящее лежит в `message` дважды: своей строкой от отправки и
-        отражением из панели (`message_twin.py`). Считай мы обе, порог выбирался
-        бы тем быстрее, чем дольше живёт пара, — и объяснить это человеку было бы
-        нечем: в диалоге близнец спрятан, он его не видит.
-        """
-        for n in range(4):
-            await _said(girl, 'u-1', direction='out', text=f'ответ {n}')
-        await _said(girl, 'u-1', direction='out', source='panel', text='ответ 0')
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True, \
-            'близнец сосчитан вторым ответом — порог съелся вдвое быстрее'
-
-    async def test_each_pair_counts_apart(self, girl):
-        """⚠ По паре, а не по анкете: у каждого собеседника свой счёт."""
-        for _ in range(5):
-            await _said(girl, 'u-old', direction='out')
-        await _said(girl, 'u-new')
-
-        assert await answer_mod._anyway_here(girl, 'u-old', 5) is False
-        assert await answer_mod._anyway_here(girl, 'u-new', 5) is True
-
-
 class TestItReachesTheAgent:
     """⚠⚠ Флаг уезжает соседу, и уезжает строкой."""
 
@@ -148,31 +65,24 @@ class TestItReachesTheAgent:
 
         return got
 
-    async def test_the_variable_is_sent(self, monkeypatch, asked, girl):
+    async def test_the_answer_is_always_forced(self, asked, girl):
+        """⚠⚠⚠ На его реплику — всегда '1' (владелец 09.12.2026)."""
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile, anyway=True)
+        await answer_mod._agent_ask(7, 'вопрос', 'en', profile)
 
         assert asked['answer_anyway'] == '1'
 
-    async def test_off_is_a_zero_string(self, monkeypatch, asked, girl):
-        """⚠⚠ Именно `'0'`, а не `False`.
-
-        У соседа `%if%` ложно для пустого, `'0'` и отсутствия
-        (`ai_workflow_variable_truthy`). `False` доехал бы туда строкой `'False'` —
-        то есть непустой, то есть **истинной**, и выключенный флаг работал бы как
-        включённый.
-        """
+    async def test_the_initiative_is_forced_too(self, asked, girl):
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile, anyway=False)
+        await answer_mod._agent_ask(7, '', 'en', profile, initiative=True)
 
-        assert asked['answer_anyway'] == '0'
-        assert asked['answer_anyway'] != 'False'
+        assert asked['answer_anyway'] == '1'
 
 
 class TestTheSetting:
@@ -408,15 +318,6 @@ class TestAlwaysMeansAlways:
 
         assert [one['id'] for one in got if one['sender_uid'] == 'u-1'] \
             == [message_id]
-
-    async def test_and_it_is_mandatory(self, girl):
-        """⚠ И ответ на неё обязателен: он будет первым из пяти.
-
-        Оба правила наконец сходятся: отбор пару берёт, и молчать на ней нельзя.
-        """
-        await self._panel_said(girl, 'u-1', hours_ago=49)
-
-        assert await answer_mod._anyway_here(girl, 'u-1', 5) is True
 
     async def test_an_answered_pair_is_not_taken_twice(self, girl):
         """⚠⚠ Возраст не нужен как сторож, потому что **ответ один**.

@@ -1,4 +1,11 @@
-"""⚠ Молчание агента — законный исход, и его надо помнить.
+"""⚠⚠⚠ На его реплику агент не молчит никогда (владелец 09.12.2026).
+
+Ниже — прежнее устройство, оставлено для истории: молчание было законным исходом и
+закрывало реплику отметкой `answer_silent_at`. Теперь `answer_anyway` всегда '1', а
+пустой ответ на реплику — сбой, и повод остаётся в работе (`TestEmptyIsNotSilence`).
+Отметку молчания ставит только ветка «Инициатива».
+
+Прежде:
 
 Пустой ответ LLM значит «сейчас отвечать не надо». Помнить это было негде: ставилась
 только отметка попытки, а `is_answered` оставался нулём. Отсюда два следствия, и
@@ -63,17 +70,17 @@ async def talk(rhapsody):
 
 @pytest.fixture
 def silent_agent(monkeypatch):
-    """Агент, который молчит. Возвращает, сколько раз его спросили."""
+    """Агент, вернувший пустоту. Возвращает, о чём его спросили."""
     asked = []
 
     async def _ask(agent_id, question, language, profile=None,
                    history='', uid='', anyway=False, name='', **_):
         asked.append(question)
 
-        return ('', '', 0, {})          # пустой ответ — решение молчать
+        return ('', '', 0, {})          # пустой ответ
 
     async def _send(profile, presence, uid, text, **_):
-        raise AssertionError('после молчания отправлять нечего')
+        raise AssertionError('после пустого ответа отправлять нечего')
 
     monkeypatch.setattr(answer, '_agent_ask', _ask)
     monkeypatch.setattr(answer, 'send_message', _send)
@@ -81,125 +88,35 @@ def silent_agent(monkeypatch):
     return asked
 
 
-class TestSilenceIsRemembered:
-    """Метка ложится и закрывает повод."""
+class TestEmptyIsNotSilence:
+    """⚠⚠⚠ Пустой ответ на его реплику — сбой, повод не закрывается.
 
-    async def test_silence_marks_the_message(self, talk, silent_agent):
+    Владелец 09.12.2026: «у нас не может быть ситуации, когда мы не отвечаем
+    собеседнику в чате». Прежде пустота ставила `answer_silent_at`, и реплика
+    закрывалась навсегда — панель LadaDate считала её пропущенным чатом.
+    """
+
+    async def test_no_silence_mark(self, talk, silent_agent):
         result = await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                         {}, agent_id=1, limit=5)
+                                  {}, agent_id=1, limit=5)
 
-        assert result['silent'] == 1 and result['sent'] == 0
+        assert result['silent'] == 0 and result['sent'] == 0
+        assert result['errors'], 'пустой ответ прошёл молча — сбоя не видно'
 
         async with mysql_get_db_async() as db:
             await db.execute('SELECT answer_silent_at, is_answered FROM message'
                              ' WHERE profile_id = %s', (talk,))
             row = await db.fetchone()
 
-        assert row['answer_silent_at'] is not None, 'молчание не запомнилось'
-        assert row['is_answered'] == 0, \
-            '`is_answered` означает «мы отправили ответ» — врать в нём нельзя'
+        assert row['answer_silent_at'] is None, \
+            'реплика закрыта молчанием — на неё больше никто не ответит'
+        assert row['is_answered'] == 0
 
-    async def test_agent_is_not_asked_twice(self, talk, silent_agent):
-        """⚠ Главное здесь: второй круг агента **не спрашивает**.
-
-        Прежде спрашивал — каждые пять минут, до конца времён. Отметка попытки
-        держит только `ANSWER_RETRY_SEC`, и потом всё повторялось.
-        """
+    async def test_the_agent_was_asked(self, talk, silent_agent):
         await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-        assert len(silent_agent) == 1
+                         {}, agent_id=1, limit=5)
 
-        # Отметку попытки снимаем: проверяем, что держит именно метка молчания.
-        async with mysql_get_db_async() as db:
-            await db.execute('UPDATE message SET answer_tried_at = NULL'
-                             ' WHERE profile_id = %s', (talk,))
-            await db.connection.commit()
-
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        assert len(silent_agent) == 1, 'агента спросили о том же во второй раз'
-
-    async def test_selection_skips_the_silenced(self, talk, silent_agent):
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        assert await _waiting_find(talk, 5, [], False) == []
-
-    async def test_badge_goes_out(self, talk, silent_agent):
-        """Значок «нужен ответ» гаснет: работы по этому диалогу больше нет.
-
-        Мигающий значок требует того, чего не будет — круг про это сообщение больше
-        не спросит.
-        """
-        card = (await profile_view_card(talk, user=None))['result']
-        assert card['contacts'][0]['needs_answer'] is True, 'значок не горел изначально'
-
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        card = (await profile_view_card(talk, user=None))['result']
-
-        assert card['contacts'][0]['needs_answer'] is False, 'значок остался мигать'
-
-    async def test_dialog_shows_the_decision(self, talk, silent_agent):
-        """Окно получает метку с временем — иначе тишина читается как поломка.
-
-        Человек ждёт ответа, его нет, и непонятно: сломалось или так задумано.
-        """
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        card = (await profile_view_card(talk, user=None))['result']
-        last = card['contacts'][0]['messages_last'][-1]
-
-        assert last['answer_silent_at'] is not None
-
-
-class TestSilenceIsNotForever:
-    """⚠ Молчание относится к сказанному, а не к собеседнику навсегда."""
-
-    async def test_new_message_is_asked_again(self, talk, silent_agent):
-        """Написал снова — агента спрашиваем опять.
-
-        Иначе одно молчание закрыло бы разговор навсегда: собеседник пишет, а мы
-        молчим, потому что когда-то решили промолчать на другое сообщение.
-        """
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-        assert len(silent_agent) == 1
-
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'INSERT INTO message'
-                ' (profile_id, sender_uid, sender_name, text, message_uid,'
-                '  direction, is_read, source)'
-                " VALUES (%s, %s, 'Он', 'ну как?', %s, 'in', 1, 'socket')",
-                (talk, UID, f'probe-{uuid.uuid4().hex[:12]}'))
-            await db.connection.commit()
-
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        assert len(silent_agent) == 2, 'новое сообщение осталось без внимания'
-
-    async def test_badge_lights_up_again(self, talk, silent_agent):
-        """И значок снова горит: повод появился новый."""
-        await answer_run({'id': talk, 'site_id': SITE, 'role': 'lady'},
-                                {}, agent_id=1, limit=5)
-
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'INSERT INTO message'
-                ' (profile_id, sender_uid, sender_name, text, message_uid,'
-                '  direction, is_read, source)'
-                " VALUES (%s, %s, 'Он', 'ну как?', %s, 'in', 1, 'socket')",
-                (talk, UID, f'probe-{uuid.uuid4().hex[:12]}'))
-            await db.connection.commit()
-
-        card = (await profile_view_card(talk, user=None))['result']
-
-        assert card['contacts'][0]['needs_answer'] is True
+        assert silent_agent == ['ты тут?']
 
 
 class TestAnswerStillWorks:

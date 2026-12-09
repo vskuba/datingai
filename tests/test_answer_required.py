@@ -78,8 +78,11 @@ class TestTheQueueGoesFirst:
     def test_the_forced_answer_is_wired(self):
         import inspect
 
+        # ⚠ С 09.12.2026 молчать нельзя никому (`ANSWER_ANYWAY`), и обязательные
+        # отличаются только очередью: их пары идут в отбор первыми.
         code = inspect.getsource(answer_mod.answer_run)
-        assert 'uid in required' in code and '_required(profile, presence)' in code
+        assert '_required(profile, presence)' in code \
+            and '_waiting_find(profile_id, limit, only, lead, required)' in code
 
 
 class TestTheDriverReadsTheQueue:

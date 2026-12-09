@@ -509,7 +509,7 @@ async def _one(profile: dict, agent: int, pair: dict) -> str:
 
     language = str(pair.get('language') or 'en')
 
-    # ⚠⚠ `anyway=True` всегда. Инициатива, на которую агент промолчал, — заход,
+    # ⚠⚠ `answer_anyway` всегда '1' (у `_agent_ask`, для всех дорог). Инициатива, на которую агент промолчал, — заход,
     # потраченный впустую: пара останется затихшей, а счётчик повторов не
     # сдвинется. Судья при этом не перестаёт проверять текст, он лишь не вправе
     # выбрать молчание (`wf_dating_talk_answer_anyway`).
@@ -526,7 +526,7 @@ async def _one(profile: dict, agent: int, pair: dict) -> str:
     # а реплика в чат вложений не носит вовсе — как и у чата (`answer_run`).
     text, error, message_id, _ = await _agent_ask(agent, '', language, profile,
                                                   uid=uid, name=name,
-                                                  anyway=True, initiative=True)
+                                                  initiative=True)
 
     if error:
         await log_write(profile_id, 'fail',

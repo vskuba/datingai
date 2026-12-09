@@ -29,7 +29,7 @@
 
 * `send.py` — строка в `message` пишется `source='quick'`, `by_agent=0`, и
   пометка «отвечено» не ставится: круг ответов обязан увидеть это же входящее.
-* `answer._waiting_find`, `_waiting_tail`, `_said_already`, `_anyway_here` —
+* `answer._waiting_find`, `_waiting_tail`, `_said_already` —
   «последняя реплика пары» считается **без** быстрых строк: с quick в ней
   диалог выглядел бы так, будто мы уже ответили, и автоответ прошёл бы мимо.
 * `initiative._quiet` / `_pair_state` — таймеры тишины и «последнее слово»

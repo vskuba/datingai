@@ -112,12 +112,12 @@ class TestTheLetterKnowsTheMan:
     def test_silence_is_not_allowed_for_a_letter(self):
         """⚠ Молчать нельзя: заход набора стоил отбора и вызова модели.
 
-        В чате молчание — законный исход (реальная девушка не отвечает на каждое
-        сообщение). Здесь письмо мы решили написать сами.
+        С 09.12.2026 молчать нельзя ни на одной дороге: `answer_anyway` у
+        `_agent_ask` всегда '1', довода выбора нет.
         """
-        code = inspect.getsource(answer.answer_mail_write)
+        code = inspect.getsource(answer._agent_ask)
 
-        assert 'anyway=True' in code, \
+        assert "'answer_anyway': ANSWER_ANYWAY" in code and answer.ANSWER_ANYWAY == '1', \
             'агенту письма разрешено промолчать — заход потратится впустую'
 
 

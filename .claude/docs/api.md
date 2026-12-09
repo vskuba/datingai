@@ -8072,7 +8072,7 @@ about your day» (одна), а что обещание настоящее, ре
   пропускает `_answered_mark`;
 * отбор автоответа её **не видит** — `source <> 'quick'` добавлен в
   `answer._waiting_find` (обе половины: `t` и `x`), `_waiting_tail`,
-  `_followup_state`, `_anyway_here` и в оба запроса `initiative.py`
+  `_followup_state` и в оба запроса `initiative.py`
   (`_quiet`, `_pair_state`, по три куска в каждом). Без этой правки «последняя
   реплика наша» скрыла бы повод от агента, и пара замолчала бы настоящими «hi»;
 * квоту первых обязательных ответов (`chat_answer_anyway_first`) она не ест;

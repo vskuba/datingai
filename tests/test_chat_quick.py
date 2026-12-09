@@ -615,16 +615,6 @@ class TestAgentStillAnswers:
         assert (await answer_mod._followup_state(girl, 'u-quick'))['ours_last'] \
             is True
 
-    async def test_anyway_quota_ignores_it(self, girl_make):
-        """Квота первых обязательных ответов не тратится на шаблоны."""
-        girl = await girl_make(online=True)
-        await _said(girl, 'u-quick')
-
-        for _ in range(5):
-            await _said(girl, 'u-quick', direction='out', source='quick')
-
-        assert await answer_mod._anyway_here(girl, 'u-quick', 5) is True
-
 
 class TestRound:
     """Круг: темп свой, заход не бросает ничего."""
