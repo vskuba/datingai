@@ -87,6 +87,19 @@ class TestTheRightDialog:
 
         assert not got['ok'] and 'диалога' in got['error'] and _sent(server) == []
 
+    async def test_no_dialog_carries_the_flag_not_just_words(self, serve):
+        """⚠ Флагом, а не сверкой по тексту: круг закрывает черновик отказом.
+
+        Сверка словами живёт в двух местах и расходится при первой правке формулировки.
+        09.12.2026 на проде круг принёс один черновик 532 раза за 11 часов.
+        """
+        serve(_Server([{'identity': '1111111_3161888', 'lastActivity': '1'}]))
+
+        got = await send_panel_socket_run(PROFILE, PRESENCE, MAN, 'hi', 'k')
+
+        assert got['no_dialog'] is True
+        assert got['offline'] is False
+
 
 class TestHerSideAnsweredFirst:
     """⚠⚠ Девушку ведёт и живой человек: ответила она — наш ответ не уходит."""
