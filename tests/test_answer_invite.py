@@ -174,6 +174,62 @@ class TestABlockEndsThePair:
             'черновик пары остался в пуле'
 
 
+class TestTheHandBlockSilencesTheAnswer:
+    """⚠⚠ Пара в «Не пишем» автоответа не получает (владелец 09.12.2026).
+
+    Jon → анкета 41 на LadaDate слал оскорбления, человек занёс пару в запрет,
+    а круг ответов запрет не спрашивал: черновик ушёл бы, как только сайт
+    показал бы его в сети.
+    """
+
+    async def _run(self, girl, monkeypatch, channel: str) -> tuple[list, int]:
+        from src.dating.block import block_add
+
+        uid = f'u-hand-{channel}'
+        message_id = await _said(girl, uid, 'you are ugly')
+        await chat_reply_put(STAND_SITE, girl, message_id, uid, 'Jon', 'hi')
+        await block_add(STAND_SITE, girl, uid, 'Jon', reason='оскорбления',
+                        source='hand', channel=channel)
+        sent, asked = [], []
+
+        async def _send(*args, **kwargs):
+            sent.append(kwargs)
+            return {'ok': True, 'offline': False, 'message_uid': 'x',
+                    'error': '', 'response': ''}
+
+        async def _ask(*args, **kwargs):
+            asked.append(kwargs)
+            return {}
+
+        async def _nothing(*args, **kwargs):
+            return 0
+
+        monkeypatch.setattr(answer_mod, 'send_message', _send)
+        monkeypatch.setattr(answer_mod, '_agent_ask', _ask)
+        monkeypatch.setattr(answer_mod, 'online_sure', lambda *a: True)
+        monkeypatch.setattr(answer_mod, '_invited_check', _nothing)
+
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
+            profile = dict(await db.fetchone())
+
+        await answer_mod.answer_run(profile, {}, 1)
+
+        return sent, len(asked)
+
+    async def test_a_blocked_pair_gets_nothing(self, girl, monkeypatch):
+        sent, asked = await self._run(girl, monkeypatch, 'all')
+
+        assert sent == [], 'черновик ушёл паре из «Не пишем»'
+        assert asked == 0, 'агента спросили про пару, которой не пишем'
+
+    async def test_a_mail_only_block_keeps_the_chat(self, girl, monkeypatch):
+        """⚠ Отказ «не по возрасту» — про письма: разговор он не запрещает."""
+        sent, _ = await self._run(girl, monkeypatch, 'mail')
+
+        assert len(sent) == 1, 'почтовый запрет погасил ответ в чат'
+
+
 class TestHerSideAnsweredFirstInTheRound:
     """Ответ не ушёл, потому что девушка ответила сама: черновик закрыт, не повтор."""
 

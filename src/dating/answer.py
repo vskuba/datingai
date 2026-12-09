@@ -69,7 +69,7 @@ from src.dating.companion_card import (companion_name_known,
                                        companion_vars_known)
 from src.dating.companion_ref import companion_ref_foreign, companion_title
 from src.dating.message_twin import message_twin_skip
-from src.dating.block import block_add, block_deny
+from src.dating.block import block_add, block_deny, block_pairs
 from src.dating.chat_history import chat_history_her_line
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
 from src.dating.online import online_sure
@@ -202,6 +202,21 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
     # последней сказала она; должный ответ — только где последним остаётся он.
     required = required | await _missed(profile)
     waiting = await _waiting_find(profile_id, limit, only, lead, required)
+    # ⚠⚠ **«Не пишем» гасит и ответ в чат** (решение владельца 09.12.2026).
+    # Прежде запрет слушали только инвайты, рассылка, письма избранным и быстрый
+    # ответ, а автоответ — нет: Jon → анкета 41 на LadaDate слал оскорбления,
+    # человек занёс пару в «Не пишем», а агент продолжал сочинять ему мирные
+    # черновики, и первый же раз, когда сайт показал бы его в сети, ответ ушёл бы.
+    # Отсев — **до** вопроса агенту: LLM за пару, которой не пишем, не платим, а
+    # лежащий черновик не уходит, потому что пары нет в обходе вовсе.
+    # ⚠ Набор `chat`, а не весь: отказ «не подходите по возрасту» — про письма,
+    # разговора он не запрещает (`block_pairs`).
+    # ⚠ Инициативу отдельно гасить не нужно: последним в такой паре остаётся
+    # он, а инициатива к паре с неотвеченной его репликой не идёт.
+    if waiting:
+        blocked = await block_pairs(int(profile.get('site_id') or 0), 'chat')
+        waiting = [row for row in waiting
+                   if (profile_id, str(row['sender_uid'])) not in blocked]
     if not waiting:
         await log_write(profile_id, 'info',
                                'Продолжать разговор пока не нужно' if lead
