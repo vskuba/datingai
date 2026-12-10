@@ -18,7 +18,7 @@
 - **У каждого файла тестов ровно один маркер.** Файл без маркера выпадает из всех пяти групп. Маркеры объявлены в `pyproject.toml`, ключ `markers`.
 - **Класс тестов обязан начинаться с `Test`** — иначе pytest его молча не соберёт, и «зелено» будет означать «не проверено».
 - `asyncio_mode = "auto"` (`pyproject.toml:2`): `async def` тесты и фикстуры пишутся **без** декораторов.
-- **Запрос к базе руками — только `mysql_.mysql_query`** из общего слоя: `PYTHONPATH=py_modules .venv/bin/python -m mysql_.mysql_query sql '…'`. Пароль берётся из `.env` и не уезжает в `ps` и в историю оболочки.
+- **Запрос к базе руками — только `mysql_.mysql_query`** из общего слоя: `PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql '…'`. Пароль берётся из `.env` и не уезжает в `ps` и в историю оболочки.
 - Миграция — **новый файл** в `migrations/`, имя `YYYYMMDDHHMMSS_<что делаем>.sql`. Применённые файлы не правят. Накат идёт `yoyo` на старте `dating_uvicorn`.
 - Сюита ходит **по HTTP в поднятую панель**. Правка `.py` не видна сюите без `docker restart dating_uvicorn`.
 - Предел длины метки — **100 знаков**, ровно тот, что у соседа (`CHAT_INTENTION_LENGTH_MAX`).
@@ -163,7 +163,7 @@ Expected: в логе видно применение миграции `20261013
 Run:
 
 ```bash
-PYTHONPATH=py_modules .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
   'SHOW CREATE TABLE chat_intention' --format json
 ```
 
@@ -1075,7 +1075,7 @@ Expected: PASS, около семи минут. Число тестов выро
 Run:
 
 ```bash
-PYTHONPATH=py_modules .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
   'SELECT COUNT(*) AS осталось FROM chat_intention'
 ```
 

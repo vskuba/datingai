@@ -3,7 +3,7 @@
 Чат панели агентства Luxee — socket.io 2 страницы `/chats/`. Протокол один на
 двоих читателей: забор переписки (`site_import_luxee.py`) и отправку ответа
 (`send_panel_socket.py`); жил бы двумя копиями — разошёлся бы на первой правке
-сайта. Клиент протокола — общий, `py_modules/socketio_/socketio_v2.py`.
+сайта. Клиент протокола — общий, `clacoto/socketio_/socketio_v2.py`.
 
     cm_get_profiles {uids}             → внешние анкеты девушек (по одной на проект)
     cl_ch_all / cl_ch_more {ownerUid}  → диалоги девушки страницами

@@ -15,8 +15,8 @@ python_functions = ["test_*"]
 filterwarnings = [
     "ignore:'asyncio.[gs]et_event_loop_policy' is deprecated:DeprecationWarning",
 ]
-# `py_modules` — общая библиотека отдельным каталогом, а не установленным пакетом.
-pythonpath = [".", "py_modules"]
+# `clacoto` — общая библиотека отдельным каталогом, а не установленным пакетом.
+pythonpath = [".", "clacoto"]
 
 # Группы тестов по подсистемам. Смысл — прогонять то, что задето правкой, а не всё
 # подряд: полная сюита идёт четыре с половиной минуты, и платить их после каждой правки в одном

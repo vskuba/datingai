@@ -47,7 +47,7 @@ jobs:
           CONF
           # ⚠ Подмена адреса точечная — только `dashboard`. Общая подмена
           # `https://github.com/` увела бы по ssh и сам репозиторий, и
-          # публичный `py_modules`, которым ssh не нужен вовсе.
+          # публичный `clacoto`, которым ssh не нужен вовсе.
           git config --global \
             url."git@github.com:vskuba/dashboard".insteadOf \
             "https://github.com/vskuba/dashboard"
@@ -74,7 +74,7 @@ jobs:
       # ⚠ У `deploy.sh` той же беды нет: `tar --exclude='.git'` **не привязан к
       # корню** и уносит вложенные сам (проверено опытом, а не по памяти).
       - name: Убираю историю git из выкладки
-        run: rm -rf .git py_modules/.git dashboard/.git
+        run: rm -rf .git clacoto/.git dashboard/.git
 
       - name: Копирую код на сервер
         uses: appleboy/scp-action@v0.1.7

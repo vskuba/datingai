@@ -615,7 +615,7 @@ class TestWhoIsTaken:
 
         fake = _Redis()
         # ⚠ Redis подменяется **в модуле слоя**: отметка захода переехала в
-        # `py_modules/round_/round_slot.py`, а `src/dating/round.py` её лишь
+        # `clacoto/round_/round_slot.py`, а `src/dating/round.py` её лишь
         # ре-экспортирует. Подмена в двери переставила бы её ссылку, оставив код
         # слоя при своей, — и тест зеленел бы, ничего не проверяя.
         monkeypatch.setattr(slot, 'redis_conn_get', lambda: fake)
@@ -664,7 +664,7 @@ class TestWhoIsTaken:
 
         # ⚠ Redis подменяется **в модуле слоя**: отметка захода переехала в
 
-        # `py_modules/round_/round_slot.py`, а `src/dating/round.py` её лишь
+        # `clacoto/round_/round_slot.py`, а `src/dating/round.py` её лишь
 
         # ре-экспортирует. Подмена в двери переставила бы её ссылку, оставив код
 

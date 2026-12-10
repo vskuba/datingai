@@ -44,7 +44,7 @@ echo "[1/4] Собираю архив…"
 # прийти из него: так на проде оказался локальный адрес phpMyAdmin.
 tar czf "$ARCHIVE" \
     --exclude='.git' \
-    --exclude='py_modules/.git' \
+    --exclude='clacoto/.git' \
     --exclude='__pycache__' \
     --exclude='*.pyc' \
     --exclude='data/logs' \
@@ -141,7 +141,7 @@ echo "Поднимаю смену держателя сокетов…"
 #
 # ⚠⚠ Зовём **дверь проекта** `chat_worker_lock_release`, а не слой и не приватный
 # ключ замка. Прежде здесь стояли `chat_worker_flight_busy`/`…_release`, и при
-# переезде устройства смены в общий слой (`py_modules/worker_/`) их не стало: шаг
+# переезде устройства смены в общий слой (`clacoto/worker_/`) их не стало: шаг
 # падал `ImportError`, смена не вставала, а всё до него докладывало «успех».
 # Поймано на живой выкладке 05.10.
 ssh "$HOST" "docker exec dating_uvicorn python3 -c \"

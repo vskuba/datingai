@@ -4,7 +4,7 @@
 
 **Goal:** коллекция ≥50 фото персоны «diana» в `data/girls/diana/`: берём чужое готовое фото, выкраиваем область лица (`ai_face_crop`), генерим заплатку нашим лицом через **LoRA** (не PuLID — лицо даёт модель, натренированная на заплатках), вшиваем обратно (`ai_face_paste`). Область замены — параметр сцены: `face` / `face_hair` / `head_neck`.
 
-**Architecture:** инструменты — общий слой `py_modules`: `comfy_/comfy_gen.py` (батч по workflow+сценам, гейт памяти по `_mem` workflow против `ram_free` фермы), `ai/ai_face.py` (score/crop/paste, `det_size` параметром). Проект знает только данные: `data/girls/diana/{workflows,patches,dataset,scenes*.json,_anchor.png}`.
+**Architecture:** инструменты — общий слой `clacoto`: `comfy_/comfy_gen.py` (батч по workflow+сценам, гейт памяти по `_mem` workflow против `ram_free` фермы), `ai/ai_face.py` (score/crop/paste, `det_size` параметром). Проект знает только данные: `data/girls/diana/{workflows,patches,dataset,scenes*.json,_anchor.png}`.
 
 **Tech Stack:** ComfyUI 0.29 API, flux1-dev-fp8 + TrainLoraNode, insightface antelopev2, httpx, exiftool, ffmpeg.
 
@@ -13,7 +13,7 @@
 - Ферма gx10-2 `http://192.168.1.2:8188`, контейнер `comfyui-gb10`; GB10 — единая память 121.6 ГиБ, сосед-чат живёт на ней же и с неё не снимается; его память уже внутри `ram_free` — гейт обязан считать впритык по ФАКТУ замера, флаги контейнера (`expandable_segments:True`, `--highvram`) не трогать.
 - Файлы `<32hex>.png` (sha256[:32]), EXIF срезан (`exiftool -all=`); строка манифеста `{"file","scene","seed","nsfw","face_on","score","pass"}`; у заплаток — `{"file","patch","mode","box"}`.
 - Порог QA 0.5; провал — один повтор seed+1000; снова нет — стоп, показать человеку.
-- Правки py_modules — отдельным коммитом там, в проекте — коммит указателя.
+- Правки clacoto — отдельным коммитом там, в проекте — коммит указателя.
 
 ## Готово (факты)
 

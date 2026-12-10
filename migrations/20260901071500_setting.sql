@@ -7,7 +7,7 @@
 -- базе, которую видно и можно поменять не заходя на сервер.
 --
 -- ФОРМА ВЗЯТА У СОСЕДА не ради единообразия, а ради общей библиотеки:
--- `py_modules/setting_/setting_.py` — один файл на оба проекта, и он ожидает
+-- `clacoto/setting_/setting_.py` — один файл на оба проекта, и он ожидает
 -- именно эти колонки. Разойдись схема — общий модуль пришлось бы ветвить по
 -- проекту, а это ровно то, чего общая библиотека и должна избегать.
 --
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS `setting` (
     `id` INT NOT NULL AUTO_INCREMENT,
     `key` CHAR(50) NOT NULL,
     `user_id` INT DEFAULT NULL COMMENT 'настройка одного человека; NULL — общая',
-    `node_id` INT DEFAULT NULL COMMENT 'узлов здесь нет: колонка ради общего py_modules/setting_',
+    `node_id` INT DEFAULT NULL COMMENT 'узлов здесь нет: колонка ради общего clacoto/setting_',
     `value` LONGTEXT NOT NULL,
     `dynamic` TINYINT NOT NULL DEFAULT 0 COMMENT '1 — поставлено кодом; страница такие не показывает',
     PRIMARY KEY (`id`),

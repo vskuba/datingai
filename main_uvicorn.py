@@ -267,7 +267,7 @@ data_dir = os.path.join(current_dir, config_get('DATA_DIR', 'data'), config_get(
 app.state.jinja2_template = panel_template_env(
     os.path.join(data_dir, 'template'),
     shared=os.path.join(os.path.dirname(os.path.abspath(__file__)), 'dashboard', 'template'))
-# ⚠ Общая статика — submodule `dashboard` рядом с `py_modules`: раздача ищет
+# ⚠ Общая статика — submodule `dashboard` рядом с `clacoto`: раздача ищет
 # файл сперва у нас, потом там. Свой файл с тем же именем перекрывает общий, и
 # это единственный способ отойти от общего вида, не ломая соседей.
 app.mount('/static',

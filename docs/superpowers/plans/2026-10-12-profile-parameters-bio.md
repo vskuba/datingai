@@ -30,9 +30,9 @@
   `girl_make(prefix='t', *, site_id=TEST_STAND_SITE, online=False) -> int`.
 - **Номера сайтов в тестах — выдуманные**, из диапазона `999_xxx` (живые настройки
   задевать нельзя).
-- **`py_modules` — отдельный репозиторий и submodule.** Коммит туда делается и
+- **`clacoto` — отдельный репозиторий и submodule.** Коммит туда делается и
   пушится **раньше**, чем коммит в `DatingAi`, иначе прод падает `ImportError`.
-  Своей сюиты у `py_modules` нет: его функции проверяются тестами проектов.
+  Своей сюиты у `clacoto` нет: его функции проверяются тестами проектов.
 - **Комментарии и докстринги — по-русски**, в стиле соседних файлов: докстринг
   отвечает «зачем так, а не иначе», `⚠` помечает грабли.
 - **Прогон группы:** `pytest -m profile -q` (~полминуты). Полный прогон
@@ -50,7 +50,7 @@
 
 | Файл | Ответственность | Задача |
 |---|---|---|
-| `py_modules/text_/text_trim_lines.py` | обрезка текста по границе строки | 1 |
+| `clacoto/text_/text_trim_lines.py` | обрезка текста по границе строки | 1 |
 | `src/dating/companion_bio.py` | переходит на общую обрезку | 1 |
 | `src/dating/profile_param.py` | **реестр** параметров: ключи, подписи, каркас, строки био | 2 |
 | `src/dating/agent.py` | `agent_bio` дописывает блок параметров | 3 |
@@ -73,7 +73,7 @@
 ### Task 1: Обрезка текста по границе строки — в общий слой
 
 **Files:**
-- Create: `py_modules/text_/text_trim_lines.py`
+- Create: `clacoto/text_/text_trim_lines.py`
 - Modify: `src/dating/companion_bio.py:124-137`
 - Test: `tests/test_text_trim.py`
 
@@ -93,7 +93,7 @@
 ```python
 """Обрезка текста по границе строки: общая на био девушки и био собеседника.
 
-⚠ Функция живёт в общем слое (`py_modules/text_/text_trim_lines.py`), а проверяется
+⚠ Функция живёт в общем слое (`clacoto/text_/text_trim_lines.py`), а проверяется
 отсюда: своей сюиты у общего слоя нет — его функции проверяют тесты проектов. Тот же
 приём, что у `test_text_emoji.py`.
 """
@@ -145,7 +145,7 @@ Expected: FAIL — `ModuleNotFoundError: No module named 'text_.text_trim_lines'
 
 - [ ] **Step 3: Написать функцию в общем слое**
 
-Создать `py_modules/text_/text_trim_lines.py`:
+Создать `clacoto/text_/text_trim_lines.py`:
 
 ```python
 """Обрезка текста до предела — целыми строками, а не по знаку.
@@ -250,7 +250,7 @@ Expected: PASS, все зелёные
 - [ ] **Step 7: Коммит в общий слой (первым!)**
 
 ```bash
-cd py_modules
+cd clacoto
 git add text_/text_trim_lines.py
 git commit -m "Текст: обрезка по границе строки одной функцией
 
@@ -266,7 +266,7 @@ cd ..
 - [ ] **Step 8: Коммит в проект**
 
 ```bash
-git add py_modules tests/test_text_trim.py src/dating/companion_bio.py
+git add clacoto tests/test_text_trim.py src/dating/companion_bio.py
 git commit -m "Био собеседника: обрезка общей функцией слоя
 
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"

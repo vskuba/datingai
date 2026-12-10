@@ -8,7 +8,7 @@
 **Architecture:** Всё считает сервер — новый домен-модуль `src/dating/mail_explain.py`
 теми же выражениями, что и круги; ручка отдаёт готовые вердикты, страница их
 расставляет. Попутно чинится счётчик «следующий заход через N»: три копии одной
-функции сводятся к одной в общем слое `py_modules/round_/round_slot.py`.
+функции сводятся к одной в общем слое `clacoto/round_/round_slot.py`.
 
 **Tech Stack:** Python 3.11, FastAPI, aiomysql, Redis, pytest (asyncio), Jinja2,
 ванильный JS без сборки.
@@ -47,8 +47,8 @@
 - Перед `Write`/`Edit` нового кода может сработать застава `claude_gate_tool.py`:
   она **один раз** отменит запись и покажет кандидатов из общего слоя. Это не
   запрет — прочитать докстринг кандидата и повторить запись.
-- `py_modules` — **отдельный репозиторий** (submodule). Коммит туда и коммит в
-  проект — разные коммиты, и порядок важен: сперва `py_modules`, потом проект.
+- `clacoto` — **отдельный репозиторий** (submodule). Коммит туда и коммит в
+  проект — разные коммиты, и порядок важен: сперва `clacoto`, потом проект.
 - Нельзя трогать файлы, которые правит вторая сессия: `src/dating/initiative.py`,
   `src/dating/chat_initiative.py`, `src/dating/initiative_round.py`,
   `src/dating/site_setting.py`, `src/uvicorn/routers/dating/chat.py`,
@@ -62,7 +62,7 @@
 
 | Файл | Ответственность | Задача |
 |---|---|---|
-| `py_modules/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
+| `clacoto/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
 | `src/dating/favorite_mail_round.py` | `favorite_mail_round_next` → один вызов слоя | 2 |
 | `src/dating/invite_round.py` | `invite_round_next` → один вызов слоя | 2 |
 | `src/dating/reply_round.py` | **создать** `reply_round_next` | 2 |
@@ -81,7 +81,7 @@
 ### Task 1: `round_slot_left` в общем слое
 
 **Files:**
-- Modify: `py_modules/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
+- Modify: `clacoto/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
 
 **Interfaces:**
 - Produces: `round_slot_left(key: str, unit=None, what: str = '') -> int` — секунды
@@ -96,24 +96,24 @@
 
 - [ ] **Step 1: Перевести подмодуль на ветку**
 
-`py_modules` в проекте стоит отсоединённой головой (`HEAD detached`), и коммит в
+`clacoto` в проекте стоит отсоединённой головой (`HEAD detached`), и коммит в
 таком состоянии никуда не уедет.
 
 ```bash
-git -C py_modules checkout master
-git -C py_modules pull --ff-only
-git -C py_modules status --short     # ожидаем: пусто
+git -C clacoto checkout master
+git -C clacoto pull --ff-only
+git -C clacoto status --short     # ожидаем: пусто
 ```
 
 - [ ] **Step 2: Написать проверку руками**
 
-Своей сюиты у `py_modules` нет, поэтому проверка — скриптом. Положить в скрэтч, не
+Своей сюиты у `clacoto` нет, поэтому проверка — скриптом. Положить в скрэтч, не
 в репозиторий:
 
 ```bash
 cat > /tmp/round_slot_left_check.py <<'PY'
 import sys, time
-sys.path.insert(0, 'py_modules')
+sys.path.insert(0, 'clacoto')
 from redis_.redis_ import redis_conn_get
 from round_.round_slot import round_slot_left, round_slot_mark
 
@@ -140,7 +140,7 @@ Expected: FAIL — `ImportError: cannot import name 'round_slot_left'`
 
 - [ ] **Step 4: Написать функцию**
 
-В `py_modules/round_/round_slot.py`, сразу после `round_slot_due` (перед
+В `clacoto/round_/round_slot.py`, сразу после `round_slot_due` (перед
 `round_slot_mark`):
 
 ```python
@@ -193,15 +193,15 @@ Expected: три строки и `OK`; `есть отметка -> 90 (ждём 
 - [ ] **Step 6: Коммит в подмодуль**
 
 ```bash
-git -C py_modules add round_/round_slot.py
-git -C py_modules commit -m "round_slot: сколько секунд до следующего захода — одной функцией
+git -C clacoto add round_/round_slot.py
+git -C clacoto commit -m "round_slot: сколько секунд до следующего захода — одной функцией
 
 Копий было две, в соседнем проекте, и обе ломались одинаково: ключ
 подставляли сами, KEY.format(site_id=…) на шаблоне с меткой {id}.
 KeyError глотал except, и счётчик молча отвечал -1 на живой отметке.
 
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
-git -C py_modules push origin master
+git -C clacoto push origin master
 ```
 
 ⚠ `push` обязателен и **раньше** коммита проекта: прод тянет подмодуль по
@@ -501,7 +501,7 @@ Expected: `11 passed`
 - [ ] **Step 8: Коммит**
 
 ```bash
-git add py_modules tests/test_round_next.py src/dating/round.py \
+git add clacoto tests/test_round_next.py src/dating/round.py \
         src/dating/favorite_mail_round.py src/dating/invite_round.py \
         src/dating/reply_round.py
 git commit -m "Круги: счётчик «следующий заход» ожил — ключ собирает слой
@@ -513,7 +513,7 @@ except, и обе функции отвечали -1 на живой отмет�
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 ```
 
-⚠ `git add py_modules` обязателен: он двигает ссылку проекта на новый коммит
+⚠ `git add clacoto` обязателен: он двигает ссылку проекта на новый коммит
 подмодуля. Без него прод возьмёт старый `round_slot.py` и упадёт `ImportError`.
 
 ---
@@ -2561,7 +2561,7 @@ docker restart dating_uvicorn              # Jinja кэширует шаблон
 
 Открыть «Профили → Фавориты → Диалоги», выбрать пару, снять два кадра: шапку как
 есть и шапку в **узкой** колонке (потянуть разделитель `.split-reply`). Кадр —
-`py_modules/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
+`clacoto/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
 глазами:
 
 1. значок стоит слева от «с ответами», а не посередине шапки;
@@ -2652,6 +2652,6 @@ CLAUDE.md` и добавить **только свою** строку, не за
 - [ ] `pytest -m mail -q` — зелено
 - [ ] `pytest -q` — полный прогон зелёный (одиночное красное в кругах ≠ регрессия;
       сперва проверить `pgrep -af pytest` на чужой прогон)
-- [ ] `PYTHONPATH=py_modules python -m deploy_.deploy_precheck` — без «стоп»
-- [ ] `git -C py_modules log origin/master..HEAD` — пусто (подмодуль запушен)
+- [ ] `PYTHONPATH=clacoto python -m deploy_.deploy_precheck` — без «стоп»
+- [ ] `git -C clacoto log origin/master..HEAD` — пусто (подмодуль запушен)
 - [ ] кадр страницы приложен к задаче 10

@@ -172,13 +172,13 @@ SELECT 'ПОСЛЕ' AS этап,
 
 Run:
 ```bash
-PYTHONPATH=py_modules python -m mysql_.migration.mysql_migration_pending
+PYTHONPATH=clacoto python -m mysql_.migration.mysql_migration_pending
 ```
 Expected: в списке непримененных значится `20261008120000_dating_profile_card_edited`.
 
 Накат:
 ```bash
-PYTHONPATH=py_modules python -c "from mysql_.migration.mysql_migration_up import mysql_migration_up; mysql_migration_up()"
+PYTHONPATH=clacoto python -c "from mysql_.migration.mysql_migration_up import mysql_migration_up; mysql_migration_up()"
 ```
 Expected: процесс завершается без исключения. ⚠ Репетиция (`mysql_rehearse`) накат
 не заменяет: она режет файл иначе, чем `yoyo`, и зелёная репетиция не обещает, что
@@ -186,7 +186,7 @@ Expected: процесс завершается без исключения. ⚠
 
 Проверка глазами:
 ```bash
-PYTHONPATH=py_modules python py_modules/mysql_/mysql_query.py sql "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='profile' AND COLUMN_NAME='profile_edited'"
+PYTHONPATH=clacoto python clacoto/mysql_/mysql_query.py sql "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='profile' AND COLUMN_NAME='profile_edited'"
 ```
 Expected:
 ```
@@ -845,7 +845,7 @@ Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 
 Сверено по коду: в проекте **нет ни одной** транзакции — ни `BEGIN`, ни
 `START TRANSACTION`, ни `connection.begin()`, — а пул заведён с `autocommit = True`
-(`py_modules/mysql_/mysql_.py:280`, и докстринг рядом говорит это прямо). При
+(`clacoto/mysql_/mysql_.py:280`, и докстринг рядом говорит это прямо). При
 `autocommit` одиночный `SELECT … FOR UPDATE` отпускает замок сразу же, то есть не
 помогает вовсе; чтобы он работал, пришлось бы завести в проекте первую транзакцию
 ради правки, которую делает человек раз в неделю.
@@ -1516,7 +1516,7 @@ from src.dating.profile_card import profile_card_edited
 ```
 
 ⚠ Запроса править не надо: `profile_view_card` берёт строку через `profile_row` →
-`DatingProfileRepository().find` → `SELECT *` (`py_modules/mysql_/repository/abstract_repository.py:15`),
+`DatingProfileRepository().find` → `SELECT *` (`clacoto/mysql_/repository/abstract_repository.py:15`),
 и новая колонка приезжает сама. Это **не** общее свойство: список анкет
 (`profile_list`) и шесть запросов, собирающих словарь анкеты для кругов,
 перечисляют колонки поимённо — вот почему отметки в задаче 5 читаются своим

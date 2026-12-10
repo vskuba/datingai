@@ -37,7 +37,7 @@ RUN pip install --no-cache-dir playwright==1.63.0 numpy Pillow \
 
 COPY . /app
 
-# `py_modules` лежит отдельным каталогом и подключается путём, а не установкой:
+# `clacoto` лежит отдельным каталогом и подключается путём, а не установкой:
 # это общая библиотека, живущая своим репозиторием.
 ENV PYTHONPATH="/app:/app/py_modules"
 

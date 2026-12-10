@@ -73,12 +73,12 @@ ttl ключа как есть            = 1767     ← отметка жива
 меткой на всех (`ROUND_SLOT_MARK`).
 
 Поэтому заводим в общем слое **`round_slot_left(key, unit, what)`** —
-`py_modules/round_/round_slot.py`, рядом с `round_slot_due`/`mark`/`release`,
+`clacoto/round_/round_slot.py`, рядом с `round_slot_due`/`mark`/`release`,
 которые уже собирают ключ правильно. Три места становятся однострочными, и
 подставлять ключ руками больше неоткуда.
 
 ⚠ Это та самая «пауза на инструмент» из общих правил: правка в слой, коммит в
-`py_modules`, подтягивание подмодуля — и дальше работа.
+`clacoto`, подтягивание подмодуля — и дальше работа.
 
 ⚠ `round_slot_left` — **не** `round_slot_due` с другим ответом: тот отвечает «да
 или нет» и при сбое Redis молчит в сторону «не пора». Здесь ответ — число секунд,
@@ -287,7 +287,7 @@ ttl ключа как есть            = 1767     ← отметка жива
 
 | Файл | Что |
 |---|---|
-| `py_modules/round_/round_slot.py` | завести `round_slot_left(key, unit, what)` |
+| `clacoto/round_/round_slot.py` | завести `round_slot_left(key, unit, what)` |
 | `src/dating/favorite_mail_round.py:105-128` | тело → один вызов `round_slot_left` |
 | `src/dating/invite_round.py:143-168` | то же |
 | `src/dating/reply_round.py` | завести `reply_round_next(site_id)` тем же вызовом |

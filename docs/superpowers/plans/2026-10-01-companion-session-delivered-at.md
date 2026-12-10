@@ -13,8 +13,8 @@
 - **Два репозитория.** `~/PycharmProjects/RhapsodyAi` (сосед) и `~/PycharmProjects/DatingAi` (панель). Коммиты раздельные, пути в задачах даны от корня своего репозитория.
 - **Порядок выкладки — три шага:** задачи 1–3 (сосед) → задачи 4–8 (панель) → задача 9 (сосед, включение отбора). Нарушение порядка оставляет агента без истории по всем новым репликам.
 - **Миграции не правят применённые.** Новый файл в `migrations/`, имя `<YYYYMMDDHHMMSS>_<что делаем>.sql`.
-- **Живой HTTP в тестах запрещён.** В обоих проектах стоит сторож на транспорте httpx (`py_modules/http_/http_mock.py`), только заглушки.
-- **Докстринг обязателен** у каждой новой функции; префикс функции = namespace файла (`py_modules/docs/code_rules.md`).
+- **Живой HTTP в тестах запрещён.** В обоих проектах стоит сторож на транспорте httpx (`clacoto/http_/http_mock.py`), только заглушки.
+- **Докстринг обязателен** у каждой новой функции; префикс функции = namespace файла (`clacoto/docs/code_rules.md`).
 - **`delivered_at` — `DATETIME NULL DEFAULT NULL`.** Никогда `NOT NULL DEFAULT CURRENT_TIMESTAMP`: `ALTER` проставил бы время миграции всем накопленным строкам.
 - Локальный MySQL соседа: `docker exec rhapsodyai-mysql-1 mysql -uroot -ppassword project`. Локальный MySQL панели: `docker exec dating_mysql mysql -uroot -ppassword dating`.
 - Миграции накатываются перезапуском uvicorn своего проекта: `docker restart uvicorn` (сосед), `docker compose restart dating_uvicorn` (панель).
@@ -592,7 +592,7 @@ SELECT 'ПОСЛЕ' AS этап,
 
 ```bash
 cd ~/PycharmProjects/DatingAi && docker compose restart dating_uvicorn && sleep 20 && \
-PYTHONPATH=py_modules python -m mysql_.mysql_query sql \
+PYTHONPATH=clacoto python -m mysql_.mysql_query sql \
 "SELECT table_name, column_name FROM information_schema.columns
   WHERE table_schema='dating' AND column_name='message_id'"
 ```
@@ -1721,7 +1721,7 @@ git commit -m "Доставка реплики: описание в докуме
 **Сперва панель целиком, потом сосед целиком.**
 
 1. **DatingAi, весь `master`.** Колонки четырёх пулов, клиент, пять дорог отметки.
-   ⚠ Сперва `py_modules`, если он менялся, — иначе прод падает `ImportError`.
+   ⚠ Сперва `clacoto`, если он менялся, — иначе прод падает `ImportError`.
 2. **RhapsodyAi, весь `master`.** Колонка, бэкфилл, ручка, `message_id` в ответе и
    отбор в ленте — одним пушем.
 

@@ -1,7 +1,7 @@
 # Входящее в чате за секунды: ответ удара присутствия перестаёт выбрасываться
 
 **Дата:** 2026-10-03
-**Проекты:** DatingAi + py_modules (правка общего слоя — одна функция)
+**Проекты:** DatingAi + clacoto (правка общего слоя — одна функция)
 **Сайт, на котором это работает:** Ladadate (343), 13 анкет, 11 в сети
 
 ## Задача
@@ -266,4 +266,4 @@ http_heartbeat_send_many(client, sessions, config, with_body=False)
 * `.claude/docs/api.md`, §3.5 — ключ `chat_new` в реестре настроек сайта;
 * `CLAUDE.md` — строка «Входящее в чате приходит за секунды» с указанием на
   `chat_sync.py` и на то, что писатель `message` остался один;
-* `py_modules/docs/http_heartbeat.md` — `with_body` у `http_heartbeat_send_many`.
+* `clacoto/docs/http_heartbeat.md` — `with_body` у `http_heartbeat_send_many`.
