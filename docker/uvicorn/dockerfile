@@ -39,7 +39,7 @@ COPY . /app
 
 # `clacoto` лежит отдельным каталогом и подключается путём, а не установкой:
 # это общая библиотека, живущая своим репозиторием.
-ENV PYTHONPATH="/app:/app/py_modules"
+ENV PYTHONPATH="/app:/app/clacoto"
 
 RUN mkdir -p data/logs && chmod -R 777 data/logs
 
