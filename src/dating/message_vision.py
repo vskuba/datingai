@@ -45,9 +45,10 @@ from json_.json_ import json_from_string
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.gallery import GALLERY_API_PREFIX
 from src.dating.gallery_vision import gallery_vision_agent
 from src.dating.json_column import json_column_list
-from src.rhapsody.rhapsody_api import RhapsodyError, rhapsody_api_chat_ask
+from src.rhapsody.rhapsody_api import rhapsody_api_chat_ask
 
 # Сколько реплик со снимком описываем за заход импорта.
 MESSAGE_VISION_BATCH = 5
@@ -209,7 +210,10 @@ async def message_vision_one(row: dict) -> bool:
                     item['about'] = await _describe(agent, ask, item)
                     item.pop('about_try', None)
                     done = True
-                except (DatingMessageVisionError, RhapsodyError, RuntimeError) as e:
+                except Exception as e:
+                    # ⚠⚠ Ловим **всё**, и это не небрежность: мимо списка прошла
+                    # ошибка httpx — попытка не засчиталась, предел не сработал,
+                    # и два снимка забивали журнал каждые шесть секунд (11.12.2026).
                     item['about_try'] = int(item.get('about_try') or 0) + 1
                     why = str(e)
 
@@ -237,6 +241,9 @@ async def _describe(agent: int, ask: str, item: dict) -> str:
     """Скачать снимок и спросить зрение. Возвращает описание."""
     url = str(item.get('src') or item.get('thumb'))
 
+    if url.startswith(GALLERY_API_PREFIX + '/'):
+        return await _gallery_about(url)
+
     async with http_pool_client(timeout=MESSAGE_VISION_TIMEOUT,
                                 follow_redirects=True) as client:
         answer = await client.get(url)
@@ -259,6 +266,27 @@ async def _describe(agent: int, ask: str, item: dict) -> str:
     about = about or str(said or '').strip()
     if not about:
         raise DatingMessageVisionError('зрение вернуло пустое описание')
+
+    return about[:MESSAGE_VISION_MAX]
+
+
+async def _gallery_about(url: str) -> str:
+    """Описание нашего снимка — из галереи, по адресу его превью.
+
+    ⚠ Адрес превью корень-относительный и закрыт сессией панели
+    (`gallery_img_url`): скачать его нечем, да и незачем — файл уже описан.
+    """
+    profile_id, _, file_id = (url[len(GALLERY_API_PREFIX) + 1:].split('?')[0]
+                              .partition('/img/'))
+
+    async with mysql_get_db_async() as db:
+        await db.execute('SELECT description FROM gallery_file'
+                         ' WHERE profile_id = %s AND file_id = %s',
+                         (profile_id, file_id))
+        about = str(((await db.fetchone()) or {}).get('description') or '').strip()
+
+    if not about:
+        raise DatingMessageVisionError('снимок из галереи без описания')
 
     return about[:MESSAGE_VISION_MAX]
 

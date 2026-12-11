@@ -9,6 +9,7 @@ LadaDate». Агент видел вместо снимка слово «[photo]
 import json
 import uuid
 
+import httpx
 import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
@@ -101,6 +102,26 @@ class TestDescribing:
         assert len(calls) == mv.MESSAGE_VISION_TRIES
         assert (await _media(shot))[0]['about_try'] == mv.MESSAGE_VISION_TRIES
 
+    async def test_an_unexpected_error_counts_too(self, girl, monkeypatch):
+        """Ошибка httpx — тоже попытка: иначе снимок пробуют вечно (11.12.2026)."""
+        calls = []
+
+        async def _fail(agent, ask, item):
+            calls.append(1)
+            raise httpx.UnsupportedProtocol('missing protocol')
+
+        async def _agent(profile_id):
+            return 1
+
+        monkeypatch.setattr(mv, '_describe', _fail)
+        monkeypatch.setattr(mv, 'gallery_vision_agent', _agent)
+        await _his_photo(girl, 'u-mv5')
+
+        for _ in range(mv.MESSAGE_VISION_TRIES + 2):
+            await mv.message_vision_run(profile_id=girl, uid='u-mv5')
+
+        assert len(calls) == mv.MESSAGE_VISION_TRIES
+
     async def test_the_answer_question_carries_the_description(self, girl, sees):
         """Агент получает снимок словами, а не «[photo]»."""
         from src.dating.answer import _waiting_tail
@@ -131,3 +152,24 @@ class TestOurShotIsDescribedByTheGallery:
                                     media=[{**SHOT[0], 'about': 'She smiles.'}])
 
         assert await mv.message_vision_due(profile_id=girl, uid='u-mv4') == []
+
+    async def test_our_gallery_address_takes_the_file_description(self, girl):
+        """Адрес превью наш и корень-относительный — описание берём из галереи."""
+        from src.dating.gallery import gallery_img_url
+
+        file_id = f'zz{uuid.uuid4().hex}'
+        item = {'src': gallery_img_url(girl, file_id, 1600)}
+        with pytest.raises(mv.DatingMessageVisionError):
+            await mv._describe(1, '', item)
+
+        async with mysql_get_db_async() as db:
+            await db.execute('INSERT INTO gallery_file (profile_id, file_id, path, name,'
+                             " description) VALUES (%s, %s, 'p/x.jpg', 'x.jpg', 'She smiles.')",
+                             (girl, file_id))
+            await db.connection.commit()
+        try:
+            assert await mv._describe(1, '', item) == 'She smiles.'
+        finally:
+            async with mysql_get_db_async() as db:
+                await db.execute('DELETE FROM gallery_file WHERE file_id = %s', (file_id,))
+                await db.connection.commit()
