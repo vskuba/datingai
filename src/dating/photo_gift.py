@@ -194,17 +194,22 @@ async def _due(profile: dict, presence: dict, uid: str) -> bool:
 
 
 async def photo_gift_open(driver, site_id: int, presence: dict, profile: dict,
-                          uid: str) -> bool:
+                          uid: str, fresh: bool = False) -> bool:
     """Открыта ли отправка снимка в диалоге пары — с памятью ответа по сроку драйвера.
 
     ⚠ Зовут **две** двери снимка: подарок (выше) и обещанное фото в чат
     (`intention_do.intention_chat_send`). Вторая жила без проверки, и у LadaDate
     вне платной сессии уходил текст «вот я, отправляю» без снимка, а обещание
     закрывалось «со снимком» (Valentina → Frank, 11.12.2026 20:41).
+
+    Args:
+        fresh: спросить сайт мимо памяти (ответ всё равно запоминается). Нужно у
+            самой отправки: подарок решается при вопросе агенту, а агент пишет
+            минуту — платная сессия LadaDate за это время закрывается.
     """
     girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
     key = (site_id, girl, uid)
-    seen = _OPEN.get(key)
+    seen = None if fresh else _OPEN.get(key)
     if seen:
         ttl = driver.photo_open_ttl_yes if seen[1] else driver.photo_open_ttl_no
         if time.monotonic() - seen[0] < ttl:

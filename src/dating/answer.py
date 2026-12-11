@@ -56,7 +56,7 @@ from src.dating.chat_intention import (chat_intention_delivered,
                                        chat_intention_put)
 from src.dating.companion_gallery import companion_gallery_sent
 from src.dating.photo_gift import (PHOTO_GIFT_DONE_PREFIX, photo_gift_attach,
-                                   photo_gift_due)
+                                   photo_gift_due, photo_gift_open)
 from src.dating.message_vision import message_vision_line, message_vision_run
 from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
@@ -428,6 +428,31 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
                   'file': gift.get('file') or {}}
                  if gift.get('raw') else None)
         near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
+        # ⚠⚠ **Снимки могли закрыться, пока агент писал.** Подарок решается при
+        # вопросе агенту, а ответ сочиняется минуту; у LadaDate снимок берут
+        # только в платной сессии, и та за минуту гаснет: текст «как я на этом
+        # фото?» уходил без фото (за 07–11.12.2026 одиннадцать раз из
+        # восемнадцати; Olena → Michał, 11.12 23:08). Перед отправкой — свежий
+        # вопрос сайту; закрыто — ответ снимается и агент пишет заново **сразу**
+        # (память «закрыто» уже легла — подарка в новом вопросе не будет).
+        # Попытки — общим счётом с почти повтором; кончились — уходит текст.
+        if photo and not await photo_gift_open(site_registry_chat(presence),
+                                               int(profile.get('site_id') or 0),
+                                               presence, profile, uid, fresh=True):
+            if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
+                await chat_reply_drop(int(ready['id']))
+                await _gift_close(profile, uid,
+                                  {**gift, 'raw': None,
+                                   'why': 'снимки закрылись, пока агент писал — '
+                                          'ответ переписан'})
+                await _tried_lift(profile_id, uid, int(row['id']))
+                retry = True
+                await log_write(profile_id, 'info',
+                                f'{me} → {who}: снимки закрылись, пока агент писал — '
+                                f'спрошу агента заново без снимка')
+                continue
+            photo = None
+            gift = {**gift, 'raw': None, 'why': 'снимки закрылись, пока агент писал'}
         # ⚠⚠ Граница отметки «отвечено» — сам повод (`answered_upto`): его
         # реплика, пришедшая, пока агент писал, ответом не охвачена и остаётся
         # открытой (`_late_lift` ниже).

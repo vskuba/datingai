@@ -232,3 +232,78 @@ class TestARepeatIsAskedAgainAtOnce:
         await self._round(talk)
 
         assert repeats['sent'] == [] and repeats['asked'] == 3
+
+
+class TestAClosedPhotoRewritesTheAnswer:
+    """⚠⚠ Снимки закрылись, пока агент писал, — ответ про фото не уходит без фото.
+
+    Olena → Michał, 11.12.2026 23:08: подарок решён при вопросе, агент писал
+    минуту, платная сессия LadaDate погасла — ушло «How do I look in this photo»
+    без снимка. Теперь перед отправкой свежий вопрос сайту, и закрыто — агент
+    пишет заново сразу, уже без подарка.
+    """
+
+    @pytest.fixture
+    def gift(self, monkeypatch):
+        state = {'asked': 0, 'sent': [], 'open': [False], 'fresh': []}
+
+        async def _ask(*args, **kwargs):
+            state['asked'] += 1
+            return (f"ответ {state['asked']}", '', 0, {})
+
+        async def _send(profile, presence, uid, text, **kwargs):
+            state['sent'].append((text, bool(kwargs.get('photo'))))
+            return {'ok': True, 'error': '', 'offline': False, 'response': '',
+                    'message_uid': 'x'}
+
+        async def _gift(profile, message_id, uid):
+            # подарок только у первого ответа: новый вопрос идёт без него
+            if state['asked'] == 1:
+                return {'intention_id': 0, 'raw': b'jpg', 'kind': 'image/jpeg',
+                        'file': {'id': 1, 'file_id': 'f'}}
+            return {}
+
+        async def _open(driver, site_id, presence, profile, uid, fresh=False):
+            state['fresh'].append(fresh)
+            return state['open'].pop(0) if state['open'] else True
+
+        async def _yes(*args, **kwargs):
+            return True
+
+        async def _agent(*args, **kwargs):
+            return 1
+
+        tries = {}
+
+        def _tries(message_id, add=False):
+            tries[message_id] = tries.get(message_id, 0) + int(add)
+            return tries[message_id]
+
+        monkeypatch.setattr(answer, '_near_tries', _tries)
+        monkeypatch.setattr(answer, '_agent_ask', _ask)
+        monkeypatch.setattr(answer, 'send_message', _send)
+        monkeypatch.setattr(answer, '_gift', _gift)
+        monkeypatch.setattr(answer, 'photo_gift_open', _open)
+        monkeypatch.setattr(answer, 'online_sure', lambda site_id, uid: True)
+        monkeypatch.setattr(auto, 'answer_on', _yes)
+        monkeypatch.setattr(auto, '_agent_id', _agent)
+
+        return state
+
+    async def _round(self, talk):
+        return await auto.auto_round([{'profile': {
+            'id': talk, 'site_id': SITE, 'role': 'lady', 'auto_answer': 1,
+            'enabled': 1}, 'presence': {}}])
+
+    async def test_closed_photo_is_rewritten_at_once(self, talk, gift):
+        await self._round(talk)
+
+        assert gift['sent'] == [('ответ 2', False)], (
+            'ответ про снимок ушёл без снимка или пара осталась без ответа')
+        assert gift['fresh'] == [True], 'сайт спрошен из памяти, а не заново'
+
+    async def test_open_photo_rides_with_the_answer(self, talk, gift):
+        gift['open'] = [True]
+        await self._round(talk)
+
+        assert gift['sent'] == [('ответ 1', True)]
