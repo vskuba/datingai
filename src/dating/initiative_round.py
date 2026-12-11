@@ -72,6 +72,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from datetime import datetime
 from uuid import uuid4
 
+from src.dating.block import block_add, block_deny
 from src.dating.chat_request import (CHAT_REQUEST_WAIT_SEC,
                                      chat_request_talk_open)
 from src.dating.chat_initiative import (chat_initiative_expired,
@@ -522,7 +523,18 @@ async def _send(site_id: int) -> int:
             int(card['profile_id']), 'fail',
             f"Инициатива не ушла → {who}: {result['error']}")
 
-        # ⚠ Отказ сайта **кончает заход**, а не ведёт к следующей карточке:
+        # ⚠⚠ «Он закрылся от неё» — отказ навсегда и только про эту пару:
+        # пара уходит в «Не пишем», а заход идёт к следующей карточке.
+        # Карточку снимет уборка (`_stale_clean`).
+        said = f"{result['error']} {result.get('response') or ''}".strip()
+        forever = await block_deny(int(site_id), said)
+        if forever:
+            await block_add(int(site_id), int(card['profile_id']), uid,
+                            str(card.get('name') or ''), reason=said,
+                            source='chat', channel=forever)
+            continue
+
+        # ⚠ Прочий отказ сайта **кончает заход**, а не ведёт к следующей карточке:
         # причина у него почти всегда общая — сессия протухла, сайт попросил
         # подождать, — и дослать вторую значило бы получить тот же отказ, кормя
         # счётчик сайта.
@@ -567,7 +579,7 @@ async def _card_keep_sec(site_id: int) -> int:
 
 
 async def _stale_clean(site_id: int) -> int:
-    """Снимает карточки тех, кто успел ответить сам.
+    """Снимает карточки тех, кто успел ответить сам, и тех, кто закрылся.
 
     ⚠⚠ **Текст сочинялся под тишину.** Уйдя после его реплики, «расскажи, как
     прошли выходные» прозвучит мимо разговора: он спросил о другом, а девушка
@@ -596,7 +608,13 @@ async def _stale_clean(site_id: int) -> int:
             '                WHERE m.profile_id = i.profile_id'
             '                  AND m.sender_uid = i.uid'
             '                  AND m.created_at >= i.created_at'
-            '                  AND ' + initiative_human_said_sql('m') + '))',
+            '                  AND ' + initiative_human_said_sql('m') + ')'
+            # ⚠ Либо пара попала в «Не пишем», пока карточка ждала: сайт её не
+            # примет, а сама она не уйдёт из пула никогда.
+            '    OR EXISTS (SELECT 1 FROM block b'
+            '                WHERE b.profile_id = i.profile_id'
+            '                  AND b.uid = i.uid'
+            "                  AND b.channel = 'all'))",
             (int(site_id),))
         rows = await db.fetchall() or []
 

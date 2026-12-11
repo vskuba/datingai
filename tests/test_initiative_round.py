@@ -23,6 +23,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating import initiative as initiative_mod
 from src.dating import initiative_round as round_mod
+from src.dating.block import block_add, block_pairs
 from src.dating.chat_initiative import chat_initiative_put, chat_initiative_waiting
 
 pytestmark = pytest.mark.chat
@@ -691,6 +692,14 @@ class TestStaleCards:
         assert gone >= 1
         assert await chat_initiative_waiting(girl, 'u-1') == {}
 
+    async def test_a_blocked_pair_loses_its_card(self, girl):
+        """Закрылся, пока карточка ждала, — она не уйдёт никогда."""
+        await chat_initiative_put(STAND_SITE, girl, 'u-1', 'Brian', 'как выходные?')
+        await block_add(STAND_SITE, girl, 'u-1', 'Brian')
+
+        assert await round_mod._stale_clean(STAND_SITE) >= 1
+        assert await chat_initiative_waiting(girl, 'u-1') == {}
+
     async def test_a_silent_pair_keeps_its_card(self, girl):
         """Молчит — карточка ждёт своего часа."""
         await _said(girl, 'u-1', direction='in', minutes_ago=300)
@@ -971,6 +980,26 @@ class TestThePauseBetweenSends:
             'вторая карточка ушла сразу — паузы нет'
         assert outbox == ['первый'], 'очередь не от старой карточки к свежей'
         assert await chat_initiative_waiting(girl, 'u-2'), 'вторую потеряли'
+
+    async def test_a_man_who_closed_does_not_hold_the_others(self, monkeypatch, girl):
+        """Он закрылся — пара в «Не пишем», а заход идёт к следующей карточке."""
+        self._outbox(monkeypatch)
+        sent = []
+
+        async def _send(profile, presence, uid, text, **kwargs):
+            sent.append(uid)
+            if uid == 'u-1':
+                return {'ok': False, 'response': '', 'error':
+                        'сайт ответил 200: {"Reason":"ERROR_MESSAGE_USER_DENY"}'}
+            return {'ok': True, 'error': ''}
+
+        monkeypatch.setattr(round_mod, 'send_message', _send)
+        await chat_initiative_put(STAND_SITE, girl, 'u-1', 'Brian', 'первый')
+        await chat_initiative_put(STAND_SITE, girl, 'u-2', 'Colin', 'второй')
+
+        assert await round_mod._send(STAND_SITE) == 1
+        assert sent == ['u-1', 'u-2']
+        assert (girl, 'u-1') in await block_pairs(STAND_SITE, 'chat')
 
     async def test_the_waiting_card_goes_when_the_pause_runs_out(self, monkeypatch,
                                                                  girl):

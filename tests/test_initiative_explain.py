@@ -27,6 +27,7 @@ import pytest
 from fastapi import HTTPException
 
 from mysql_.mysql_ import mysql_get_db_async
+from src.dating.block import block_add
 from src.dating.initiative import _quiet, initiative_explain
 from src.uvicorn.routers.dating.chat_initiative import chat_initiative_explain
 
@@ -173,6 +174,21 @@ class TestTheyAgree:
         assert uid not in mine, 'круг взял реплику, которую ждёт автоответ'
         assert got['last_side'] == 'in'
         assert any('ответ ещё не решён' in one for one in got['blockers'])
+
+
+    @pytest.mark.parametrize('channel', ['all', 'mail'])
+    async def test_a_blocked_pair_is_skipped_by_both(self, pair, channel):
+        """«Не пишем» гасит инициативу; запрет только писем — нет."""
+        profile_id, uid = pair
+        await block_add(STAND_SITE, profile_id, uid, 'Brian', channel=channel)
+
+        got = await initiative_explain(profile_id, uid)
+        mine = {one['uid'] for one in await _quiet(profile_id, AFTER, AFTER_MAX,
+                                                   REPEAT, MAX_DAY)}
+
+        assert (uid in mine) is (channel == 'mail')
+        assert any('Не пишем' in one for one in got['blockers']) \
+            is (channel == 'all')
 
 
 class TestTheCounts:

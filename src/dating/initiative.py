@@ -80,6 +80,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.agent import agent_id
 from src.dating.answer import _agent_ask, _me_name
+from src.dating.block import block_pairs
 from src.dating.chat_initiative import (chat_initiative_put,
                                         chat_initiative_waiting)
 from src.dating.companion_ref import companion_ref_foreign, companion_title
@@ -426,6 +427,8 @@ async def initiative_explain(profile_id: int, uid: str) -> dict:
         blockers.append('набор инициативы выключен у сайта')
     if repeat <= 0:
         blockers.append('потолок заходов обнулён: занятие выключено')
+    if (profile_id, uid) in await block_pairs(site_id, 'chat'):
+        blockers.append('пара в списке «Не пишем»: он закрылся от этой анкеты')
     if not state.get('his_last'):
         blockers.append('он не написал ни разу — это неотвеченный инвайт, '
                         'и возвращаться к нему работа инвайтов')
@@ -709,6 +712,13 @@ async def _quiet(profile_id: int, after_sec: int, after_max_sec: int,
             "  WHERE (q.last_side = 'out' OR q.last_silent IS NOT NULL)"
             # ⚠ Он не сказал ни слова — это неотвеченный инвайт, не наша работа.
             '    AND q.his_last IS NOT NULL'
+            # ⚠⚠ «Не пишем»: он закрылся от этой анкеты. Прежде список здесь не
+            # спрашивали, и круг раз за разом платил агенту за реплику, которую
+            # сайт не примет (Dave → 45 и 56, по восемь отказов за неделю).
+            '    AND NOT EXISTS (SELECT 1 FROM block b'
+            '                     WHERE b.profile_id = q.profile_id'
+            '                       AND b.uid = q.uid'
+            "                       AND b.channel = 'all')"
             # ⚠ «Подряд» — первым: он отсекает несравнимо чаще дневного.
             '    AND cnt.in_row < %s'
             # ⚠ Сколько заходов одной тишины уместится в сутки. Счёт — от той
