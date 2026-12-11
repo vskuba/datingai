@@ -190,10 +190,18 @@ async def _due(profile: dict, presence: dict, uid: str) -> bool:
     if not await companion_gallery_fresh(profile_id, site_id, uid, 1, PHOTO_GIFT_GROUP):
         return False
 
-    return await _open(driver, site_id, presence, profile, uid)
+    return await photo_gift_open(driver, site_id, presence, profile, uid)
 
 
-async def _open(driver, site_id: int, presence: dict, profile: dict, uid: str) -> bool:
+async def photo_gift_open(driver, site_id: int, presence: dict, profile: dict,
+                          uid: str) -> bool:
+    """Открыта ли отправка снимка в диалоге пары — с памятью ответа по сроку драйвера.
+
+    ⚠ Зовут **две** двери снимка: подарок (выше) и обещанное фото в чат
+    (`intention_do.intention_chat_send`). Вторая жила без проверки, и у LadaDate
+    вне платной сессии уходил текст «вот я, отправляю» без снимка, а обещание
+    закрывалось «со снимком» (Valentina → Frank, 11.12.2026 20:41).
+    """
     girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
     key = (site_id, girl, uid)
     seen = _OPEN.get(key)

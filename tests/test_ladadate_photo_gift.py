@@ -253,7 +253,7 @@ class TestTheAnswerAgeIsTheDrivers:
             assert driver.photo_open_ttl_no == 1800
 
     async def test_the_gift_asks_the_drivers_clock(self, monkeypatch):
-        """`photo_gift._open` берёт срок у драйвера, своей у него больше нет."""
+        """`photo_gift.photo_gift_open` берёт срок у драйвера, своей у него больше нет."""
         asks = []
 
         class _Driver:
@@ -274,14 +274,14 @@ class TestTheAnswerAgeIsTheDrivers:
         monkeypatch.setattr(gift_mod, 'time', clock)
         gift_mod._OPEN.clear()
 
-        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+        assert await gift_mod.photo_gift_open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
                                     '9001') is True
         clock.now += 30
-        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+        assert await gift_mod.photo_gift_open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
                                     '9001') is True
         assert asks == ['9001'], 'полминуты помним, не дёргаем сайт'
         clock.now += 40
-        assert await gift_mod._open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
+        assert await gift_mod.photo_gift_open(_Driver(), 343, LADA, {'id': 5, 'site_id': 343},
                                     '9001') is True
         assert asks == ['9001', '9001'], 'минута платной сессии — спрашиваем снова'
 

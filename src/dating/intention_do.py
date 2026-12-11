@@ -178,7 +178,9 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
         dict: `made` — сколько ушло, `skipped`, `why` — словами.
     """
     from src.dating.companion_gallery import companion_gallery_sent
+    from src.dating.photo_gift import photo_gift_open
     from src.dating.send import send_message
+    from src.dating.site.site_registry import site_registry_chat
 
     made, skipped, why = 0, 0, []
     for row in await _todo(int(site_id), 0, INTENTION_DO_PAGE):
@@ -201,6 +203,15 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
 
         photo, file = None, {}
         if label == INTENTION_DO_PHOTO:
+            # ⚠⚠ Медиа закрыто — обещание **ждёт**, текст не уходит: письмо
+            # говорит «вот я, отправляю», и без снимка оно ложь. У LadaDate
+            # снимок принимается только в платной сессии, а текст — всегда;
+            # без этой проверки 11.12.2026 Frank получил «here I am» без фото.
+            if not await photo_gift_open(site_registry_chat(presence), int(site_id),
+                                         presence, profile, str(row['uid'])):
+                skipped += 1
+                why.append(f'#{row["id"]}: снимки в диалоге закрыты — ждёт')
+                continue
             pick = await companion_gallery_pick(int(row['profile_id']), int(row['site_id']),
                                                 str(row['uid']),
                                                 (row.get('context') or {}).get('tags'))
@@ -222,6 +233,15 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
         if not result['ok']:
             skipped += 1
             why.append(f'#{row["id"]}: {result.get("error") or "не ушло"}')
+            continue
+
+        # ⚠ Текст принят, снимок нет (`photo_error`): реплику не повторить, и
+        # намерение закрывается — но словами о несданном снимке, а кадр не
+        # метится показанным: собеседник его не видел.
+        if file and result.get('photo_error'):
+            await chat_intention_done(int(row['id']),
+                                      f"ушло в чат без снимка: {result['photo_error']}"[:500])
+            made += 1
             continue
 
         if file:

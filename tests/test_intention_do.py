@@ -863,6 +863,67 @@ class TestTheChatDoor:
     заглушка, Диск — `drive_fake.py`.
     """
 
+    @pytest.fixture(autouse=True)
+    def _media_open(self, monkeypatch):
+        """Медиа в диалоге открыто — драйвер сайта сюда не ходит."""
+        state = {'open': True}
+
+        async def _open(driver, site_id, presence, profile, uid):
+            return state['open']
+
+        monkeypatch.setattr('src.dating.photo_gift.photo_gift_open', _open)
+        return state
+
+    async def test_closed_media_keeps_the_promise_and_sends_nothing(
+            self, ready, monkeypatch, _media_open):
+        """⚠⚠ Снимки в диалоге закрыты — **ни текста, ни отметки**: письмо говорит
+        «вот я», и без снимка оно ложь (Valentina → Frank, 11.12.2026)."""
+        sent = []
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            sent.append(text)
+            return {'ok': True}
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+        _media_open['open'] = False
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'ladadate'},
+                                        limit=1)
+
+        assert sent == [], 'текст ушёл при закрытых снимках'
+        assert got['made'] == 0 and got['skipped'] == 1
+        assert any('закрыты' in line for line in got['why']), got['why']
+        left = await chat_intention_rows(TEST_STAND_SITE, profile_id=ready['girl'],
+                                         status='open')
+        assert len(left['rows']) == 1, 'обещание закрылось без снимка'
+
+    async def test_a_refused_photo_is_not_called_sent(self, ready, monkeypatch):
+        """⚠ Текст принят, снимок нет: намерение закрыто словами о несданном
+        снимке, кадр **не** метится показанным."""
+
+        async def _send(profile, presence, to_uid, text, **kw):
+            return {'ok': True, 'photo_error': 'сайт ответил IsSuccess=false'}
+
+        marked = []
+
+        async def _sent(*args):
+            marked.append(args)
+
+        monkeypatch.setattr('src.dating.send.send_message', _send)
+        monkeypatch.setattr('src.dating.companion_gallery.companion_gallery_sent',
+                            _sent)
+
+        got = await intention_chat_send(TEST_STAND_SITE, {'driver': 'luxee'},
+                                        limit=1)
+
+        assert got['made'] == 1
+        assert marked == [], 'неушедший кадр помечен показанным'
+        rows = await chat_intention_rows(TEST_STAND_SITE, profile_id=ready['girl'],
+                                         status='done')
+        note = rows['rows'][0]['done_note']
+        assert note.startswith('ушло в чат без снимка'), note
+        assert 'IsSuccess' in note
+
     async def test_the_photo_rides_the_send(self, ready, monkeypatch):
         """⚠ Словарь фото полный: байты, тип, описание и файл галереи — без
         последнего превью в окне разговора не строится."""
