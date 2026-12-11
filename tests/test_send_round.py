@@ -480,7 +480,7 @@ class TestDailyCap:
 
         # ⚠ Подменяем имя **в модуле общего слоя**, а не в `mysql_`: он
         # импортировал функцию к себе, и правка источника его уже не касается.
-        # Тело суточного счёта живёт в `.clacoto/core/round_/round_day.py` — там и
+        # Тело суточного счёта живёт в `.clacoto/core/tools/system/round_/round_day.py` — там и
         # имя; `src/dating/round.py` только приносит в него нашу схему.
         from round_ import round_day as day
         monkeypatch.setattr(day, 'mysql_get_db_async', broken)

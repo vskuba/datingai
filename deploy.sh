@@ -32,9 +32,11 @@ BUILD=1
 [ "${1:-}" = "--no-build" ] && BUILD=0
 
 ARCHIVE="$(mktemp -t datingai-XXXX.tar.gz)"
-trap 'rm -f "$ARCHIVE"' EXIT
+trap 'rm -f "$ARCHIVE" .clacoto/core.list' EXIT
 
 echo "[1/4] Собираю архив…"
+# Опись общего слоя: по ней сервер убирает его прежние папки (scripts/deploy_core_clean.sh).
+git -C .clacoto/core ls-tree --name-only HEAD > .clacoto/core.list
 # `.env.prod` исключён намеренно: на сервере он свой — с паролем базы, токеном
 # соседа и ключом сессии. Перезаписать его отсюда значит уронить прод.
 #
@@ -95,6 +97,7 @@ else
 fi
 
 echo "[4/4] Поднимаю сервисы…"
+ssh "$HOST" "cd $REMOTE_DIR && sh scripts/deploy_core_clean.sh dating_uvicorn"
 # Движки — без `--force-recreate`: они свои, и пересоздавать базу на каждой
 # выкладке незачем. Строка нужна для машины, где их ещё нет: на
 # `dating_phpmyadmin` никто не ссылается через `depends_on`, сам он не поднимется.
@@ -141,7 +144,7 @@ echo "Поднимаю смену держателя сокетов…"
 #
 # ⚠⚠ Зовём **дверь проекта** `chat_worker_lock_release`, а не слой и не приватный
 # ключ замка. Прежде здесь стояли `chat_worker_flight_busy`/`…_release`, и при
-# переезде устройства смены в общий слой (`.clacoto/core/worker_/`) их не стало: шаг
+# переезде устройства смены в общий слой (`.clacoto/core/tools/system/worker_/`) их не стало: шаг
 # падал `ImportError`, смена не вставала, а всё до него докладывало «успех».
 # Поймано на живой выкладке 05.10.
 ssh "$HOST" "docker exec dating_uvicorn python3 -c \"

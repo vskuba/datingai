@@ -74,7 +74,13 @@ jobs:
       # ⚠ У `deploy.sh` той же беды нет: `tar --exclude='.git'` **не привязан к
       # корню** и уносит вложенные сам (проверено опытом, а не по памяти).
       - name: Убираю историю git из выкладки
-        run: rm -rf .git .clacoto/core/.git dashboard/.git
+        # Копирование кладёт файлы ПОВЕРХ прежних и ничего не удаляет. Опись общего слоя
+        # едет с кодом, чтобы сервер убрал папки, которых в нём больше нет: оставшись,
+        # они стоят на пути раньше новых, и Python молча берёт старый код.
+        run: |
+          git -C .clacoto/core ls-tree --name-only HEAD > .clacoto/core.list
+          test -s .clacoto/core.list
+          rm -rf .git .clacoto/core/.git dashboard/.git
 
       - name: Копирую код на сервер
         uses: appleboy/scp-action@v0.1.7
@@ -128,6 +134,7 @@ jobs:
             # требования добавили `socksio`, воркер падал на каждом обращении к
             # `socks5://`-выходу, хотя пакет был в `requirements.txt`.
             $COMPOSE build dating_uvicorn dating_worker
+            sh scripts/deploy_core_clean.sh dating_uvicorn
 
             # Движки поднимаем отдельной строкой и **без** `--force-recreate`:
             # они свои (MySQL, Redis, phpMyAdmin), и пересоздавать базу на каждой

@@ -31,7 +31,7 @@
 ```
 
 Тот же приём, что у присутствия анкет (`heartbeat.py`), и тем же движком
-(`.clacoto/core/http_/http_heartbeat.py`): браузер нужен один раз, для входа.
+(`.clacoto/core/tools/web/http_/http_heartbeat.py`): браузер нужен один раз, для входа.
 
 ## ⚠ Пароля панели здесь нет
 
