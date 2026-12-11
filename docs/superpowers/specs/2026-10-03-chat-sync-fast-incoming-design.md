@@ -266,4 +266,4 @@ http_heartbeat_send_many(client, sessions, config, with_body=False)
 * `.claude/docs/api.md`, §3.5 — ключ `chat_new` в реестре настроек сайта;
 * `CLAUDE.md` — строка «Входящее в чате приходит за секунды» с указанием на
   `chat_sync.py` и на то, что писатель `message` остался один;
-* `clacoto/docs/http_heartbeat.md` — `with_body` у `http_heartbeat_send_many`.
+* `.clacoto/core/docs/http_heartbeat.md` — `with_body` у `http_heartbeat_send_many`.

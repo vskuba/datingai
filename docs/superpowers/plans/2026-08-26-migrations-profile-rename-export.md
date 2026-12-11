@@ -18,7 +18,7 @@
 
 ### 1.0 Что берём и что не берём
 
-Движок трогать не надо: `clacoto/mysql_/migration/mysql_migration_up.py` в
+Движок трогать не надо: `.clacoto/core/mysql_/migration/mysql_migration_up.py` в
 обоих проектах побайтно одинаков (проверено `diff -q`). yoyo уже умеет применять
 несколько файлов по алфавиту и помнит применённое в `_yoyo_migration`. Меняется
 только уклад — как называем файлы и куда кладём изменения.
@@ -249,7 +249,7 @@ src/dating/dating_profile.py                    → dating_profile_cache.py
    `src/dating/dating_role.py` (комментарий про `dating_girl.role`),
    `src/uvicorn/uvicorn_base.py` (пример пути в docstring).
 
-**Не переименовываем**: `clacoto/qdrant_/qdrant_.py:301` — общая библиотека в
+**Не переименовываем**: `.clacoto/core/qdrant_/qdrant_.py:301` — общая библиотека в
 отдельном репозитории, и совпадение там одно, в комментарии-примере («Обработка
 одиночных значений (girl_id, category и др.)»). К нашим анкетам отношения не имеет.
 

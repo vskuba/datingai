@@ -365,7 +365,7 @@ Looking for: A happy union is possible when two are self-sufficient…
 
 ⚠⚠ Ровно такое же правило уже стоит у `companion_bio` (1200 знаков) **своим куском
 кода**. Это второй случай, значит обрезка переезжает в общий слой одной функцией
-`clacoto/text_/text_trim_lines.py`, и `companion_bio` начинает звать её. Два
+`.clacoto/core/text_/text_trim_lines.py`, и `companion_bio` начинает звать её. Два
 правила «как резать текст» разошлись бы так же, как разошлись три копии процентов
 (`percent.py`): две клампили сами, третья соблюдала границы реестра.
 
@@ -501,7 +501,7 @@ Looking for: A happy union is possible when two are self-sufficient…
   Key Files (`profile_param.py`, `site/site_panel.py`, `profile_panel.py`);
 - `.claude/docs/api.md` §3.14 — вторая колонка окна, новая ручка, отказы;
 - `.claude/docs/dating.md`, «Что видит агент» — из чего теперь состоит `girl_bio`;
-- `clacoto/docs/` — страница про `text_trim_lines`, если её одной строкой в
+- `.clacoto/core/docs/` — страница про `text_trim_lines`, если её одной строкой в
   существующую не вписать.
 
 ## Чего в этой задаче нет

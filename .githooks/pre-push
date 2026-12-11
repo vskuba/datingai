@@ -8,7 +8,7 @@
 # машины. Незапушенный подмодуль роняет её так:
 #
 #     fatal: remote error: upload-pack: not our ref af348fb…
-#     Fetched in submodule path 'clacoto', but it did not contain af348fb…
+#     Fetched in submodule path '.clacoto/core', but it did not contain af348fb…
 #
 # Читается это как поломка выкладки, хотя причина — забытый `git push` в соседнем
 # репозитории. Локальная сюита беды не видит вовсе: она читает рабочую копию.
@@ -18,7 +18,7 @@
 # `checkout` на нём — и обнаружится это через неделю у того, кто не виноват.
 #
 # ⚠⚠ **`GIT_DIR` снимаем, и без этого проверка не работает в worktree.** Git
-# выставляет хуку `GIT_DIR` суперпроекта, и `git -C clacoto …` читает **его**
+# выставляет хуку `GIT_DIR` суперпроекта, и `git -C .clacoto/core …` читает **его**
 # каталог вместо каталога подмодуля: `rev-parse refs/remotes/origin/HEAD`
 # отвечает «unknown revision», `branch -r --contains` — «malformed object name»,
 # обе проверки проваливаются, и застава держит пуш, у которого всё в порядке.
@@ -54,7 +54,7 @@ while read -r _local_ref local_sha _remote_ref remote_sha; do
 
         # Указатели, встречающиеся в пушимых коммитах, — по одному разу каждый.
         wanted=$(for one in $commits; do
-                     git rev-parse "$one:$path" 2>/dev/null || true
+                     git rev-parse -q --verify "$one:$path" 2>/dev/null || true
                  done | sort -u)
 
         for sha in $wanted; do

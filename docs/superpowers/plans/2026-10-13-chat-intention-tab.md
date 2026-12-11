@@ -40,7 +40,7 @@ profile_login`, а имя, лицо и номер выводит Python (`json_c
 - `asyncio_mode = "auto"` (`pyproject.toml:2`): `async def` тесты и фикстуры **без** декораторов.
 - Миграция — **новый файл** `migrations/YYYYMMDDHHMMSS_<что делаем>.sql`; применённые не правят. Накат `yoyo` на старте `dating_uvicorn`.
 - Сюита ходит **по HTTP в поднятую панель**; правка `.py` не видна без `docker restart dating_uvicorn`. Шаблоны подхватываются сразу, рестарта не требуют.
-- **Запрос к базе руками — только** `PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql '…'`.
+- **Запрос к базе руками — только** `PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql '…'`.
 - Прогон сюиты: `ADMIN_PASSWORD=$(grep -m1 '^ADMIN_PASSWORD=' .env | cut -d= -f2-) .venv/bin/pytest …`.
 - **Перед прогоном убедиться, что чужого pytest нет:** `pgrep -af "bin/pytest|python -m pytest" | grep -v "until ! pgrep"`. В каталоге работает вторая сессия, и параллельные прогоны роняют оба.
 - Комментарии и докстринги — по-русски, в стиле соседних модулей раздела.
@@ -278,7 +278,7 @@ Expected: PASS, 28 тестов (24 прежних + 4 новых).
 Run:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql \
   "SHOW COLUMNS FROM chat_intention LIKE 'done_note'"
 ```
 
@@ -1507,7 +1507,7 @@ Expected: PASS, 7 тестов.
 положив строку руками:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query --write sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query --write sql \
   "INSERT INTO chat_intention (profile_id, site_id, uid, intention)
    SELECT id, site_id, 'demo-1', 'she_promised_send_photo' FROM profile LIMIT 1"
 ```
@@ -1515,7 +1515,7 @@ PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query --write sql \
 После проверки строку убрать:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query --write sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query --write sql \
   "DELETE FROM chat_intention WHERE uid = 'demo-1'"
 ```
 
@@ -1657,7 +1657,7 @@ Expected: PASS, около девяти минут. Число тестов вы
 Run:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql \
   'SELECT COUNT(*) AS осталось FROM chat_intention'
 ```
 
@@ -1668,7 +1668,7 @@ Expected: `0` — каскад по `profile_id` унёс строки вмес�
 `companion` в разбор уборки отдельной задачей:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql \
   "SELECT COUNT(*) AS осталось FROM companion WHERE uid LIKE 'ci%'"
 ```
 

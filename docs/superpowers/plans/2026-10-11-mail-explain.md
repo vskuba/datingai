@@ -8,7 +8,7 @@
 **Architecture:** Всё считает сервер — новый домен-модуль `src/dating/mail_explain.py`
 теми же выражениями, что и круги; ручка отдаёт готовые вердикты, страница их
 расставляет. Попутно чинится счётчик «следующий заход через N»: три копии одной
-функции сводятся к одной в общем слое `clacoto/round_/round_slot.py`.
+функции сводятся к одной в общем слое `.clacoto/core/round_/round_slot.py`.
 
 **Tech Stack:** Python 3.11, FastAPI, aiomysql, Redis, pytest (asyncio), Jinja2,
 ванильный JS без сборки.
@@ -62,7 +62,7 @@
 
 | Файл | Ответственность | Задача |
 |---|---|---|
-| `clacoto/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
+| `.clacoto/core/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
 | `src/dating/favorite_mail_round.py` | `favorite_mail_round_next` → один вызов слоя | 2 |
 | `src/dating/invite_round.py` | `invite_round_next` → один вызов слоя | 2 |
 | `src/dating/reply_round.py` | **создать** `reply_round_next` | 2 |
@@ -81,7 +81,7 @@
 ### Task 1: `round_slot_left` в общем слое
 
 **Files:**
-- Modify: `clacoto/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
+- Modify: `.clacoto/core/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
 
 **Interfaces:**
 - Produces: `round_slot_left(key: str, unit=None, what: str = '') -> int` — секунды
@@ -100,9 +100,9 @@
 таком состоянии никуда не уедет.
 
 ```bash
-git -C clacoto checkout master
-git -C clacoto pull --ff-only
-git -C clacoto status --short     # ожидаем: пусто
+git -C .clacoto/core checkout master
+git -C .clacoto/core pull --ff-only
+git -C .clacoto/core status --short     # ожидаем: пусто
 ```
 
 - [ ] **Step 2: Написать проверку руками**
@@ -113,7 +113,7 @@ git -C clacoto status --short     # ожидаем: пусто
 ```bash
 cat > /tmp/round_slot_left_check.py <<'PY'
 import sys, time
-sys.path.insert(0, 'clacoto')
+sys.path.insert(0, '.clacoto/core')
 from redis_.redis_ import redis_conn_get
 from round_.round_slot import round_slot_left, round_slot_mark
 
@@ -140,7 +140,7 @@ Expected: FAIL — `ImportError: cannot import name 'round_slot_left'`
 
 - [ ] **Step 4: Написать функцию**
 
-В `clacoto/round_/round_slot.py`, сразу после `round_slot_due` (перед
+В `.clacoto/core/round_/round_slot.py`, сразу после `round_slot_due` (перед
 `round_slot_mark`):
 
 ```python
@@ -193,15 +193,15 @@ Expected: три строки и `OK`; `есть отметка -> 90 (ждём 
 - [ ] **Step 6: Коммит в подмодуль**
 
 ```bash
-git -C clacoto add round_/round_slot.py
-git -C clacoto commit -m "round_slot: сколько секунд до следующего захода — одной функцией
+git -C .clacoto/core add round_/round_slot.py
+git -C .clacoto/core commit -m "round_slot: сколько секунд до следующего захода — одной функцией
 
 Копий было две, в соседнем проекте, и обе ломались одинаково: ключ
 подставляли сами, KEY.format(site_id=…) на шаблоне с меткой {id}.
 KeyError глотал except, и счётчик молча отвечал -1 на живой отметке.
 
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
-git -C clacoto push origin master
+git -C .clacoto/core push origin master
 ```
 
 ⚠ `push` обязателен и **раньше** коммита проекта: прод тянет подмодуль по
@@ -501,7 +501,7 @@ Expected: `11 passed`
 - [ ] **Step 8: Коммит**
 
 ```bash
-git add clacoto tests/test_round_next.py src/dating/round.py \
+git add .clacoto/core tests/test_round_next.py src/dating/round.py \
         src/dating/favorite_mail_round.py src/dating/invite_round.py \
         src/dating/reply_round.py
 git commit -m "Круги: счётчик «следующий заход» ожил — ключ собирает слой
@@ -513,7 +513,7 @@ except, и обе функции отвечали -1 на живой отмет�
 Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>"
 ```
 
-⚠ `git add clacoto` обязателен: он двигает ссылку проекта на новый коммит
+⚠ `git add .clacoto/core` обязателен: он двигает ссылку проекта на новый коммит
 подмодуля. Без него прод возьмёт старый `round_slot.py` и упадёт `ImportError`.
 
 ---
@@ -2561,7 +2561,7 @@ docker restart dating_uvicorn              # Jinja кэширует шаблон
 
 Открыть «Профили → Фавориты → Диалоги», выбрать пару, снять два кадра: шапку как
 есть и шапку в **узкой** колонке (потянуть разделитель `.split-reply`). Кадр —
-`clacoto/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
+`.clacoto/core/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
 глазами:
 
 1. значок стоит слева от «с ответами», а не посередине шапки;
@@ -2652,6 +2652,6 @@ CLAUDE.md` и добавить **только свою** строку, не за
 - [ ] `pytest -m mail -q` — зелено
 - [ ] `pytest -q` — полный прогон зелёный (одиночное красное в кругах ≠ регрессия;
       сперва проверить `pgrep -af pytest` на чужой прогон)
-- [ ] `PYTHONPATH=clacoto python -m deploy_.deploy_precheck` — без «стоп»
-- [ ] `git -C clacoto log origin/master..HEAD` — пусто (подмодуль запушен)
+- [ ] `PYTHONPATH=.clacoto/core python -m deploy_.deploy_precheck` — без «стоп»
+- [ ] `git -C .clacoto/core log origin/master..HEAD` — пусто (подмодуль запушен)
 - [ ] кадр страницы приложен к задаче 10

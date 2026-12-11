@@ -1,4 +1,4 @@
-from clacoto.mysql_.repository.abstract_repository import AbstractRepository
+from mysql_.repository.abstract_repository import AbstractRepository
 
 
 class DatingProfileRepository(AbstractRepository):

@@ -141,7 +141,7 @@ class TestTimezoneStatic:
 
 
 class TestOffsetHours:
-    """Разбор смещения — общей библиотекой (`clacoto/datetime_`)."""
+    """Разбор смещения — общей библиотекой (`.clacoto/core/datetime_`)."""
 
     def test_forms_of_the_same_offset(self):
         assert datetime_offset_hours('+3') == 3

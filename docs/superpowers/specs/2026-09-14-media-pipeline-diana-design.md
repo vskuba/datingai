@@ -64,7 +64,7 @@ QA-эмбединги: каталог `models/insightface` пуст — доус
 
 ## Инструменты (общий слой)
 
-По `clacoto/docs/tool_rules.md` §1 всё универсальное живёт в `clacoto`,
+По `.clacoto/core/docs/tool_rules.md` §1 всё универсальное живёт в `clacoto`,
 проект носит только данные (workflow, сцены, якорь, манифест) и указатель submodule:
 
 | Что | Модуль |

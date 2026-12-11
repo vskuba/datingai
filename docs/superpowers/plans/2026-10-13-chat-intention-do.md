@@ -18,13 +18,13 @@
 - **У каждого файла тестов ровно один маркер**; маркеры в `pyproject.toml`, ключ `markers`.
 - **Класс тестов обязан начинаться с `Test`** — иначе pytest его молча не соберёт.
 - `asyncio_mode = "auto"` (`pyproject.toml:2`): `async def` тесты и фикстуры **без** декораторов.
-- **Приватные функции — ниже всех публичных**, константы — вверху файла (`clacoto/docs/code_rules.md`, §2–3).
+- **Приватные функции — ниже всех публичных**, константы — вверху файла (`.clacoto/core/docs/code_rules.md`, §2–3).
 - Миграция — **новый файл** `migrations/YYYYMMDDHHMMSS_<что делаем>.sql`; применённые не правят.
 - Сюита ходит **по HTTP в поднятую панель**; правка `.py` не видна без `docker restart dating_uvicorn`. Шаблоны подхватываются сразу.
-- **Запрос к базе руками — только** `PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql '…'`.
+- **Запрос к базе руками — только** `PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql '…'`.
 - Прогон: `ADMIN_PASSWORD=$(grep -m1 '^ADMIN_PASSWORD=' .env | cut -d= -f2-) .venv/bin/pytest …`.
 - **Перед прогоном проверить, что чужого pytest нет:** `pgrep -af "bin/pytest|python -m pytest" | grep -v "until ! pgrep"`. В каталоге работает вторая сессия.
-- **Правка вёрстки без снятого кадра не принимается** (`clacoto/docs/frontend_check_rules.md`). Кадр снимается **CLI-вызовом** `web_.web_drive`, не своим скриптом.
+- **Правка вёрстки без снятого кадра не принимается** (`.clacoto/core/docs/frontend_check_rules.md`). Кадр снимается **CLI-вызовом** `web_.web_drive`, не своим скриптом.
 - Комментарии и докстринги — по-русски, в стиле соседних модулей.
 
 ---
@@ -138,7 +138,7 @@ Expected: в логе видно применение `20261013190000_site_chat_
 Run:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql \
   "SELECT COLUMN_NAME, COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT
      FROM information_schema.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'site'
@@ -637,7 +637,7 @@ Expected: PASS, 13 тестов (8 прежних + 5 новых).
 ```bash
 SCRATCH=$(ls -d /tmp/claude-*/*/*/scratchpad 2>/dev/null | head -1)
 ADMIN_PASSWORD=$(grep -m1 '^ADMIN_PASSWORD=' .env | cut -d= -f2-) \
-PYTHONPATH=clacoto:. .venv/bin/python - "$SCRATCH" <<'PY'
+PYTHONPATH=.clacoto/core:. .venv/bin/python - "$SCRATCH" <<'PY'
 import asyncio, os, re, sys, pathlib
 from tests_.tests_panel import tests_panel_as
 
@@ -713,7 +713,7 @@ Run:
 
 ```bash
 pkill -f "user-data-dir=/tmp/web_drive_" 2>/dev/null; sleep 2
-PYTHONPATH=clacoto .venv/bin/python -m web_.web_drive \
+PYTHONPATH=.clacoto/core .venv/bin/python -m web_.web_drive \
   http://localhost:8021/auth/me --js-file "$SCRATCH/probe_do.js" \
   --shot "$SCRATCH/do_flag.png" --size 1700,1150 --wait 40000 --json
 ```
@@ -866,7 +866,7 @@ Expected: PASS, около девяти минут. Число тестов вы
 Run:
 
 ```bash
-PYTHONPATH=clacoto .venv/bin/python -m mysql_.mysql_query sql \
+PYTHONPATH=.clacoto/core .venv/bin/python -m mysql_.mysql_query sql \
   "SELECT site_id, chat_intention_do_on FROM site WHERE chat_intention_do_on = 1"
 ```
 
