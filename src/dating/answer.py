@@ -216,6 +216,7 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
     await log_write(profile_id, 'info', f'Поводов написать: {len(waiting)}')
 
     asked = sent = silent = offline = drafted = invited = 0
+    retry = False
     errors = []
 
     for row in waiting:
@@ -504,8 +505,14 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             # не отправляем»). Черновик снимается, а не повторяется: следующий
             # круг спросит агента заново, и ответ на его реплику всё равно уйдёт.
             await chat_reply_drop(int(ready['id']))
-            if result.get('near'):
-                _near_tries(int(row['id']), add=True)
+            # ⚠⚠ И спросит **сейчас**, а не через `ANSWER_RETRY_SEC`: отметка
+            # попытки стоит с момента вопроса, и «спрошу заново» значило пять
+            # минут тишины посреди живого разговора (Olena → Michał, 10.12.2026:
+            # ответы через 6:50 и 6:39). Попыток — `ANSWER_NEAR_TRIES`, дальше
+            # прежняя выдержка: точный дубль иначе крутил бы агента без конца.
+            if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
+                await _tried_lift(profile_id, uid, int(row['id']))
+                retry = True
             await log_write(profile_id, 'info',
                             f"{me} → {who}: не отправлено — {result['error']} "
                             f"«{answer[:120]}», спрошу агента заново")
@@ -571,7 +578,7 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
         + f', ошибок {len(errors)}')
 
     return {'asked': asked, 'sent': sent, 'silent': silent, 'offline': offline,
-            'invited': invited,
+            'invited': invited, 'retry': retry,
             'drafted': drafted, 'errors': errors}
 
 
@@ -1671,8 +1678,25 @@ async def _tried_mark(profile_id: int, uid: str) -> None:
         logger_info(f'[dating] отметка попытки не проставилась: {e}')
 
 
+async def _tried_lift(profile_id: int, uid: str, message_id: int) -> None:
+    """Снимает отметку попытки: ответ сочинён, но снят как повтор — спросить снова.
+
+    Не бросает: не снялось — сработает обычная выдержка `ANSWER_RETRY_SEC`.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'UPDATE message SET answer_tried_at = NULL '
+                ' WHERE id = %s OR (profile_id = %s AND sender_uid = %s'
+                "   AND direction = 'in' AND is_answered = 0)",
+                (int(message_id), int(profile_id), str(uid)))
+            await db.connection.commit()
+    except Exception as e:
+        logger_info(f'[dating] отметка попытки #{message_id} не снялась: {e}')
+
+
 def _near_tries(message_id: int, add: bool = False) -> int:
-    """Сколько раз ответ на эту его реплику снимали как почти повтор.
+    """Сколько раз ответ на эту его реплику снимали как повтор — точный или почти.
 
     Счёт в Redis на час: повод живёт минуты. Сбой Redis — `ANSWER_NEAR_TRIES`:
     лучше отпустить формулу, чем оставить его без ответа.
@@ -1690,4 +1714,6 @@ def _near_tries(message_id: int, add: bool = False) -> int:
     except Exception as e:
         logger_info(f'[dating] счёт почти повторов #{message_id}: {e}')
 
-        return ANSWER_NEAR_TRIES
+        # ⚠ Больше предела, а не ровно он: без счёта немедленный повтор
+        # (`answer_run`) не кончился бы никогда.
+        return ANSWER_NEAR_TRIES + 1

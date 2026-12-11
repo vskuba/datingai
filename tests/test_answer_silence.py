@@ -24,7 +24,7 @@ import uuid
 import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
-from src.dating import answer
+from src.dating import answer, auto
 from src.dating.answer import _waiting_find, answer_run
 from src.uvicorn.routers.dating.profile_ import (DatingProfileSave,
                                                        profile_create,
@@ -157,3 +157,78 @@ class TestAnswerStillWorks:
             row = await db.fetchone()
 
         assert row['answer_silent_at'] is None, 'ответ отметили как молчание'
+
+
+class TestARepeatIsAskedAgainAtOnce:
+    """⚠⚠ Ответ снят как повтор — агента спрашивают сразу, а не через пять минут.
+
+    Olena → Michał, 10.12.2026: «почти повтор», и следующий вопрос агенту — только
+    после `ANSWER_RETRY_SEC`: живой разговор молчал 6:50 и 6:39.
+    """
+
+    @pytest.fixture
+    def repeats(self, monkeypatch):
+        """Сайт снимает первые `left` ответов как повтор, остальные берёт."""
+        state = {'left': 1, 'sent': [], 'asked': 0}
+
+        async def _ask(*args, **kwargs):
+            state['asked'] += 1
+            return (f"ответ {state['asked']}", '', 0, {})
+
+        async def _send(profile, presence, uid, text, **kwargs):
+            if state['left'] and not (state['kind'] == 'near' and kwargs['allow_near']):
+                state['left'] -= 1
+                return {'ok': False, 'error': 'повтор', 'offline': False,
+                        'response': '', 'message_uid': '', 'duplicate': True,
+                        'near': state['kind'] == 'near'}
+            state['sent'].append(text)
+            return {'ok': True, 'error': '', 'offline': False, 'response': '',
+                    'message_uid': 'x'}
+
+        async def _yes(*args, **kwargs):
+            return True
+
+        async def _agent(*args, **kwargs):
+            return 1
+
+        # ⚠ Счётчик живёт в Redis, а сюите он закрыт: без подмены предел
+        # считался бы исчерпанным с первого раза.
+        tries = {}
+
+        def _tries(message_id, add=False):
+            tries[message_id] = tries.get(message_id, 0) + int(add)
+            return tries[message_id]
+
+        monkeypatch.setattr(answer, '_near_tries', _tries)
+        state['kind'] = 'near'
+        monkeypatch.setattr(answer, '_agent_ask', _ask)
+        monkeypatch.setattr(answer, 'send_message', _send)
+        monkeypatch.setattr(answer, 'online_sure', lambda site_id, uid: True)
+        monkeypatch.setattr(auto, 'answer_on', _yes)
+        monkeypatch.setattr(auto, '_agent_id', _agent)
+
+        return state
+
+    async def _round(self, talk):
+        return await auto.auto_round([{'profile': {
+            'id': talk, 'site_id': SITE, 'role': 'lady', 'auto_answer': 1,
+            'enabled': 1}, 'presence': {}}])
+
+    async def test_the_second_answer_goes_in_the_same_round(self, talk, repeats):
+        await self._round(talk)
+
+        assert repeats['sent'] == ['ответ 2'], 'пара осталась без ответа до выдержки'
+
+    async def test_a_stubborn_formula_goes_on_the_third(self, talk, repeats):
+        repeats['left'] = 99
+        await self._round(talk)
+
+        assert repeats['sent'] == ['ответ 3']
+
+    async def test_an_exact_repeat_stops(self, talk, repeats):
+        """Точный дубль не уходит никогда — и агента не крутит без конца."""
+        repeats['left'], repeats['kind'] = 99, 'exact'
+        await self._round(talk)
+        await self._round(talk)
+
+        assert repeats['sent'] == [] and repeats['asked'] == 3

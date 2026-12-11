@@ -23,7 +23,7 @@ import json
 from logging_.logging_ import logger_info
 
 from src.dating.agent import agent_id
-from src.dating.answer import answer_run
+from src.dating.answer import ANSWER_NEAR_TRIES, answer_run
 
 # Как часто обходить анкеты. Сайт не принимает больше одного сообщения в минуту
 # одному собеседнику, поэтому чаще бессмысленно.
@@ -119,6 +119,15 @@ async def auto_round(profiles: list) -> dict:
             async with lock:
                 result = await answer_run(profile, item['presence'], agent,
                                           limit=AUTO_PER_PROFILE)
+                # ⚠ Ответ снят как повтор — агента спрашиваем снова тут же, под
+                # тем же замком: следующий тик был бы минутой тишины.
+                for _ in range(ANSWER_NEAR_TRIES):
+                    if not result.get('retry'):
+                        break
+                    again = await answer_run(profile, item['presence'], agent,
+                                             limit=AUTO_PER_PROFILE)
+                    result = {**again, **{key: result[key] + again[key]
+                                          for key in ('asked', 'sent', 'silent')}}
         except Exception as e:
             logger_info(f"[dating] автоответ #{profile['id']}: {e}")
             continue
