@@ -857,6 +857,13 @@
                     <div class="fav-manual-foot">
                         <button type="button" class="dating-btn primary"
                                 data-slot="fav-manual-put">Отправить в пул</button>
+                        <!-- ⚠ Владелец 12.12.2026: по галочке письма уходят сразу,
+                             мимо смен, паузы пары и очереди круга; отказ сайта
+                             оставляет черновик в пуле с причиной. -->
+                        <label class="fav-manual-now">
+                            <input type="checkbox" data-slot="fav-manual-now">
+                            Отправить немедленно
+                        </label>
                         <span class="sched-note" data-slot="fav-manual-note"></span>
                     </div>
                 </div>

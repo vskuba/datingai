@@ -309,3 +309,62 @@ async def test_pool_card_carries_the_shot(auth_client, online_girl):
     [row] = [one for one in got.json()['result'] if one['id'] == mail_id]
     assert row['gallery_file'] == file_id
     assert row['gallery_path'].startswith('public/')
+
+
+class TestSendRightAway:
+    """Галочка «Отправить немедленно» (владелец 12.12.2026): письма уходят сразу
+    дверью кнопки «отправить», мимо смен и паузы; отказ сайта оставляет черновик
+    и приезжает поимённо. ⚠ Обработчик зовётся в процессе: дверь отправки
+    подменена — живой сайт в тестах нельзя."""
+
+    async def test_each_letter_goes_through_the_send_door(self, online_girl, someone,
+                                                          monkeypatch):
+        from fastapi import HTTPException
+
+        from src.uvicorn.routers.dating import favorite_mail as route
+
+        ok_uid = await someone(f'man-{uuid.uuid4().hex[:8]}', 'Harry')
+        bad_uid = await someone(f'man-{uuid.uuid4().hex[:8]}', 'Benoit')
+        tried = []
+
+        async def send(mail_id, user):
+            tried.append(int(mail_id))
+            row = (await _sql('SELECT uid FROM favorite_mail WHERE id = %s',
+                              (int(mail_id),)))[0][0]
+            if row['uid'] == bad_uid:
+                raise HTTPException(status_code=409, detail='сайт отказал')
+            await _sql("UPDATE favorite_mail SET status = 'sent' WHERE id = %s",
+                       (int(mail_id),))
+
+            return {}
+
+        monkeypatch.setattr(route, 'favorite_mail_send', send)
+
+        got = await route.favorite_mail_manual_post(
+            route.DatingFavoriteMailManual(profile_id=online_girl,
+                                           uids=[ok_uid, bad_uid], body='Hi there',
+                                           immediate=True), user=None)
+
+        assert len(tried) == 2
+        assert got['sent'] == 1
+        assert [(one['name'], one['error']) for one in got['failed']] == \
+               [('Benoit', 'сайт отказал')]
+        assert sorted(one['status'] for one in got['result']) == ['draft', 'sent']
+
+    async def test_without_the_box_nothing_is_sent(self, online_girl, monkeypatch):
+        from src.uvicorn.routers.dating import favorite_mail as route
+
+        uid = f'man-{uuid.uuid4().hex[:8]}'
+        await _star(online_girl, uid)
+
+        async def send(mail_id, user):
+            raise AssertionError('без галочки письмо ждёт обычной отправки')
+
+        monkeypatch.setattr(route, 'favorite_mail_send', send)
+
+        got = await route.favorite_mail_manual_post(
+            route.DatingFavoriteMailManual(profile_id=online_girl, uids=[uid],
+                                           body='Hi there'), user=None)
+
+        assert [one['status'] for one in got['result']] == ['draft']
+        assert 'sent' not in got

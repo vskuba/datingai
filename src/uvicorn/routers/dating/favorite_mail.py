@@ -115,6 +115,8 @@ class DatingFavoriteMailManual(BaseModel):
     body: str = Field(..., min_length=1, max_length=20000, description='Текст письма')
     gallery_file_id: int = Field(0, ge=0, description='Снимок из public её '
                                  'галереи (`gallery_file.id`); ноль — без снимка')
+    immediate: bool = Field(False, description='Отправить сразу, мимо смен, паузы '
+                            'пары и очереди круга (галочка «Отправить немедленно»)')
 
 
 @router.get('', include_in_schema=False)
@@ -840,7 +842,31 @@ async def favorite_mail_manual_post(payload: DatingFavoriteMailManual,
     except DatingFavoriteMailManualError as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
 
-    return {'result': [await _row(one) for one in mail_ids]}
+    if not payload.immediate:
+        return {'result': [await _row(one) for one in mail_ids]}
+
+    # ⚠⚠ «Отправить немедленно» (владелец 12.12.2026): каждое письмо идёт той же
+    # дверью, что кнопка «отправить» у карточки, — мимо смен, паузы пары и
+    # очереди круга. Отказ сайта задержкой не считается и не обходится: черновик
+    # остаётся в пуле с причиной (`mail_send_fail` пишет её сам), а ответ
+    # приносит её поимённо. Неудача одного письма не останавливает остальные.
+    sent, failed = 0, []
+    for one in mail_ids:
+        try:
+            await favorite_mail_send(int(one), user)
+            sent += 1
+        except HTTPException as e:
+            failed.append({'mail_id': int(one), 'error': str(e.detail)})
+        except Exception as e:
+            logger_info(f'[dating] письмо избранному #{one} сразу не ушло: {e}')
+            failed.append({'mail_id': int(one), 'error': str(e) or type(e).__name__})
+
+    rows = [await _row(one) for one in mail_ids]
+    names = {int(row['id']): str(row.get('name') or row.get('uid') or '') for row in rows}
+    for one in failed:
+        one['name'] = names.get(one['mail_id'], '')
+
+    return {'result': rows, 'sent': sent, 'failed': failed}
 
 
 class DatingFavoriteMailReply(BaseModel):
