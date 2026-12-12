@@ -789,11 +789,23 @@ class TestAHumanWriterCountsAsACall:
         assert gone >= 1
         assert await chat_initiative_waiting(girl, 'u-1') == {}
 
-    async def test_an_agent_line_keeps_the_card(self, girl):
-        """Агентская реплика после карточки её не снимает — это не рука."""
+    async def test_an_agent_line_drops_the_card_too(self, girl):
+        """Агентская реплика после карточки её тоже снимает: тишина, под которую
+        писался текст, нарушена нами же. ⚠⚠ Olena → 3164202, 12.12.2026: повтор
+        Catch Up в 20:55:57, карточка от 16:28 следом в 20:57:37 — две реплики
+        подряд, и снова про йогу."""
         await _said(girl, 'u-1', direction='in', minutes_ago=300)
         await chat_initiative_put(STAND_SITE, girl, 'u-1', 'Brian', 'как выходные?')
         await _said(girl, 'u-1', direction='out', minutes_ago=0)
+
+        assert await round_mod._stale_clean(STAND_SITE) >= 1
+        assert await chat_initiative_waiting(girl, 'u-1') == {}
+
+    async def test_a_quick_line_keeps_the_card(self, girl):
+        """Быстрый шаблон тишины не нарушает — карточка ждёт."""
+        await _said(girl, 'u-1', direction='in', minutes_ago=300)
+        await chat_initiative_put(STAND_SITE, girl, 'u-1', 'Brian', 'как выходные?')
+        await _said(girl, 'u-1', direction='out', minutes_ago=0, source='quick')
 
         await round_mod._stale_clean(STAND_SITE)
 
