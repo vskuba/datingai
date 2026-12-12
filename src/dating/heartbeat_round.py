@@ -48,6 +48,7 @@ from src.dating.request import request_ms
 from src.dating.proxy import (proxy_enabled,
                                      proxy_required)
 from src.dating.schedule import schedule_now
+from src.dating.schedule_overtime import schedule_overtime_ids
 from datetime_.datetime_ import datetime_day_minutes
 from src.dating.round import round_mem_due, round_mem_mark
 
@@ -320,8 +321,13 @@ async def _on_shift(site_id: int, minutes: int) -> list[int]:
 
         return []
 
+    # ⚠⚠ Сверх смены (`schedule_overtime.py`) удары идут дальше: круг расписания
+    # держит анкету ради живого разговора, и без ударов сайт погасил бы её сам.
+    held = set(schedule_overtime_ids())
+
     return [int(row['id']) for row in rows or []
-            if schedule_now(json_column_load(row['schedule']), minutes)]
+            if schedule_now(json_column_load(row['schedule']), minutes)
+            or int(row['id']) in held]
 
 
 def _due(site_id: int, every: int) -> bool:

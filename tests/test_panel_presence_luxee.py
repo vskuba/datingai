@@ -138,6 +138,22 @@ class TestTheKeepFollowsTheSchedule:
         assert state['11'] is False
         assert statuses[1] == 'offline'
 
+    async def test_overtime_girl_is_not_switched_off(self, panel, monkeypatch):
+        """Сверх смены её держит круг расписания ради живого разговора —
+        сверка не гасит её кнопкой панели (`schedule_overtime.py`)."""
+        import src.dating.panel_presence as mod
+
+        state, _, _ = panel
+        state['11'] = True
+        _girls(monkeypatch, [{'id': 1, 'profile_id': 11, 'profile': '{}',
+                              'enabled': 1, 'schedule': NEVER}])
+        monkeypatch.setattr(mod, 'schedule_overtime_ids', lambda: [1])
+
+        got = await mod.panel_presence_keep(7, NOON)
+
+        assert got['off'] == 0
+        assert state['11'] is True
+
     async def test_disabled_girl_goes_off_even_on_shift(self, panel, monkeypatch):
         from src.dating.panel_presence import panel_presence_keep
 

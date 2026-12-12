@@ -55,6 +55,7 @@ import asyncio
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.schedule_overtime import schedule_overtime_sql
 from src.dating.json_column import json_column_list
 from datetime_.datetime_ import datetime_day_minutes
 from src.dating.round import (round_mem_due, round_mem_mark, round_sent_day,
@@ -740,7 +741,9 @@ async def _oldest(site_id: int, table: str) -> dict | None:
     # рассылки уходит незнакомому, ответ — тому, кто написал сам и ждёт; ни то, ни
     # другое не обещает, что девушка на сайте прямо сейчас. Здесь обещает: письмо
     # написано под сиюминутный разговор.
-    online_only = " AND p.status = 'online'" if table == 'favorite_mail' else ''
+    # ⚠ И не сверх смены: там анкета только отвечает (`schedule_overtime.py`).
+    online_only = (" AND p.status = 'online'" + schedule_overtime_sql('p')
+                   if table == 'favorite_mail' else '')
 
     # ⚠⚠ **Пауза между письмами пары — здесь, а не только в наборе.**
     #

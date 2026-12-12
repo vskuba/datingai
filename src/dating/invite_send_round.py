@@ -75,6 +75,7 @@
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.schedule_overtime import schedule_overtime_sql
 from src.dating.invite_send import invite_send_one
 from datetime_.datetime_ import datetime_day_minutes
 from src.dating.round import (round_mem_due, round_mem_mark, round_sent_day,
@@ -396,6 +397,8 @@ async def _next(site_id: int) -> dict:
                 '         ON c.site_id = i.site_id AND c.uid = i.uid'
                 " WHERE i.site_id = %s AND i.status = 'draft' AND i.error = %s"
                 "   AND p.enabled = 1 AND p.status = 'online'"
+                # ⚠ Сверх смены анкета только отвечает (`schedule_overtime.py`).
+                + schedule_overtime_sql('p')
                 + pool_answered_where('i')
                 # ⚠⚠⚠ **`tried_at` в сортировке — против зацикливания.**
                 # Строка, у которой собеседник вышел, возвращается в пул

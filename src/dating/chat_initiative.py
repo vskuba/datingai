@@ -12,6 +12,8 @@
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.schedule_overtime import schedule_overtime_sql
+
 # Состояние «ушло приглашением, ждёт согласия». ⚠ Константой, потому что
 # уезжает в SQL текстом из нескольких мест, а опечатка в нём не уронит ничего:
 # запрос просто не найдёт строк, и круг молча перестанет разбирать
@@ -127,6 +129,8 @@ async def chat_initiative_ready(site_id: int) -> list[dict]:
             '  JOIN profile p ON p.id = i.profile_id'
             " WHERE i.site_id = %s AND i.status = 'draft' AND i.error = ''"
             "   AND p.enabled = 1 AND p.status = 'online'"
+            # ⚠ Сверх смены анкета только отвечает (`schedule_overtime.py`).
+            + schedule_overtime_sql('p') +
             ' ORDER BY i.id',
             (int(site_id),))
         rows = await db.fetchall()

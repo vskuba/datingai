@@ -393,3 +393,127 @@ class TestTheRoundDoesNotPromiseWhatItCannotDo:
         assert entered is True
         assert journal['logins'] == [1]
         assert any('вхожу' in text for text in journal['said']), journal['said']
+
+
+class TestOvertimeKeepsALiveTalk:
+    """Сверхурочное время: смена кончилась посреди переписки — анкету держим.
+
+    ⚠⚠ Elena ↔ Salvador, 11.12.2026: выход ровно в 23:45 посреди переписки,
+    две его реплики без ответа, «No reply» в Missed Chats, ответ через 2 ч 45 мин.
+    """
+
+    @pytest.fixture
+    def overtime(self, monkeypatch):
+        """Redis и настройки сайта подменены: состояние живёт в словаре."""
+        from src.dating import schedule_overtime as ot
+
+        store, conf = {}, {'schedule_overtime_quiet': 600, 'schedule_overtime_max': 3600}
+
+        class _Redis:
+            def hkeys(self, key):
+                return list(store)
+
+            def hget(self, key, field):
+                return store.get(field)
+
+            def hset(self, key, field, value):
+                store[field] = value
+
+            def hdel(self, key, field):
+                store.pop(field, None)
+
+        async def seconds(site_id, key):
+            return conf[key]
+
+        monkeypatch.setattr(ot, 'redis_conn_get', lambda: _Redis())
+        monkeypatch.setattr(ot, 'site_seconds', seconds)
+
+        return {'store': store, 'conf': conf, 'ot': ot}
+
+    @staticmethod
+    async def _his_line(profile_id, minutes_ago):
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'INSERT INTO message (profile_id, sender_uid, text, message_uid,'
+                ' direction, source, created_at, received_at)'
+                " VALUES (%s, '845089', 'still here?', %s, 'in', 'panel',"
+                ' NOW() - INTERVAL %s MINUTE, NOW() - INTERVAL %s MINUTE)',
+                (int(profile_id), f'ot-{uuid.uuid4().hex}', minutes_ago, minutes_ago))
+            await db.connection.commit()
+
+    async def _shift_over(self, clock):
+        clock['hour'] = 9
+        await schedule_round_run(0)
+        clock['hour'] = 12
+
+        return await schedule_round_run(0)
+
+    async def test_fresh_line_holds_her_online(self, probe, clock, door, overtime):
+        await self._his_line(probe, 2)
+
+        result = await self._shift_over(clock)
+
+        assert door['left'] == [] and result['left'] == 0
+        assert overtime['ot'].schedule_overtime_ids() == [probe]
+        assert f'NOT IN ({probe})' in overtime['ot'].schedule_overtime_sql('p')
+
+    async def test_quiet_talk_lets_her_go(self, probe, clock, door, overtime):
+        await self._his_line(probe, 20)
+
+        await self._shift_over(clock)
+
+        assert [uid for uid, _ in door['left']] == [probe]
+        assert overtime['ot'].schedule_overtime_ids() == []
+
+    async def test_ceiling_lets_her_go_even_mid_talk(self, probe, clock, door, overtime):
+        import time
+
+        await self._his_line(probe, 1)
+        clock['hour'] = 9
+        await schedule_round_run(0)
+        overtime['store'][str(probe)] = str(int(time.time()) - 3601)
+
+        clock['hour'] = 12
+        await schedule_round_run(0)
+
+        assert [uid for uid, _ in door['left']] == [probe]
+        assert overtime['store'] == {}
+
+    async def test_zero_ceiling_means_no_overtime(self, probe, clock, door, overtime):
+        overtime['conf']['schedule_overtime_max'] = 0
+        await self._his_line(probe, 1)
+
+        await self._shift_over(clock)
+
+        assert [uid for uid, _ in door['left']] == [probe]
+
+    async def test_new_shift_clears_the_hold(self, probe, clock, door, overtime):
+        await self._his_line(probe, 2)
+        await self._shift_over(clock)
+        assert overtime['store']
+
+        clock['hour'] = 9
+        await schedule_round_run(0)
+
+        assert overtime['store'] == {}
+
+    async def test_nobody_held_means_no_condition(self, overtime):
+        assert overtime['ot'].schedule_overtime_sql('p') == ''
+
+
+class TestOvertimeKeepsTheHeartbeat:
+    """Сверх смены удары присутствия идут дальше — иначе сайт погасил бы её сам."""
+
+    async def test_held_profile_is_beaten_after_the_shift(self, probe, monkeypatch):
+        from src.dating import heartbeat_round as hb
+
+        async with mysql_get_db_async() as db:
+            await db.execute("UPDATE profile SET storage_state = '{}' WHERE id = %s",
+                             (probe,))
+            await db.connection.commit()
+
+        monkeypatch.setattr(hb, 'schedule_overtime_ids', lambda: [])
+        assert probe not in await hb._on_shift(343, 12 * 60)
+
+        monkeypatch.setattr(hb, 'schedule_overtime_ids', lambda: [probe])
+        assert probe in await hb._on_shift(343, 12 * 60)

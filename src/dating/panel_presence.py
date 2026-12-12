@@ -40,6 +40,7 @@ from src.dating.log import log_write
 from src.dating.panel import PANEL_URL_SETTING
 from src.dating.panel_fetch import (DatingPanelFetchError, panel_fetch_post)
 from src.dating.schedule import schedule_now
+from src.dating.schedule_overtime import schedule_overtime_ids
 from src.dating.site.site_registry import site_registry_panel
 from src.dating.site_presence import site_presence
 from src.dating.site_setting import site_setting
@@ -123,7 +124,12 @@ async def panel_presence_keep(site_id: int, minutes: int) -> dict:
     # их нечем.
     rows = [row for row in rows if row['uid'] in now]
 
-    want = {row['uid']: bool(row['enabled']) and schedule_now(row['schedule'], minutes)
+    # ⚠⚠ Сверх смены (`schedule_overtime.py`) девушка остаётся «в сети»: круг
+    # расписания держит её ради живого разговора, и сверка не должна гасить её
+    # кнопкой панели через минуту.
+    held = set(schedule_overtime_ids())
+    want = {row['uid']: bool(row['enabled']) and (
+                schedule_now(row['schedule'], minutes) or int(row['id']) in held)
             for row in rows}
 
     done = {True: 0, False: 0}

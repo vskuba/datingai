@@ -35,6 +35,8 @@ from src.dating.log import log_write
 from datetime_.datetime_ import datetime_day_minutes
 from src.dating.pool import pool_drop
 from src.dating.schedule import schedule_now
+from src.dating.schedule_overtime import (schedule_overtime_clear,
+                                          schedule_overtime_hold)
 
 # Как часто круг просыпается. Минута: смены заданы с точностью до четверти часа, и
 # чаще смотреть нечего — а реже значило бы входить с опозданием до пяти минут.
@@ -79,6 +81,9 @@ async def schedule_round_run(offset_hours: int = 0) -> dict:
 
         on_shift = schedule_now(row['schedule'], minutes)
 
+        if on_shift:
+            schedule_overtime_clear(profile_id)
+
         if on_shift and not online:
             if await _enter(row):
                 entered += 1
@@ -86,6 +91,13 @@ async def schedule_round_run(offset_hours: int = 0) -> dict:
             continue
 
         if not on_shift and (online or has_socket or has_state):
+            # ⚠⚠ Живой разговор держит анкету сверх смены (`schedule_overtime.py`):
+            # выход посреди переписки — молчание на полуслове и «No reply» в
+            # Missed Chats (Elena ↔ Salvador, 11.12.2026). Сбой проверки не
+            # держит: смена кончилась, и расписание главнее.
+            if online and await _overtime(row):
+                continue
+
             if await _leave(profile_id, 'смена кончилась'):
                 left += 1
 
@@ -129,6 +141,25 @@ async def schedule_round_drop(profile_id: int) -> bool:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
+
+async def _overtime(row: dict) -> bool:
+    """Держать ли анкету сверх смены: идёт разговор и потолок не вышел."""
+    profile_id = int(row['id'])
+    try:
+        hold = await schedule_overtime_hold(profile_id, int(row.get('site_id') or 0))
+    except Exception as e:
+        logger_info(f'[dating] сверхурочные #{profile_id} не спросились: {e}')
+
+        return False
+
+    if hold and hold['first']:
+        await log_write(profile_id, 'info',
+                        f"Расписание: смена кончилась, но идёт разговор с {hold['uid']} — "
+                        f"держу в сети, пока он пишет (не дольше {hold['max_min']} мин), "
+                        f"новых разговоров не начинаю")
+
+    return bool(hold)
+
 
 async def _rows() -> list[dict]:
     """Анкеты, которые круг ведёт или обязан отпустить.
@@ -261,6 +292,10 @@ async def _state_clear(profile_id: int) -> bool:
     """
     from src.dating.panel_presence import panel_presence_leave
 
+    # ⚠ Придержка сверх смены снимается на **любом** выходе — и по снятой
+    # галочке тоже: забытая, она молча отнимала бы новые разговоры у анкеты,
+    # вошедшей потом руками (`schedule_overtime_sql`).
+    schedule_overtime_clear(int(profile_id))
     await panel_presence_leave(int(profile_id))
 
     try:
