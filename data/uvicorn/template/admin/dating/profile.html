@@ -4517,6 +4517,9 @@
     .fav-manual-body[hidden] { display: none; }
     .fav-manual-text { min-height: 160px; }
     .fav-manual-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .page-stale { position: sticky; top: 0; z-index: 1000; display: flex; align-items: center;
+                  gap: 12px; padding: 10px 16px; background: #fff3cd; color: #664d03;
+                  border-bottom: 1px solid #ffe69c; font-size: 14px; }
     .fav-manual-now { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; user-select: none; }
     .fav-manual-to { display: flex; flex-wrap: wrap; gap: 5px; min-height: 22px; align-items: center; }
     .fav-manual-to .sent-chip { font-size: 11px; }
@@ -4964,6 +4967,12 @@
     import {POOL_DROP_FAILED, poolClear, poolDrop} from '{{ static_url('js/dating/pool.js') }}';
 
     const BASE = '{{ base }}';
+    // Отпечаток этой страницы (`src/uvicorn/page_build.py`): разметка работы
+    // приезжает позже своим запросом, и вкладка со старым JS узнаёт по нему, что
+    // её код отстал от разметки. 12.12.2026 так галочка «Отправить немедленно»
+    // стояла на экране, а старый код её не читал — письма ложились в очередь.
+    const PAGE_BUILD = '{{ page_build }}';
+    let pageStale = false;
 
     // Может ли вошедший щёлкать выключатели занятий и ставить смены.
     //
@@ -5480,6 +5489,7 @@
             const answer = await fetch(`${BASE}/admin/dating/profile/work?site_id=${site}`,
                 {credentials: 'include'});
             if (!answer.ok) throw new Error(`сервер ответил ${answer.status}`);
+            pageStaleCheck(answer.headers.get('X-Page-Build') || '');
             html = await answer.text();
         } catch (e) {
             workEl.innerHTML = '<div class="work-soon">Разметка сайта не пришла: '
@@ -5504,6 +5514,23 @@
         workBind();
 
         return true;
+    }
+
+    // Страница отстала от сервера: просим перезагрузку полосой сверху.
+    //
+    // ⚠ Только просим, сами не перезагружаем: в форме может лежать набранное
+    // письмо. Отпечаток пуст с любой стороны — сверять нечего, молчим.
+    function pageStaleCheck(served) {
+        if (!served || !PAGE_BUILD || served === PAGE_BUILD || pageStale) return;
+        pageStale = true;
+        const bar = document.createElement('div');
+        bar.className = 'page-stale';
+        bar.innerHTML = 'Панель обновилась, а эта вкладка открыта со старой версией — '
+            + 'новые кнопки и галочки в ней могут не работать. '
+            + '<button type="button" class="dating-btn primary">Перезагрузить</button>';
+        bar.querySelector('button').addEventListener('click', () => location.reload());
+        document.body.prepend(bar);
+        showNotification('Панель обновилась — перезагрузите страницу', 'warning');
     }
 
     // Разделители и кнопки шаблона. Чего именно нет — решает сайт, поэтому каждый
@@ -10849,6 +10876,12 @@
         // паузы пары и очереди круга (владелец 12.12.2026). Отказ сайта
         // оставляет черновик в пуле с причиной — сервер вернёт её поимённо.
         const now = Boolean(slot('fav-manual-now') && slot('fav-manual-now').checked);
+        if (pageStale) {
+            fillSlot('fav-manual-note', 'Панель обновилась — перезагрузите страницу, '
+                + 'иначе письмо уйдёт по старым правилам.');
+
+            return;
+        }
 
         favManualBusy = true;
         fillSlot('fav-manual-note', '');

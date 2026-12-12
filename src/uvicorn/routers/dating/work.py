@@ -42,6 +42,7 @@ from logging_.logging_ import logger_info
 from src.auth.auth import AuthUser, auth_required
 from src.dating.site_setting import site_boxes, site_setting
 from src.dating.site_snapshot import site_rows
+from src.uvicorn.page_build import PAGE_BUILD_HEADER, page_build
 from uvicorn_.uvicorn_base import uvicorn_base_path
 
 router = APIRouter(prefix='/admin/dating/profile', tags=['pages'])
@@ -95,13 +96,18 @@ async def work_template(request: Request, site_id: int = 0,
 
     name = await _template_name(site_id, request)
 
-    return request.app.state.jinja2_template.TemplateResponse(
+    response = request.app.state.jinja2_template.TemplateResponse(
         f'{WORK_DIR}/{name}.html',
         {'request': request, 'user': user, 'base': uvicorn_base_path(),
          'site_id': site_id,
          # Настройки читаются здесь, а не в шаблоне: шаблон сайта — данные,
          # ему показывают готовый список, а не дают доступ к базе.
          'mailing_feeds': await site_boxes(site_id, FEEDS_SETTING)})
+    # ⚠ Отпечаток страницы: вкладка со старым JS узнаёт, что устарела
+    # (`page_build.py`), — иначе новая разметка молча работала бы старым кодом.
+    response.headers[PAGE_BUILD_HEADER] = page_build(request.app.state.jinja2_template.env)
+
+    return response
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────

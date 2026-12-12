@@ -13,6 +13,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 
 from src.auth.auth import AuthUser, auth_admin_required, auth_required
 from src.uvicorn.routers.setting import setting_timezone_hours
+from src.uvicorn.page_build import page_build
 from uvicorn_.uvicorn_base import uvicorn_base_path
 
 router = APIRouter(tags=['pages'])
@@ -175,4 +176,6 @@ async def _dashboard_page(request: Request, user: AuthUser, template: str):
     """
     return request.app.state.jinja2_template.TemplateResponse(
         template, {'request': request, 'user': user, 'base': uvicorn_base_path(),
-                   'tz_offset': await setting_timezone_hours()})
+                   'tz_offset': await setting_timezone_hours(),
+                   # Отпечаток страницы — сверка с разметкой работы (`page_build.py`).
+                   'page_build': page_build(request.app.state.jinja2_template.env)})
