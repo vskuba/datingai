@@ -48,6 +48,8 @@ class _Server:
         self.messages = [_message(i, MAN if i % 2 else OUTER, f'text {i}')
                          for i in range(1, count + 1)]
         self.last_activity = last_activity
+        self.tasks = []
+        self.listed = True
         self.sent = []
         self.queue = [('message', [{'type': 's_ua_success',
                                     'data': {'status': True}}])]
@@ -67,7 +69,8 @@ class _Server:
             return {'message': {str(OUTER): {'uid': OUTER, 'import_uid': GIRL}}}
         if kind == 'cl_ch_all':
             return {'message': [{'identity': IDENTITY, 'index': len(self.messages),
-                                 'lastActivity': str(self.last_activity)}],
+                                 'lastActivity': str(self.last_activity)}]
+                    if self.listed else [],
                     'token': 'page2'}
         if kind == 'cl_ch_more':
             return {'message': [], 'token': None}
@@ -76,6 +79,8 @@ class _Server:
         if kind == 'cl_cm_messages':
             below = [m for m in self.messages if m['index'] < int(data['token'])]
             return {'message': below[-20:]}
+        if kind == 'cl_get_tasks':
+            return {'message': {'tasks': self.tasks, 'page': None}}
 
         return {'message': []}
 
@@ -262,6 +267,41 @@ class TestRowsReadAsOurs:
         assert (his['direction'], his['sender_name'], his['text']) == \
                ('in', 'Big D', '[wink]')
         assert mine['profile_id'] == 59 and len(his['sent_at']) == 19
+
+
+class TestTheCatchUpDialogIsRead:
+    """Диалог из задания Catch Up читается, даже если списка диалогов в нём нет.
+
+    ⚠⚠ 12.12.2026 диалог Vince → Stela (его подмигивание, «😳», затем
+    открытка) не отдавал `cl_ch_all` вовсе — даже отбором по его номеру, — и
+    в нашей базе от него не было ни строки. Панель завела задание Catch Up,
+    ответить нам было не на что, и замок 485 держал отправку всему агентству.
+    """
+
+    async def test_hidden_dialog_comes_from_the_task(self, serve):
+        server = _Server(3)
+        server.listed = False
+        server.tasks = [{'sid': 't1', 'importUid': GIRL, 'userUid': MAN,
+                         'channelIdentity': IDENTITY, 'priority': 10}]
+        serve(server)
+
+        total, rows, why = await DatingSiteImportLuxee(PRESENCE).journal_rows(
+            SITE, PROFILES, _day(NOW_MS - DAY_MS), _day(NOW_MS))
+
+        assert why == '' and total == 3
+        assert 'cl_c_messages' in server.sent
+
+    async def test_task_of_another_girl_is_not_read_here(self, serve):
+        server = _Server(3)
+        server.listed = False
+        server.tasks = [{'sid': 't1', 'importUid': 999, 'userUid': MAN,
+                         'channelIdentity': IDENTITY, 'priority': 10}]
+        serve(server)
+
+        total, _, _ = await DatingSiteImportLuxee(PRESENCE).journal_rows(
+            SITE, PROFILES, _day(NOW_MS - DAY_MS), _day(NOW_MS))
+
+        assert total == 0 and 'cl_c_messages' not in server.sent
 
 
 class TestEveryKindIsSaid:

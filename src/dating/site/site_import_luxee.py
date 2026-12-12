@@ -38,6 +38,7 @@ GET страницы под сессией круга панели даёт то
 
 from datetime import datetime, timezone
 
+from logging_.logging_ import logger_info
 from redis_.redis_ import redis_conn_get
 
 from src.dating.panel_fetch import DatingPanelFetchError
@@ -46,7 +47,8 @@ from src.dating.site.site_socket_luxee import (site_socket_luxee_channels,
                                                site_socket_luxee_listen,
                                                site_socket_luxee_messages,
                                                site_socket_luxee_open,
-                                               site_socket_luxee_outer)
+                                               site_socket_luxee_outer,
+                                               site_socket_luxee_tasks)
 
 # Отметки «последний сохранённый номер» по диалогам: хэш на сайт.
 LUXEE_CHAT_MARKS = 'dating:luxee:chat:{site_id}'
@@ -158,6 +160,7 @@ class DatingSiteImportLuxee(DatingSiteImport):
         работает отметка.
         """
         inner = await site_socket_luxee_outer(sock, girls)
+        hidden = await _task_dialogs(sock)
 
         total, rows, why = 0, [], []
         for girl in girls:
@@ -166,6 +169,11 @@ class DatingSiteImportLuxee(DatingSiteImport):
             except DatingPanelFetchError as e:
                 why.append(f'{girl}: {e}')
                 continue
+
+            listed = {str(c.get('identity') or '') for c in channels}
+            channels += [{'identity': identity, 'lastActivity': '0'}
+                         for identity in sorted(hidden.get(str(girl), ()))
+                         if identity not in listed]
 
             for channel in channels:
                 identity = str(channel.get('identity') or '')
@@ -290,6 +298,37 @@ def _row(message: dict, inner: dict) -> dict | None:
             'text': site_import_luxee_text(message),
             'media': site_import_luxee_media(message),
             'when': _when(message.get('created'))}
+
+
+async def _task_dialogs(sock) -> dict:
+    """Диалоги из заданий Catch Up: `{её внутренний номер: {identity}}`.
+
+    ⚠⚠ Список диалогов (`cl_ch_all`) отдаёт **не все**: 12.12.2026 диалог
+    Vince → Stela (подмигивание, «😳», открытка) не приезжал в нём вовсе, даже
+    отбором по его номеру, а сообщения по номеру диалога читались. Панель же
+    поставила по нему задание Catch Up — и, пока задание висит, отправка
+    заперта кодом 485 всем девушкам агентства. Задание и есть знак «здесь его
+    реплика ждёт ответа», поэтому такие диалоги читаются сверх списка
+    (последняя активность неизвестна — `0`, то есть читать всегда; отметка
+    по-прежнему отсекает уже записанное).
+
+    ⚠ Очередь не спросилась — пусто: она только дополняет список.
+    """
+    try:
+        tasks = await site_socket_luxee_tasks(sock)
+    except DatingPanelFetchError as e:
+        logger_info(f'[dating] очередь Catch Up для забора не спросилась: {e}')
+
+        return {}
+
+    found = {}
+    for task in tasks:
+        girl = str(task.get('importUid') or '')
+        identity = str(task.get('channelIdentity') or '')
+        if girl and identity:
+            found.setdefault(girl, set()).add(identity)
+
+    return found
 
 
 def _when(created) -> str:
