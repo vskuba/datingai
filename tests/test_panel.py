@@ -313,6 +313,32 @@ class TestLoginHold:
 
         assert got == [3600, 7200, 14400, 28800, 57600, 86400, 86400, 86400]
 
+    async def test_site_sets_the_first_hold(self, panel_site):
+        """LadaDate: сайт лёг на две минуты — час без забора чата был бы пропусками."""
+        conn = panel.redis_conn_get()
+        got = []
+        for _ in range(3):
+            got.append(panel._login_hold(SITE, 300))
+            conn.delete(panel.PANEL_LOGIN_HOLD_KEY.format(id=SITE))
+
+        assert got == [300, 600, 1200]
+
+    async def test_keep_reads_the_first_hold_from_the_site(self, panel_site, monkeypatch):
+        async def _seconds(site_id, key):
+            return 300 if key == 'admin_login_hold' else 0
+
+        monkeypatch.setattr(panel, 'site_seconds', _seconds)
+        monkeypatch.setattr(panel, '_row', _row_with({'panel_state': _state()}))
+        monkeypatch.setattr(panel, 'http_heartbeat_check',
+                            _answer({'status': 'offline', 'error': 'не признала', 'ms': 1}))
+        monkeypatch.setattr(panel, 'panel_login',
+                            lambda site_id: _ok({'status': 'error', 'error': 'встал'}))
+
+        answer = await panel_keep(SITE)
+
+        assert 'через 5 мин' in answer['error']
+        assert 0 < panel._login_held(SITE) <= 300
+
     async def test_login_that_panel_does_not_accept_holds_too(self, panel_site,
                                                                monkeypatch):
         """Сценарий прошёл, а панель сессию не признала — тоже неудача."""

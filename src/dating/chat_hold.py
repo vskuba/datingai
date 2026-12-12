@@ -37,7 +37,7 @@ from src.dating.feed import feed_done, feed_write
 from src.dating.intention_round import (INTENTION_ROUND_TICK_SEC,
                                         intention_round_run)
 from src.dating.round import (round_loop, round_offset_loop,
-                              round_slot_due, round_slot_mark)
+                              round_slot_due, round_slot_mark, round_slot_release)
 from src.dating.favorite_mail_round import (
     FAVORITE_MAIL_ROUND_TICK_SEC, favorite_mail_round_run)
 from src.dating.panel_round import (PANEL_ROUND_TICK_SEC,
@@ -1234,6 +1234,12 @@ async def _chat_import_site_once(site_id: int) -> None:
     if result['status'] == 'error':
         logger_info(f"[dating] переписка сайта #{site_id} не забралась: "
                     f"{result['error']}")
+        # ⚠⚠ Первый удачный заход после отказа — **полный**: быстрый берёт строки
+        # моложе `CHAT_PANEL_NEW_SEC`, а за время отказа реплики старше него
+        # копятся. 12.12.2026 сессия панели LadaDate лежала час; его ответ
+        # из 07:41 быстрый заход в 07:59 не взял, доехал полным в 08:05 — и в
+        # 08:00 поверх него ушёл второй инвайт.
+        round_slot_release(CHAT_PANEL_FULL_KEY, site_id, 'полного забора переписки')
         feed_done(site_id, started, 'warn',
                          f"Переписка не забралась: {result['error']}")
 

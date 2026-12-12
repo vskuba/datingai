@@ -290,9 +290,10 @@ async def panel_keep(site_id: int) -> dict:
 
     logger_info(f'[dating] панель сайта #{site_id} не признала вход — захожу сценарием')
 
+    first = await site_seconds(site_id, 'admin_login_hold')
     login = await panel_login(site_id)
     if login['status'] != 'ok':
-        hold = _login_hold(site_id)
+        hold = _login_hold(site_id, first)
 
         return {'status': 'error', 'ms': 0, 'logged_in': True,
                 'error': f"{login['error']}; следующий вход не раньше чем через "
@@ -304,7 +305,7 @@ async def panel_keep(site_id: int) -> dict:
     # рабочей до первой попытки что-нибудь сделать.
     after = await panel_check(site_id)
     if after['status'] != 'online':
-        _login_hold(site_id)
+        _login_hold(site_id, first)
 
     return {**after, 'logged_in': True}
 
@@ -493,19 +494,23 @@ def _login_held(site_id: int) -> int:
     return max(left, 0)
 
 
-def _login_hold(site_id: int) -> int:
+def _login_hold(site_id: int, first: int = PANEL_LOGIN_HOLD_FIRST) -> int:
     """Ставит придержку после неудачного входа; срок вдвое за каждую неудачу подряд.
+
+    Args:
+        first: срок первой неудачи, секунды — настройка сайта `admin_login_hold`.
 
     Returns:
         int: срок придержки, секунды.
     """
-    hold = PANEL_LOGIN_HOLD_FIRST
+    first = max(int(first or PANEL_LOGIN_HOLD_FIRST), 60)
+    hold = first
     try:
         conn = redis_conn_get()
         fails_key = PANEL_LOGIN_FAILS_KEY.format(id=int(site_id))
         fails = int(conn.incr(fails_key))
         conn.expire(fails_key, PANEL_LOGIN_HOLD_MAX * 2)
-        hold = min(PANEL_LOGIN_HOLD_FIRST * 2 ** min(fails - 1, 10), PANEL_LOGIN_HOLD_MAX)
+        hold = min(first * 2 ** min(fails - 1, 10), PANEL_LOGIN_HOLD_MAX)
         conn.set(PANEL_LOGIN_HOLD_KEY.format(id=int(site_id)), fails, ex=hold)
     except Exception as e:
         logger_info(f'[dating] придержка входа в панель #{site_id} не поставилась: {e}')
