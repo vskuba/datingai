@@ -264,6 +264,27 @@ class TestRowsReadAsOurs:
         assert mine['profile_id'] == 59 and len(his['sent_at']) == 19
 
 
+class TestEveryKindIsSaid:
+    """Сообщение без текста любого вида доезжает словом, а не выбрасывается.
+
+    ⚠⚠ 12.12.2026 открытка (тип 7) от Vince → Stela не легла в базу вовсе:
+    вида не было в словаре, пустой текст общий разбор выбросил. Панель же
+    завела по ней задание Catch Up и с 13:36 запирала кодом 485 отправку
+    всем девушкам агентства — Valentina не смогла ответить на подмигивание.
+    """
+
+    @pytest.mark.parametrize('kind, word', [
+        (3, '[wink]'), (4, '[gift]'), (5, '[gift]'), (6, '[gift request]'),
+        (7, '[postcard]'), (8, '[sticker]'), (9, '[photo]'), (10, '[video]'),
+        (11, '[letter]')])
+    def test_kind_has_a_word(self, kind, word):
+        assert site_import_luxee.site_import_luxee_text({'type': kind}) == word
+
+    def test_text_wins_over_kind(self):
+        assert site_import_luxee.site_import_luxee_text(
+            {'type': 7, 'body': 'Merry Christmas'}) == 'Merry Christmas'
+
+
 class TestRefusals:
     async def test_page_without_token_is_a_refusal(self, serve, monkeypatch):
         serve(_Server(1))
