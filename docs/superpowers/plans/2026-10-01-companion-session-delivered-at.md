@@ -13,7 +13,7 @@
 - **Два репозитория.** `~/PycharmProjects/RhapsodyAi` (сосед) и `~/PycharmProjects/DatingAi` (панель). Коммиты раздельные, пути в задачах даны от корня своего репозитория.
 - **Порядок выкладки — три шага:** задачи 1–3 (сосед) → задачи 4–8 (панель) → задача 9 (сосед, включение отбора). Нарушение порядка оставляет агента без истории по всем новым репликам.
 - **Миграции не правят применённые.** Новый файл в `migrations/`, имя `<YYYYMMDDHHMMSS>_<что делаем>.sql`.
-- **Живой HTTP в тестах запрещён.** В обоих проектах стоит сторож на транспорте httpx (`.clacoto/core/http_/http_mock.py`), только заглушки.
+- **Живой HTTP в тестах запрещён.** В обоих проектах стоит сторож на транспорте httpx (`.clacoto/core/tools/web/http_/http_mock.py`), только заглушки.
 - **Докстринг обязателен** у каждой новой функции; префикс функции = namespace файла (`.clacoto/core/docs/code_rules.md`).
 - **`delivered_at` — `DATETIME NULL DEFAULT NULL`.** Никогда `NOT NULL DEFAULT CURRENT_TIMESTAMP`: `ALTER` проставил бы время миграции всем накопленным строкам.
 - Локальный MySQL соседа: `docker exec rhapsodyai-mysql-1 mysql -uroot -ppassword project`. Локальный MySQL панели: `docker exec dating_mysql mysql -uroot -ppassword dating`.

@@ -365,7 +365,7 @@ Looking for: A happy union is possible when two are self-sufficient…
 
 ⚠⚠ Ровно такое же правило уже стоит у `companion_bio` (1200 знаков) **своим куском
 кода**. Это второй случай, значит обрезка переезжает в общий слой одной функцией
-`.clacoto/core/text_/text_trim_lines.py`, и `companion_bio` начинает звать её. Два
+`.clacoto/core/tools/media/text_/text_trim_lines.py`, и `companion_bio` начинает звать её. Два
 правила «как резать текст» разошлись бы так же, как разошлись три копии процентов
 (`percent.py`): две клампили сами, третья соблюдала границы реестра.
 

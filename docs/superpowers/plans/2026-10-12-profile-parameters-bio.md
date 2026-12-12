@@ -50,7 +50,7 @@
 
 | Файл | Ответственность | Задача |
 |---|---|---|
-| `.clacoto/core/text_/text_trim_lines.py` | обрезка текста по границе строки | 1 |
+| `.clacoto/core/tools/media/text_/text_trim_lines.py` | обрезка текста по границе строки | 1 |
 | `src/dating/companion_bio.py` | переходит на общую обрезку | 1 |
 | `src/dating/profile_param.py` | **реестр** параметров: ключи, подписи, каркас, строки био | 2 |
 | `src/dating/agent.py` | `agent_bio` дописывает блок параметров | 3 |
@@ -73,7 +73,7 @@
 ### Task 1: Обрезка текста по границе строки — в общий слой
 
 **Files:**
-- Create: `.clacoto/core/text_/text_trim_lines.py`
+- Create: `.clacoto/core/tools/media/text_/text_trim_lines.py`
 - Modify: `src/dating/companion_bio.py:124-137`
 - Test: `tests/test_text_trim.py`
 
@@ -93,7 +93,7 @@
 ```python
 """Обрезка текста по границе строки: общая на био девушки и био собеседника.
 
-⚠ Функция живёт в общем слое (`.clacoto/core/text_/text_trim_lines.py`), а проверяется
+⚠ Функция живёт в общем слое (`.clacoto/core/tools/media/text_/text_trim_lines.py`), а проверяется
 отсюда: своей сюиты у общего слоя нет — его функции проверяют тесты проектов. Тот же
 приём, что у `test_text_emoji.py`.
 """
@@ -145,7 +145,7 @@ Expected: FAIL — `ModuleNotFoundError: No module named 'text_.text_trim_lines'
 
 - [ ] **Step 3: Написать функцию в общем слое**
 
-Создать `.clacoto/core/text_/text_trim_lines.py`:
+Создать `.clacoto/core/tools/media/text_/text_trim_lines.py`:
 
 ```python
 """Обрезка текста до предела — целыми строками, а не по знаку.

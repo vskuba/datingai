@@ -8,7 +8,7 @@
 **Architecture:** Всё считает сервер — новый домен-модуль `src/dating/mail_explain.py`
 теми же выражениями, что и круги; ручка отдаёт готовые вердикты, страница их
 расставляет. Попутно чинится счётчик «следующий заход через N»: три копии одной
-функции сводятся к одной в общем слое `.clacoto/core/round_/round_slot.py`.
+функции сводятся к одной в общем слое `.clacoto/core/tools/system/round_/round_slot.py`.
 
 **Tech Stack:** Python 3.11, FastAPI, aiomysql, Redis, pytest (asyncio), Jinja2,
 ванильный JS без сборки.
@@ -62,7 +62,7 @@
 
 | Файл | Ответственность | Задача |
 |---|---|---|
-| `.clacoto/core/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
+| `.clacoto/core/tools/system/round_/round_slot.py` | **создать** `round_slot_left` — сколько секунд до следующего захода | 1 |
 | `src/dating/favorite_mail_round.py` | `favorite_mail_round_next` → один вызов слоя | 2 |
 | `src/dating/invite_round.py` | `invite_round_next` → один вызов слоя | 2 |
 | `src/dating/reply_round.py` | **создать** `reply_round_next` | 2 |
@@ -81,7 +81,7 @@
 ### Task 1: `round_slot_left` в общем слое
 
 **Files:**
-- Modify: `.clacoto/core/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
+- Modify: `.clacoto/core/tools/system/round_/round_slot.py` (дописать после `round_slot_due`, около строки 118)
 
 **Interfaces:**
 - Produces: `round_slot_left(key: str, unit=None, what: str = '') -> int` — секунды
@@ -140,7 +140,7 @@ Expected: FAIL — `ImportError: cannot import name 'round_slot_left'`
 
 - [ ] **Step 4: Написать функцию**
 
-В `.clacoto/core/round_/round_slot.py`, сразу после `round_slot_due` (перед
+В `.clacoto/core/tools/system/round_/round_slot.py`, сразу после `round_slot_due` (перед
 `round_slot_mark`):
 
 ```python
@@ -2561,7 +2561,7 @@ docker restart dating_uvicorn              # Jinja кэширует шаблон
 
 Открыть «Профили → Фавориты → Диалоги», выбрать пару, снять два кадра: шапку как
 есть и шапку в **узкой** колонке (потянуть разделитель `.split-reply`). Кадр —
-`.clacoto/core/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
+`.clacoto/core/tools/web/web_/web_drive_page.py` либо вкладка «Тесты → E2E». Проверить
 глазами:
 
 1. значок стоит слева от «с ответами», а не посередине шапки;

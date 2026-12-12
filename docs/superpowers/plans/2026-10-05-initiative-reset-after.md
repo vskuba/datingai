@@ -14,7 +14,7 @@
 
 - Ветка работы: `initiative-reset-after` (создана, спека уже в ней коммитом `23dcc80`).
 - Прогон после каждой задачи: `pytest -m chat` (полминуты). Полная сюита — перед выкладкой.
-- Живого HTTP в тестах **нет никогда** (`.claude/docs/testing.md`, §1.2): сторож `.clacoto/core/http_/http_mock.py` стоит на транспорте httpx на весь прогон.
+- Живого HTTP в тестах **нет никогда** (`.claude/docs/testing.md`, §1.2): сторож `.clacoto/core/tools/web/http_/http_mock.py` стоит на транспорте httpx на весь прогон.
 - Анкета для теста — только фикстуры `girl` / `girl_make` из `tests/conftest.py`; своих `INSERT`/`DELETE` по анкете не писать.
 - Номер стендового сайта в тестах — `STAND_SITE = 999_343`, он уже объявлен в обоих файлах тестов.
 - ⚠ Флаги `chat_initiative_on` / `chat_initiative_send_on` у стендового сайта в базе **не поднимать**: ту же базу читает живой воркер в соседнем контейнере, и он пошёл бы писать настоящим людям. Подменять только `initiative_round._sites` (готовый помощник `_awake(monkeypatch)` в `tests/test_chat_initiative.py`).
