@@ -105,6 +105,14 @@ class DatingFavoriteMailGenerate(BaseModel):
                                                  'Ноль — от всех включённых')
 
 
+# Отказ старой вкладке: она не знает галочку «Отправить немедленно» и прислала бы
+# письмо без неё — в пул обычной очередью, хотя человек просил «сразу».
+FAVORITE_MAIL_MANUAL_STALE = ('Панель обновилась, а эта вкладка открыта до обновления: '
+                              'галочку «Отправить немедленно» она не передаёт. '
+                              'Перезагрузите страницу (Ctrl+F5) и отправьте снова — '
+                              'письмо не легло в пул.')
+
+
 class DatingFavoriteMailManual(BaseModel):
     """Письмо приставания, написанное руками: от кого, кому, текст и снимок."""
 
@@ -115,8 +123,16 @@ class DatingFavoriteMailManual(BaseModel):
     body: str = Field(..., min_length=1, max_length=20000, description='Текст письма')
     gallery_file_id: int = Field(0, ge=0, description='Снимок из public её '
                                  'галереи (`gallery_file.id`); ноль — без снимка')
-    immediate: bool = Field(False, description='Отправить сразу, мимо смен, паузы '
-                            'пары и очереди круга (галочка «Отправить немедленно»)')
+    # ⚠⚠ Без умолчания по смыслу: `None` значит «поле не прислали», и это **старая
+    # вкладка** — её JS писан до галочки, а разметку вкладки она подгружает свежую,
+    # то есть галочку человек видит и ставит, а запрос уходит без неё. 13.12.2026
+    # так письма анкет 41, 52, 54, 78 легли в пул обычной очередью и уходили кругом
+    # по одному в полминуты — «ушло одно, остальные висят». Отпечаток страницы
+    # (`page_build`) такую вкладку не ловит: он есть только в JS, загруженном после
+    # него. Новая страница шлёт поле всегда, `true` или `false`.
+    immediate: bool | None = Field(None, description='Отправить сразу, мимо смен, '
+                                   'паузы пары и очереди круга (галочка «Отправить '
+                                   'немедленно»); обязателен — без него отказ 409')
 
 
 @router.get('', include_in_schema=False)
@@ -835,6 +851,10 @@ async def favorite_mail_manual_post(payload: DatingFavoriteMailManual,
             словами, которыми подбор адресатов (`/recipients`) запретил их
             выбирать. Снимок негоден, пустой текст, спящая анкета — те же 409.
     """
+    if payload.immediate is None:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT,
+                            detail=FAVORITE_MAIL_MANUAL_STALE)
+
     try:
         mail_ids = await favorite_mail_manual(int(payload.profile_id), payload.uids,
                                               payload.body,

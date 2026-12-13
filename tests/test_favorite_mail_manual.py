@@ -259,12 +259,14 @@ async def test_routes(auth_client, online_girl, someone):
     closed = await someone(f'man-{uuid.uuid4().hex[:8]}', 'Benoit', closed=True)
 
     ok = await auth_client.post('/api/dating/favorite-mail/manual', json={
-        'profile_id': online_girl, 'uids': [uid], 'body': 'Hi there'})
+        'profile_id': online_girl, 'uids': [uid], 'body': 'Hi there',
+        'immediate': False})
     assert ok.status_code == 200, ok.text
     assert [one['status'] for one in ok.json()['result']] == ['draft']
 
     bad = await auth_client.post('/api/dating/favorite-mail/manual', json={
-        'profile_id': online_girl, 'uids': ['nobody'], 'body': 'Hi'})
+        'profile_id': online_girl, 'uids': ['nobody'], 'body': 'Hi',
+        'immediate': False})
     assert bad.status_code == 409
     assert 'nobody — не в избранных' in bad.json()['detail']
 
@@ -364,7 +366,25 @@ class TestSendRightAway:
 
         got = await route.favorite_mail_manual_post(
             route.DatingFavoriteMailManual(profile_id=online_girl, uids=[uid],
-                                           body='Hi there'), user=None)
+                                           body='Hi there', immediate=False), user=None)
 
         assert [one['status'] for one in got['result']] == ['draft']
         assert 'sent' not in got
+
+
+async def test_an_old_tab_is_refused(auth_client, online_girl):
+    """Вкладка, открытая до галочки, шлёт запрос **без** поля `immediate`: её JS
+    галочку не знает, хотя разметка вкладки свежая и галочка на экране стоит.
+    Такое письмо легло бы в пул обычной очередью при «Отправить немедленно» —
+    13.12.2026 так и было. Отказ словами, в пул ничего не ложится."""
+    uid = f'man-{uuid.uuid4().hex[:8]}'
+    await _star(online_girl, uid)
+
+    got = await auth_client.post('/api/dating/favorite-mail/manual', json={
+        'profile_id': online_girl, 'uids': [uid], 'body': 'Hi there'})
+
+    assert got.status_code == 409, got.text
+    assert 'Перезагрузите страницу' in got.json()['detail']
+    rows, _ = await _sql('SELECT id FROM favorite_mail WHERE profile_id = %s',
+                         (online_girl,))
+    assert rows == []
