@@ -422,6 +422,18 @@ class TestBothSidesShareOneRule:
                 in message_twin_absent('out'))
 
 
+class TestTheLateCopyIsStillOurs:
+    """Журнал сайта может отдать нашу реплику позже минуты: 13.12.2026 LadaDate
+    отдал «My nipples already hard…» через 62 с, уже после его «Sure». При окне
+    в 60 с копия легла «репликой оператора», пара выглядела отвеченной — и его
+    реплика висела без ответа."""
+
+    def test_the_window_covers_a_minute_late_copy(self):
+        from src.dating.message_twin import MESSAGE_TWIN_WINDOW_OUT
+
+        assert MESSAGE_TWIN_WINDOW_OUT >= 120
+
+
 class TestTheClocksMayDisagree:
     """⚠⚠ Время у строк разное по природе, и точная секунда как ключ не годится.
 
@@ -954,13 +966,22 @@ class TestThePhotoGiftIsTwin:
         """
         profile_id, uid = pair
 
-        await self._ours_photo(profile_id, uid, 'gift', '2026-12-08 06:00:00')
+        from datetime import datetime, timedelta
+
+        from src.dating.message_twin import MESSAGE_TWIN_WINDOW_OUT
+
+        base = datetime(2026, 12, 8, 6, 0, 0)
+
+        def at(sec):
+            return (base + timedelta(seconds=sec)).strftime('%Y-%m-%d %H:%M:%S')
+
+        await self._ours_photo(profile_id, uid, 'gift', at(0))
         inside = await chat_panel_save(
-            [_row(profile_id, uid, self.PHOTO, 'panel:81', '2026-12-08 06:00:59')])
+            [_row(profile_id, uid, self.PHOTO, 'panel:81', at(MESSAGE_TWIN_WINDOW_OUT - 1))])
         assert inside['added'] == 0
 
         outside = await chat_panel_save(
-            [_row(profile_id, uid, self.PHOTO, 'panel:82', '2026-12-08 06:01:01')])
+            [_row(profile_id, uid, self.PHOTO, 'panel:82', at(MESSAGE_TWIN_WINDOW_OUT + 1))])
         assert outside['added'] == 1, 'окно шире общего допуска'
 
     async def test_the_incoming_photo_line_is_kept(self, pair):
