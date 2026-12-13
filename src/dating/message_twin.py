@@ -250,6 +250,11 @@ MESSAGE_TWIN_SKELETON_PANEL = ("REPLACE(REGEXP_REPLACE({}, '[^[:alnum:]\\\\x{{FF
                                f" {MESSAGE_TWIN_REPLACEMENT}, '_')")
 
 
+# Перенос строки — через `CHAR(... USING utf8mb4)`, как и заменитель выше:
+# голый `CHAR(10)` приезжает двоичным и роняет сравнение смешением сопоставлений.
+MESSAGE_TWIN_NEWLINE = 'CHAR(10 USING utf8mb4)'
+
+
 def message_twin_clean(expr: str) -> str:
     """Скелет текста: только буквы и цифры.
 
@@ -280,7 +285,7 @@ def message_twin_same(ours: str, theirs: str) -> str:
     строку новой, а страница спрятала бы её как двойника, и реплика пропала бы
     с экрана совсем.
 
-    ⚠ `ours` подставляется дважды, `theirs` — пять раз. Порядок значений для
+    ⚠ `ours` подставляется четырежды, `theirs` — пять раз. Порядок значений для
     вставки собирает `message_twin_absent_args`, чтобы счёт не жил у
     вызывающего комментарием.
     """
@@ -292,6 +297,7 @@ def message_twin_same(ours: str, theirs: str) -> str:
     # нет ни `%`, ни `\\` — скелет оставляет только буквы и цифры, — поэтому
     # `LIKE` по нему ничего лишнего не толкует.
     mask = MESSAGE_TWIN_SKELETON_PANEL.format(str(theirs))
+    first_line = f'SUBSTRING_INDEX({ours}, {MESSAGE_TWIN_NEWLINE}, 1)'
 
     return (
         # ⚠ Пустой остаток скелетом не сравнивается: реплика из одних знаков
@@ -301,7 +307,15 @@ def message_twin_same(ours: str, theirs: str) -> str:
         # См. шапку модуля.
         f' AND ({mine} LIKE {mask}'
         f'      OR (CHAR_LENGTH({theirs}) >= {MESSAGE_TWIN_PANEL_CUT_SEEN}'
-        f'          AND LEFT({mine}, CHAR_LENGTH({mask})) LIKE {mask})))'
+        f'          AND LEFT({mine}, CHAR_LENGTH({mask})) LIKE {mask})'
+        # ⚠⚠ …либо панель привезла **только первый абзац**: у нашей реплики
+        # из нескольких абзацев журнал LadaDate обрывает текст на первом
+        # переносе строки — не на 256 знаках. Elena → Stevador 13.12.2026:
+        # наши 382 знака, панельные 252 ровно до «\n\n», и обещанное фото
+        # стояло в окне дважды. Сравнивается первая строка нашего текста —
+        # тем же скелетом, что и всё остальное.
+        f'      OR (LOCATE({MESSAGE_TWIN_NEWLINE}, {ours}) > 0'
+        f'          AND {message_twin_clean(first_line)} LIKE {mask})))'
         # ⚠⚠⚠ …а **точным текстом**. Без этой ветки реплика из одних знаков
         # («:)», «?», «...») близнеца не находила никогда: импорт заводил её
         # отражение второй строкой, показ его не прятал. Kateryna → Alma

@@ -992,3 +992,57 @@ class TestThePhotoGiftIsTwin:
         ])
 
         assert got['added'] == 3, 'заглушка стала сравниваться по-старому'
+
+
+class TestThePanelKeepsTheFirstParagraph:
+    """⚠⚠ Журнал LadaDate обрывает многоабзацную реплику на первом переносе
+    строки, а не на 256 знаках. Elena → Stevador 13.12.2026: наши 382 знака,
+    панельные 252 ровно до «\\n\\n» — обещанное фото стояло в окне дважды."""
+
+    FIRST = ("Okay here it is... I've been building up the courage to send this one "
+             "and honestly you've got me a little nervous.")
+    OURS = FIRST + "\n\n So tell me, what's the first thing that caught your eye?"
+
+    async def test_the_first_paragraph_is_a_twin(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-13 10:30:45'
+
+        ours = await _put(profile_id, uid, self.OURS, 'ulid-par', 'http', at)
+        await _put(profile_id, uid, self.FIRST, 'panel:par1', 'panel', at)
+
+        seen = await _seen(profile_id, uid)
+
+        assert len(seen) == 1, f'первый абзац показан отдельной строкой: {seen}'
+        assert seen[0]['id'] == ours
+
+    async def test_the_import_skips_the_first_paragraph(self, pair):
+        profile_id, uid = pair
+        at = '2026-12-13 10:30:45'
+
+        await _put(profile_id, uid, self.OURS, 'ulid-par', 'http', at)
+
+        got = await chat_panel_save([_row(profile_id, uid, self.FIRST,
+                                          'panel:par1', at)])
+
+        assert got['added'] == 0, 'импорт завёл первый абзац близнецом'
+
+    async def test_a_short_start_of_a_single_line_still_stays(self, pair):
+        """Без переноса правило прежнее: «Ok» не съедает «Ok, let us meet»."""
+        profile_id, uid = pair
+        at = '2026-12-13 10:30:45'
+
+        await _put(profile_id, uid, 'Ok, let us meet tomorrow', 'ulid-1', 'http', at)
+        await _put(profile_id, uid, 'Ok', 'panel:1', 'panel', at)
+
+        assert len(await _seen(profile_id, uid)) == 2
+
+    async def test_a_partial_first_line_is_not_a_twin(self, pair):
+        """Начало первой строки — ещё не первая строка целиком."""
+        profile_id, uid = pair
+        at = '2026-12-13 10:30:45'
+
+        await _put(profile_id, uid, 'Ok, let us meet tomorrow\n\nsee you', 'ulid-1',
+                   'http', at)
+        await _put(profile_id, uid, 'Ok', 'panel:1', 'panel', at)
+
+        assert len(await _seen(profile_id, uid)) == 2
