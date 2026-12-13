@@ -138,6 +138,10 @@ class _Grid(HTMLParser):
         self._p_class = ''
         self._in_p = False
         self._in_link = False
+        # Фото последней ячейки **без** номера: с 13.12.2026 сайт кладёт снимок
+        # в соседнюю ячейку (`div.img_N`), а в ячейке с `p.gal_id` остаётся
+        # только значок статуса — см. `handle_endtag`.
+        self._prev_photo = ''
 
     def parse(self, html: str) -> list[dict]:
         self.feed(html)
@@ -208,5 +212,14 @@ class _Grid(HTMLParser):
         elif tag == 'td':
             # Ячейка счёт только по наличию `p.gal_id` — признаку карточки.
             if self._td['number']:
+                # ⚠⚠ Своего фото нет (лишь значок статуса) — берём снимок
+                # соседней ячейки без номера: 13.12.2026 сайт разнёс карточку
+                # на две ячейки, и лента «Все онлайн» стояла 61 одинаковым
+                # зелёным значком `online.png` вместо лиц.
+                if _photo_rank(self._td['photo']) and self._prev_photo:
+                    self._td['photo'] = self._prev_photo
+                self._prev_photo = ''
                 self.rows.append(self._td)
+            elif self._td['photo'] and not PHOTO_ICON.search(self._td['photo']):
+                self._prev_photo = self._td['photo']
             self._td = None

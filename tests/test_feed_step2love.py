@@ -151,6 +151,38 @@ class TestTheGridIsParsed:
         assert feed.page_rows(page)[0]['photo'] == '/uploades/photos/a5.png'
 
 
+class TestThePhotoInTheNeighbourCell:
+    """⚠⚠ 13.12.2026 сайт разнёс карточку: снимок — в соседней ячейке
+    (`div.img_N`), в ячейке с `p.gal_id` — только значок `online.png`. Лента
+    «Все онлайн» стояла 61 одинаковым зелёным значком вместо лиц."""
+
+    PAGE = ('<table><tr><td><table><tr>'
+            '<td valign="top"><div class="img_7"><a href="/profile/7/">'
+            '<img src="/uploades/photos/p7.jpg" class="sr_my_img avatar"></a></div></td>'
+            '<td><p class="gal_name"><a href="/profile/7/">Tom</a></p>'
+            '<p class="gal_id">(ID: 7)</p>'
+            '<p style="x"><img src="https://mystep2love.com/templates/m/vi/online.png"></p>'
+            '</td></tr></table></td>'
+            '<td><table><tr>'
+            '<td valign="top"><div class="img_8"><a href="/profile/8/">'
+            '<img src="/uploades/photos/default_1.gif"></a></div></td>'
+            '<td><p class="gal_name"><a href="/profile/8/">Ann</a></p>'
+            '<p class="gal_id">(ID: 8)</p>'
+            '<p><img src="https://mystep2love.com/templates/m/vi/online.png"></p>'
+            '</td></tr></table></td></tr></table>')
+
+    def test_the_card_takes_the_neighbour_photo(self, feed):
+        rows = {row['number']: row for row in feed.page_rows(self.PAGE)}
+
+        assert rows['(ID: 7)']['photo'] == '/uploades/photos/p7.jpg'
+        assert rows['(ID: 7)']['status_class'].endswith('online.png')
+
+    def test_a_stub_photo_still_beats_the_status_icon(self, feed):
+        rows = {row['number']: row for row in feed.page_rows(self.PAGE)}
+
+        assert rows['(ID: 8)']['photo'] == '/uploades/photos/default_1.gif'
+
+
 class TestTheOnlineFeed:
     async def test_the_pages_walk_until_the_first_empty_one(self, monkeypatch,
                                                             feed):
