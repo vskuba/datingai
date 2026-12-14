@@ -125,6 +125,24 @@ class TestFields:
 
         assert rows[0]['sent_at'] == '2026-09-01 13:11:28'
 
+    def test_time_without_seconds_is_read(self):
+        """LadaDate с 13.12.2026 пишет время без секунд. Прежде такая строка
+        ложилась временем импорта, и копия нашей реплики, привезённая через
+        пять минут, не узнавалась близнецом (Yulia → Pierre, 14.12.2026)."""
+        rows = chat_panel_rows(_extract(_row(**{'when': '2026-09-01 13:11'})), PROFILES)
+
+        assert rows[0]['sent_at'] == '2026-09-01 13:11:59'
+
+    def test_time_without_seconds_is_never_later_than_now(self, monkeypatch):
+        """Конец минуты — но не позже «сейчас»: текущая минута ещё не кончилась."""
+        from datetime import datetime
+
+        monkeypatch.setattr(chat_panel, 'datetime_utc_now',
+                            lambda: datetime(2026, 9, 1, 13, 11, 20))
+        rows = chat_panel_rows(_extract(_row(**{'when': '2026-09-01 13:11'})), PROFILES)
+
+        assert rows[0]['sent_at'] == '2026-09-01 13:11:20'
+
     def test_unreadable_time_does_not_lose_the_message(self):
         """Формат даты сменился — сообщение всё равно наше. Запись ляжет со
         временем импорта: потерять её хуже, чем показать не тем часом."""
