@@ -184,9 +184,22 @@ class TestFollowUpsHaveALimit:
         """Сразу после нашего ответа висит прежнее «ответь» — его не пропускаем."""
         skipped = self._wire(monkeypatch)
         await _said(girl, 'u-s', ago_min=5, direction='in')
-        await _said(girl, 'u-s', ago_min=2, direction='out')
+        await _said(girl, 'u-s', ago_min=1, direction='out')
 
         assert await self._trim(girl, ['u-s']) == {'u-s'} and skipped == []
+
+    async def test_early_follow_up_task_is_skipped_at_once(self, monkeypatch, girl):
+        """⚠⚠ «Напиши повторно» через 8 минут — пропуск сразу, а не на десятой.
+
+        14.12.2026: панель завела задание через 8 минут после нашей инициативы,
+        круг ждал десятую, и 485 запер ответ другой анкете на «[wink]».
+        """
+        skipped = self._wire(monkeypatch)
+        await _said(girl, 'u-8', ago_min=500, direction='in')
+        await _said(girl, 'u-8', ago_min=8, direction='out')
+
+        assert await self._trim(girl, ['u-8']) == set()
+        assert skipped == ['u-8'], 'задание держит замок 485 на всю учётку'
 
     async def test_his_word_is_not_a_follow_up(self, monkeypatch, girl):
         skipped = self._wire(monkeypatch)

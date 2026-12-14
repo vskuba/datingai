@@ -99,6 +99,15 @@ ANSWER_RETRY_SEC = 300
 # реплика — Kateryna → Specialted, 21.11.2026, шесть реплик из двенадцати.
 ANSWER_FOLLOWUP_AFTER_SEC = 600
 
+# Сколько после **нашей** реплики задание Catch Up ещё считается прежним
+# «ответь», которое панель вот-вот снимет сама (`_required_trim`). Дольше —
+# это «напиши повторно», и раз повтор не пишем, задание пропускается сразу.
+# ⚠⚠ Прежде здесь стояли те же десять минут, что у повтора, а панель заводит
+# «напиши повторно» уже через ~8: задание висело до десятой и запирало
+# отправку (485) **всем** анкетам учётки — 14.12.2026 дважды ответ на «[wink]»
+# не ушёл, и вместо агента писал оператор (Yekaterina → Floyd, Kateryna → Bg).
+ANSWER_CATCHUP_STALE_SEC = 120
+
 # Потолок повторов подряд по заданию «напиши повторно» и пауза между ними —
 # настройки сайта (`_required_trim`). Сверх них задание пропускается.
 ANSWER_FOLLOWUPS_SETTING = 'chat_catchup_followups'
@@ -1223,10 +1232,13 @@ async def _required_trim(profile: dict, presence: dict, required: set) -> set:
 
     for uid in sorted(required):
         state = await _followup_state(int(profile['id']), uid)
-        # ⚠ Первые минуты после нашей реплики в очереди ещё висит **прежнее**
+        # ⚠ Первые секунды после нашей реплики в очереди ещё висит **прежнее**
         # задание «ответь» — панель снимает его не мгновенно. Пропускать его
         # незачем: повтор в это время и так не пишется (`_waiting_find`).
-        if not state['ours_last'] or state['quiet_sec'] < ANSWER_FOLLOWUP_AFTER_SEC:
+        # ⚠⚠ Окно — `ANSWER_CATCHUP_STALE_SEC`, а не десять минут повтора:
+        # «напиши повторно» панель заводит уже через ~8 минут, и всё ожидание
+        # до десятой держало замок 485 на **все** анкеты учётки.
+        if not state['ours_last'] or state['quiet_sec'] < ANSWER_CATCHUP_STALE_SEC:
             continue
 
         if state['followups'] < cap and state['quiet_sec'] >= gap:
