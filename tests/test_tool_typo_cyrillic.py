@@ -108,7 +108,7 @@ class TestTheAllowMark:
         got = _found(tmp_path, "link = row.get('ссылка')  # cyrillic-key:")
 
         assert len(got) == 1
-        assert 'без причины' in got[0]['hint']
+        assert 'without a reason' in got[0]['hint']
 
     def test_the_mark_covers_the_whole_dict_from_its_opening_line(self, tmp_path):
         got = _found(tmp_path, """

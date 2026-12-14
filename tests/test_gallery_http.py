@@ -314,7 +314,7 @@ async def test_login_page_instead_of_bytes_is_a_refusal(tree, girl):
         await gallery_image(girl[0], 'file-1', w=400, user=None)
 
     assert refused.value.status_code == 502
-    assert 'вход' in refused.value.detail
+    assert 'login' in refused.value.detail
 
 
 async def test_edit_marks_the_row_as_touched(tree, girl):

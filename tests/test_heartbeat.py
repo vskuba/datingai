@@ -279,7 +279,7 @@ class TestAliveMark:
             await client.aclose()
 
         assert got['status'] == 'offline'
-        assert 'повторный логин' in got['error']
+        assert 're-login' in got['error']
 
     async def test_unreachable_site_is_error_not_offline(self, site):
         """⚠ `error` и `offline` — разные исходы, и путать их дорого.

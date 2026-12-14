@@ -281,7 +281,7 @@ class TestNothingGoesOutside:
         import httpx
 
         async with httpx.AsyncClient(timeout=5) as client:
-            with pytest.raises(AssertionError, match='полез наружу'):
+            with pytest.raises(AssertionError, match='went outside over HTTP'):
                 await client.get('https://ladadate.com/api/auth/login')
 
     def test_a_sync_call_is_refused_too(self):
@@ -289,7 +289,7 @@ class TestNothingGoesOutside:
         import httpx
 
         with httpx.Client(timeout=5) as client:
-            with pytest.raises(AssertionError, match='полез наружу'):
+            with pytest.raises(AssertionError, match='went outside over HTTP'):
                 client.get('https://ladadate.com/')
 
     @pytest.mark.asyncio
@@ -301,7 +301,7 @@ class TestNothingGoesOutside:
         """
         import websockets
 
-        with pytest.raises(AssertionError, match='полез наружу'):
+        with pytest.raises(AssertionError, match='went outside over HTTP'):
             await websockets.connect('wss://ladadate.com/chat')
 
     @pytest.mark.asyncio

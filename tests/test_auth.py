@@ -35,9 +35,9 @@ class TestAuth:
         assert response.status_code == 401
 
     @pytest.mark.parametrize('payload,expected', [
-        ({'username': 'admin', 'password': ''}, 'пароль'),
-        ({'username': 'admin'}, 'пароль'),
-        ({}, 'логин'),
+        ({'username': 'admin', 'password': ''}, 'password'),
+        ({'username': 'admin'}, 'password'),
+        ({}, 'login'),
     ])
     async def test_validation_is_human_readable(self, client, payload, expected):
         """Пустое поле объясняется словами, а не списком объектов pydantic.
