@@ -19,6 +19,7 @@ from datetime_.datetime_ import datetime_utc_now
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.cronjob.cronjob import cronjob_last
+from src.dating.gallery_index import gallery_index_intim_groups
 from src.dating.json_column import json_column_list
 
 # Группа, которую показываем первой. Остальные — по алфавиту следом.
@@ -178,6 +179,59 @@ async def gallery_round_when() -> dict:
 
     return {'last_at': was.isoformat(), 'next_at': next_at.isoformat(),
             'late': late, 'every_sec': every}
+
+
+async def gallery_intim_counts(profiles: dict[int, int]) -> dict[int, dict]:
+    """Сколько снимков анкет лежит в **интимных** папках и сколько из них разобрано.
+
+    Args:
+        profiles: `{номер анкеты: номер сайта}` — сайт решает, какие папки интимные.
+
+    Returns:
+        `{номер анкеты: {'intim': N, 'intim_described': M}}`; анкеты без интимных
+        снимков в ответе нет. Публичное вызывающий считает вычитанием из общего.
+
+    ⚠⚠ Группа файла — **тем же правилом**, что у отбора обещанного фото
+    (`gallery_group_of`, последняя папка над файлом, против настройки сайта
+    `gallery_intim_folders`): чипс списка обязан делить снимки ровно так, как
+    их делит отправка. Поэтому SQL отдаёт только **папку** файла (их у анкеты
+    единицы), а группу из неё считает Python — правило в запросе было бы второй
+    его записью.
+
+    ⚠ Видимое (`is_gone = 0`) — как и общий счёт рядом.
+    """
+    ids = [int(one) for one in profiles if int(one or 0)]
+    if not ids:
+        return {}
+
+    intim_of: dict[int, tuple] = {}
+    for site_id in set(profiles.values()):
+        intim_of[int(site_id)] = await gallery_index_intim_groups(int(site_id))
+    if not any(intim_of.values()):
+        return {}
+
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'SELECT profile_id,'
+            '       LEFT(path, CHAR_LENGTH(path) - CHAR_LENGTH(SUBSTRING_INDEX(path, %s, -1)))'
+            '         AS dir,'
+            '       COUNT(*) AS n, SUM(described_at IS NOT NULL) AS d'
+            '  FROM gallery_file'
+            f' WHERE is_gone = 0 AND profile_id IN ({", ".join(["%s"] * len(ids))})'
+            ' GROUP BY profile_id, dir',
+            tuple(['/'] + ids))
+        rows = await db.fetchall() or []
+
+    out: dict[int, dict] = {}
+    for row in rows:
+        names = intim_of.get(int(profiles.get(int(row['profile_id'])) or 0)) or ()
+        if gallery_group_of(f"{row['dir'] or ''}file").lower() not in names:
+            continue
+        got = out.setdefault(int(row['profile_id']), {'intim': 0, 'intim_described': 0})
+        got['intim'] += int(row['n'] or 0)
+        got['intim_described'] += int(row['d'] or 0)
+
+    return out
 
 
 def gallery_group_of(path: str) -> str:

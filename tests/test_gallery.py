@@ -20,7 +20,7 @@ import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
 
-from src.dating.gallery import gallery_folder_name, gallery_view
+from src.dating.gallery import gallery_folder_name, gallery_intim_counts, gallery_view
 from src.uvicorn.routers.dating.profile_ import profile_delete
 
 pytestmark = pytest.mark.profile
@@ -149,3 +149,62 @@ async def test_tags_arrive_as_list(girl):
     got = await gallery_view(girl['id'])
 
     assert got['groups'][0]['files'][0]['tags'] == ['lace', 'indoor']
+
+
+class TestTheListSplitsPublicAndIntim:
+    """⚠⚠ Чипс списка делит галерею по настройке сайта «Интимные папки» (15.12.2026).
+
+    Правило то же, что у отбора обещанного фото: последняя папка над файлом
+    против `gallery_intim_folders`.
+    """
+
+    @pytest.fixture
+    async def intim_setting(self):
+        async def _set(value: str):
+            async with mysql_get_db_async() as db:
+                await db.execute(
+                    'UPDATE site SET settings = JSON_SET('
+                    ' COALESCE(settings, JSON_OBJECT()), %s, %s) WHERE site_id = %s',
+                    ('$.gallery_intim_folders', value, STAND_SITE))
+                await db.connection.commit()
+
+        yield _set
+
+        async with mysql_get_db_async() as db:
+            await db.execute('UPDATE site SET settings = JSON_REMOVE(settings, %s)'
+                             ' WHERE site_id = %s',
+                             ('$.gallery_intim_folders', STAND_SITE))
+            await db.connection.commit()
+
+    async def test_intim_files_are_counted_apart(self, girl, intim_setting):
+        await intim_setting('intim')
+        await _put(girl['id'], [('a', 'photo/public/a.png', 'image', 0),
+                                ('b', 'photo/public/b.png', 'image', 0),
+                                ('c', 'photo/intim/c.png', 'image', 0),
+                                ('d', 'photo/intim/d.png', 'image', 1)])  # погашен
+        async with mysql_get_db_async() as db:
+            await db.execute('UPDATE gallery_file SET described_at = NOW()'
+                             " WHERE profile_id = %s AND file_id = 'c'", (girl['id'],))
+            await db.connection.commit()
+
+        got = await gallery_intim_counts({girl['id']: STAND_SITE})
+
+        assert got == {girl['id']: {'intim': 1, 'intim_described': 1}}
+
+    async def test_no_intim_setting_counts_nothing(self, girl, intim_setting):
+        """Сайт без интимных папок — второго ряда нет, папка `intim` не угадывается."""
+        await _put(girl['id'], [('c', 'photo/intim/c.png', 'image', 0)])
+
+        assert await gallery_intim_counts({girl['id']: STAND_SITE}) == {}
+
+    async def test_the_list_carries_both_numbers(self, girl, intim_setting, auth_client):
+        """⚠ Поля объявлены в модели ответа — иначе страница их не увидит, молча."""
+        await intim_setting('intim')
+        await _put(girl['id'], [('a', 'photo/public/a.png', 'image', 0),
+                                ('c', 'photo/intim/c.png', 'image', 0)])
+
+        rows = (await auth_client.get('/api/dating/profile',
+                                      params={'site_id': STAND_SITE})).json()['result']
+        row = next(one for one in rows if one['id'] == girl['id'])
+
+        assert (row['gallery'], row['gallery_intim']) == (2, 1)

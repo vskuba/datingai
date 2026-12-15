@@ -503,7 +503,7 @@
             text-transform: uppercase; letter-spacing: .03em;
         }
 
-        /* Галерея строкой списка: `gallery: 12/40`.
+        /* Галерея строкой списка: `public: 12/40` (и ряд `intim` под ним).
 
            ⚠ Моноширинный, и это не вкусовщина: числа в соседних строках
            встают друг под другом, и «у кого больше» читается взглядом сверху
@@ -544,6 +544,19 @@
            и значки расползлись бы по строке. */
         .prof-off + .prof-photo { margin-left: 4px; }
         .prof-photo + .prof-gallery { margin-left: 4px; }
+        .prof-photo + .prof-gallery-rows { margin-left: 4px; }
+
+        /* Галерея двумя рядами (15.12.2026): сверху публичные папки, снизу
+           интимные — по настройкам сайта «Публичные папки» и «Интимные папки».
+           ⚠ Ряды выровнены по правому краю: числа соседних строк списка встают
+           друг под другом, как и у одного чипса прежде. */
+        .prof-gallery-rows {
+            flex: 0 0 auto; display: inline-flex; flex-direction: column;
+            align-items: flex-end; gap: 2px;
+        }
+        .prof-gallery-rows .prof-gallery { margin-left: 0; }
+        .prof-gallery.intim { background: #fce7f3; color: #9d174d; }
+        .prof-gallery.intim.done { background: #fbcfe8; color: #831843; }
 
         /* Профиль с сайта и собеседницы (`.card*`, `.contact*`, `.msg*`, `.need`)
            переехали в `dating_page.css`: тот же чат показывает вкладка «Чат» на
@@ -857,7 +870,8 @@
             || String(row.note || '').toLowerCase().includes(q);
     }
 
-    // Галерея строкой списка: `gallery: 12/40` — разобрано из всего.
+    // Галерея строкой списка двумя рядами: `public: 12/40` и `🔞 intim: 3/9` —
+    // разобрано из всего, по папкам настроек сайта.
     //
     // ⚠⚠ Показывается **только у анкет с галереей**: ноль у остальных означал бы
     // столбец нулей на девятнадцать строк, в котором четыре нужных числа
@@ -890,17 +904,37 @@
         if (!all) return '';
 
         const done = Number(row.gallery_described || 0);
-        // ⚠ «1 снимков» в подсказке — мелочь, которую видно каждому: у анкеты с
-        // одной фотографией она и показывалась. Склонение здесь же, своё: ради
-        // одной строки общий склонятор не заводим, а разойтись ему не с чем.
+        const intim = Number(row.gallery_intim || 0);
+        const intimDone = Number(row.gallery_intim_described || 0);
+        // ⚠ Публичное — **вычитанием**: сервер делит галерею тем же правилом,
+        // что отбор обещанного фото (`gallery_intim_counts`), и отдаёт только
+        // интимную часть; вторая арифметика здесь разошлась бы с ним.
+        const pub = all - intim;
+        const pubDone = done - intimDone;
+
+        // Второй ряд — только когда интимные снимки есть: у сайта без интимных
+        // папок строка «intim: 0/0» стояла бы у каждой анкеты и ничего не значила.
+        const rows = [chip('public', '', pubDone, pub)];
+        if (intim) rows.push(chip('\u{1F51E} intim', ' intim', intimDone, intim));
+
+        return `<span class="prof-gallery-rows">${rows.join('')}</span>`;
+    }
+
+    // Один ряд чипса: `public: 12/40` — разобрано моделью из снимков в индексе.
+    //
+    // ⚠ «1 снимков» в подсказке — мелочь, которую видно каждому: у анкеты с
+    // одной фотографией она и показывалась. Склонение здесь же, своё: ради
+    // одной строки общий склонятор не заводим, а разойтись ему не с чем.
+    function chip(label, cls, done, all) {
         const tail = all === 1 ? 'photo' : 'photos';
+        const name = cls ? 'Intimate folders' : 'Public folders';
         const title = done === all
-            ? `Gallery: ${all} ${tail}, all described by the model`
-            : `Gallery: ${all} ${tail}, ${done} described;`
+            ? `${name}: ${all} ${tail}, all described by the model`
+            : `${name}: ${all} ${tail}, ${done} described;`
               + ` ${all - done} still queued`;
 
-        return `<span class="prof-gallery${done === all ? ' done' : ''}"`
-            + ` title="${esc(title)}">gallery: ${done}/${all}</span>`;
+        return `<span class="prof-gallery${cls}${done === all ? ' done' : ''}"`
+            + ` title="${esc(title)}">${label}: ${done}/${all}</span>`;
     }
 
     // Сколько строк влезает в колонку. Меряем по уже нарисованной строке: её

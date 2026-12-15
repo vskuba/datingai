@@ -49,6 +49,7 @@ from src.dating.profile_param import profile_param_max
 from src.dating.site_snapshot import site_rows
 from src.mysql_.repository.profile_repository import DatingProfileRepository
 from src.dating.json_column import json_column_load
+from src.dating.gallery import gallery_intim_counts
 from src.dating.heartbeat import heartbeat_seen
 from src.dating.proxy import proxy_enabled
 from src.dating.schedule import SCHEDULE_DEFAULT, schedule_dump
@@ -163,6 +164,11 @@ class DatingProfileResponse(BaseModel):
     gallery: int = Field(0, description='Снимков в индексе галереи; 0 — галереи нет')
     gallery_described: int = Field(
         0, description='Из них разобрано моделью — описание и теги готовы')
+    # ⚠ Интимная часть галереи — для второго ряда чипса (15.12.2026); публичная
+    # строится вычитанием из двух чисел выше.
+    gallery_intim: int = Field(0, description='Из них в интимных папках сайта')
+    gallery_intim_described: int = Field(
+        0, description='Интимных, разобранных моделью')
     # ⚠⚠⚠ И этот флаг — **в модели**: поля, не объявленного здесь, страница не
     # увидит вовсе, и молча. Та же грабля, что уже стоила чипса `chat_on`.
     mail_photo_on: bool = Field(
@@ -319,6 +325,15 @@ async def profile_list(site_id: int = 0,
         # ⚠ Имя поля наружу прежнее — его читает страница («ID 643694» в
         # карточке и отбор в списке), — а источник один: ключ `id` карточки.
         row['site_uid'] = str(profile.get('id') or '')
+
+    # Галерея делится на публичную и интимную **по настройке сайта** — одним
+    # запросом на весь список (`gallery_intim_counts`), а не по анкете.
+    intim = await gallery_intim_counts({int(row['id']): int(row['site_id'] or 0)
+                                        for row in rows or [] if int(row.get('gallery') or 0)})
+    for row in rows or []:
+        got = intim.get(int(row['id'])) or {}
+        row['gallery_intim'] = int(got.get('intim') or 0)
+        row['gallery_intim_described'] = int(got.get('intim_described') or 0)
 
     # Выключатель выходов — свойство сайта, и спрашиваем мы его **по сайту**, а не
     # по строке: без `site_id` список идёт по всем сайтам сразу, и запрос на

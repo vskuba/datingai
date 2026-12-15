@@ -413,7 +413,7 @@ def test_the_badge_hides_when_there_are_no_photos(page):
     box = box[:box.index('// Сколько строк влезает')]
 
     assert "if (!all) return ''" in box, 'значок рисуется и при нулевой галерее'
-    assert 'gallery:' in box, 'в значке нет подписи, по которой его ищут глазами'
+    assert "chip('public'" in box, 'в значке нет подписи, по которой его ищут глазами'
 
 
 def test_the_badge_shows_described_out_of_total(page):
@@ -422,6 +422,8 @@ def test_the_badge_shows_described_out_of_total(page):
     box = box[:box.index('// Сколько строк влезает')]
 
     assert '${done}/${all}' in box, 'показывается не «разобрано из всего»'
+    assert 'row.gallery_intim' in box, 'интимный ряд не читается из строки'
+    assert 'all - intim' in box, 'публичный ряд считается не вычитанием из общего'
     assert 'row.gallery_described' in box, 'число разобранных не читается из строки'
 
 
