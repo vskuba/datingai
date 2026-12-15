@@ -858,7 +858,8 @@ async def _send_http_photo(client: httpx.AsyncClient, url: str, profile: dict,
 
     Поля — с живой страницы LadaDate (`chat-app.js`, POST `/chat-photo`): `id` —
     кому, `uid` — ключ загрузки (свежий на каждый снимок), `isPaid` — платная ли
-    отправка (настройка сайта `chat_photo_paid`; умолчание — бесплатно), `file` —
+    отправка (`photo['paid']`, иначе настройка сайта `chat_photo_paid`; умолчание —
+    бесплатно), `file` —
     сам файл (страница зовёт его `photo.jpg`, до 10 МБ, сайт сам режет до 1280px).
 
     Returns:
@@ -867,6 +868,10 @@ async def _send_http_photo(client: httpx.AsyncClient, url: str, profile: dict,
     """
     paid = str(await site_setting(int(profile.get('site_id') or 0),
                                   'chat_photo_paid')).strip()
+    # ⚠ Вызывающий вправе решить сам: интимное фото уходит **платным** всегда
+    # (`photo_intim.py`, владелец 15.12.2026), подарок — по настройке сайта.
+    if photo.get('paid') is not None:
+        paid = '1' if photo.get('paid') else '0'
     try:
         response = await client.post(url,
                                      data={'id': str(to_uid),

@@ -58,6 +58,7 @@ from src.dating.companion_gallery import companion_gallery_sent
 from src.dating.photo_gift import (PHOTO_GIFT_DONE_PREFIX, photo_gift_attach,
                                    photo_gift_due, photo_gift_open)
 from src.dating.message_vision import message_vision_line, message_vision_run
+from src.dating.photo_intim import photo_intim_after_answer
 from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
 from src.dating.chat_missed import chat_missed_pairs
@@ -508,6 +509,12 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             sent += 1
             await chat_reply_sent(int(ready['id']))
             await log_write(profile_id, 'out', f'{me} → {who}: «{answer[:300]}»')
+            # ⚠ Интимное фото — **после** ушедшего ответа на его реплику и фоном:
+            # строка к снимку стоит вызова агента (`photo_intim.py`).
+            # Повод — **его** реплика (`upto`), а не «был ли вопрос»: ответ
+            # готовым черновиком вопроса в этом заходе не спрашивает вовсе.
+            if upto:
+                photo_intim_after_answer(profile, presence, agent_id, uid, name, language)
             if upto and await _late_lift(profile_id, uid, upto):
                 await log_write(profile_id, 'info',
                                 f'{who}: написал, пока агент отвечал — отвечу '
@@ -703,6 +710,20 @@ async def answer_mail_write(agent_id: int, profile: dict, uid: str,
         )
 
 
+async def answer_photo_intim_line(agent_id: int, profile: dict, uid: str,
+                                  language: str, name: str = '') -> tuple[str, str, int]:
+    """Строка к интимному фото в чате — веткой «Инициатива». (текст, ошибка, номер).
+
+    Владелец 15.12.2026: «текст можно получать по линии инициатива из чата».
+    Ветка та же, что у инициативы, а флаг `photo_intim_due` меняет ход на
+    «спроси, нравлюсь ли я тебе на этом фото» (шаг 735 у соседа). Вопрос пуст по
+    той же причине, что у инициативы: он ничего не говорил — пишет она.
+    """
+    return await _agent_ask(int(agent_id), '', str(language or ''), profile,
+                            uid=str(uid), name=str(name or ''),
+                            initiative=True, photo_intim=True)
+
+
 async def answer_mail_reply(agent_id: int, profile: dict, uid: str,
                             language: str, name: str = '',
                             letter: str = '') -> tuple[str, str, int]:
@@ -842,7 +863,7 @@ async def _agent_ask(agent_id: int, question: str, language: str,
                      # бросает шаг «Жребий» у соседа, и отсюда нужен один ответ:
                      # заговорить первой или отвечать на сказанное.
                      name: str = '', initiative: bool = False,
-                     mail: str = '') -> tuple[str, str, int]:
+                     mail: str = '', photo_intim: bool = False) -> tuple[str, str, int]:
     """Спрашивает агента в RhapsodyAi. Возвращает (ответ, ошибка, номер обмена).
 
     Пустой ответ ошибкой не считается — он значим сам по себе и разбирается выше:
@@ -967,6 +988,12 @@ async def _agent_ask(agent_id: int, question: str, language: str,
                                                          int(profile.get('site_id') or 0)),
                                                      uid))
                        else '0',
+                       # ⚠⚠ Интимное фото к инициативе (`photo_intim.py`): ветка
+                       # «Инициатива» пишет строку **про снимок** («нравлюсь
+                       # тебе здесь?»), судья её не отвергает за откровенность.
+                       # Объявлено у соседа входом 16.12.2026 — без объявления
+                       # присылка отвечала бы `400` на весь прогон.
+                       'photo_intim_due': '1' if (photo_intim and initiative) else '0',
                        # ⚠⚠ Письмо, а не реплика. Строкой '1'/'0' — по тому же
                        # доводу, что у соседних флагов.
                        'mail_mode': '1' if mail else '0',
