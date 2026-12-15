@@ -40,6 +40,8 @@ from http_.http_proxy import http_proxy_ws_url
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.chat_panel import CHAT_PANEL_PREFIX
+from src.dating.message_twin import message_twin_skip
 from src.dating.online import online_check, online_wrote_recently
 from src.dating.ready import password_pick
 from src.dating.scenario import scenario_run
@@ -292,6 +294,19 @@ async def send_message(profile: dict, presence: dict, to_uid: str, text: str,
         return {'ok': False, 'error': 'собеседника нет в сети', 'offline': True,
                 'response': '', 'message_uid': ''}
 
+    # ⚠⚠ **Её сторона уже ответила — наш ответ не уходит** (решение владельца
+    # 19.11.2026: двух ответов не бывать). Сокет панели (Luxee) видит это сам в
+    # диалоге перед отправкой; прочие пути — по базе: живой оператор пишет прямо
+    # в панели сайта, импорт привозит его строку за секунды, а агент сочиняет
+    # минуту. LadaDate 15.12.2026, анкета 82 ↔ 604366: оператор ответил в
+    # 22:13:59, ответ агента поверх ушёл в 22:15:07 — и ещё раз в 22:17:25.
+    if since and transport != 'panel_socket':
+        theirs = await _her_side_newer(int(profile['id']), to_uid, since)
+        if theirs:
+            return {'ok': False, 'skipped': True, 'theirs': theirs,
+                    'error': 'её сторона уже ответила в панели сайта',
+                    'offline': False, 'response': '', 'message_uid': ''}
+
     site = site_registry_chat(presence)
     message_uid = site.message_uid()
 
@@ -474,6 +489,47 @@ def _media_about(media, photo: dict | None) -> list:
     items = [dict(x) for x in (media or []) if isinstance(x, dict)]
 
     return [{**x, 'about': about} for x in items] if about else items
+
+
+async def _her_side_newer(profile_id: int, to_uid: str, since) -> list[dict]:
+    """Реплики её стороны из панели сайта новее повода — их написал живой человек.
+
+    Returns:
+        Строки `{text, uid, when}` — форма та же, что у сокета панели
+        (`theirs`), и `uid` **без** приставки `panel:`: вызывающий докладывает их
+        соседу ключом импорта сам (`chat_history_her_line`). Пусто — никто не
+        ответил. Не бросает: сбой базы не должен топить ответ.
+
+    ⚠ Отражения **наших** реплик не в счёт — их прячет общее правило близнецов
+    (`message_twin_skip`); инвайт в переписку не пишется, и его отражение
+    отсекается по окну отправки, как у `chat_history_said_before`.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT m.text, m.message_uid, m.created_at'
+                '  FROM message m'
+                ' WHERE m.profile_id = %s AND m.sender_uid = %s'
+                "   AND m.source = 'panel' AND m.direction = 'out'"
+                '   AND m.by_agent = 0 AND m.created_at > %s'
+                '   AND NOT EXISTS (SELECT 1 FROM invite i'
+                '                    WHERE i.profile_id = m.profile_id'
+                '                      AND i.uid = m.sender_uid'
+                '                      AND i.sent_at BETWEEN'
+                '                          m.created_at - INTERVAL 15 MINUTE'
+                '                          AND m.created_at + INTERVAL 15 MINUTE)'
+                + message_twin_skip('m') +
+                ' ORDER BY m.created_at LIMIT 5',
+                (int(profile_id), str(to_uid), since))
+            rows = await db.fetchall() or []
+    except Exception as e:
+        logger_info(f'[dating] анкета #{profile_id} → {to_uid}: '
+                    f'проверка ответа её стороны не прошла: {e}')
+        return []
+
+    return [{'text': str(row['text'] or ''),
+             'uid': str(row['message_uid'] or '').removeprefix(CHAT_PANEL_PREFIX),
+             'when': str(row['created_at'])} for row in rows]
 
 
 async def _answered_mark(profile_id: int, to_uid: str, upto: int = 0) -> None:
