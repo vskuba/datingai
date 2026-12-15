@@ -62,6 +62,9 @@ GALLERY_INDEX_EXT = ('.jpg', '.jpeg', '.png')
 # в одном из двух мест выглядела бы как «настройка не работает».
 GALLERY_FOLDERS_KEY = 'gallery_folders'
 
+# Настройка сайта «интимные папки» — тоже имена через запятую (15.12.2026).
+GALLERY_INTIM_FOLDERS_KEY = 'gallery_intim_folders'
+
 # Фразы отказа. Рядом с проверкой, чтобы не разошлись с тем, что видит человек.
 GALLERY_WHY_NO_ROOT = 'Диск не настроен: не задана общая папка'
 GALLERY_WHY_NOT_SHARED = ('папку не расшарили на сервисный аккаунт — '
@@ -121,11 +124,31 @@ async def gallery_index_wanted_groups(site_id: int) -> tuple[str, ...]:
     ⚠ Раскладку внутри папки придумывает агентство, и у сайтов она разная —
     поэтому настройка сайта, а не константа. Разбор здесь, а не у вызывающего:
     «через запятую» — форма записи, и второе её чтение разошлось бы с первым.
-    """
-    raw = await site_setting(int(site_id or 0), GALLERY_FOLDERS_KEY)
 
-    return tuple(sorted({one.strip().lower() for one in str(raw or '').split(',')
-                         if one.strip()}))
+    ⚠⚠ Обход берёт **публичные и интимные** папки вместе: настройки две
+    (`gallery_folders`, `gallery_intim_folders`), а индекс один. Пустой
+    публичный список по-прежнему значит «всю папку вглубь» — интимные в ней и
+    так лежат; без этой ветки сайт с пустым публичным и непустым интимным
+    списком обходил бы **только** интимные.
+    """
+    public = _folder_names(await site_setting(int(site_id or 0), GALLERY_FOLDERS_KEY))
+    if not public:
+        return ()
+
+    return tuple(sorted(set(public) | set(await gallery_index_intim_groups(site_id))))
+
+
+async def gallery_index_intim_groups(site_id: int) -> tuple[str, ...]:
+    """Интимные папки сайта — настройкой `gallery_intim_folders`.
+
+    Returns:
+        Имена строчными, без краевых пробелов; пусто — интимных папок у сайта нет.
+
+    ⚠ Своего обхода у них нет — их добавляет к обходу `gallery_index_wanted_groups`.
+    Логика отбора интимных снимков — следующим шагом (владелец 15.12.2026).
+    """
+    return _folder_names(await site_setting(int(site_id or 0), GALLERY_INTIM_FOLDERS_KEY))
+
 
 
 def gallery_index_in_groups(path: str, groups: tuple[str, ...]) -> bool:
@@ -383,3 +406,9 @@ def _kind(mime: str) -> str:
     if mime.startswith('image/'):
         return 'image'
     return 'video' if mime.startswith('video/') else 'other'
+
+
+def _folder_names(raw) -> tuple[str, ...]:
+    """«Имена через запятую» → кортеж строчных имён без пустых и повторов."""
+    return tuple(sorted({one.strip().lower() for one in str(raw or '').split(',')
+                         if one.strip()}))
