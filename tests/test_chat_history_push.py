@@ -432,6 +432,89 @@ class TestWhatTheOperatorWroteInThePanel:
         assert await chat_history_said(SITE) == 2
 
 
+class TestTheOperatorLineGoesBeforeTheAnswer:
+    """⚠⚠ Он ответил на реплику оператора — она уходит соседу до вопроса агенту.
+
+    Luxee 65 ↔ 3146537, 15.12.2026: вопрос оператора лежал в десятиминутной
+    выдержке, и на «Idk i dont think so» агент ответил «what am I not thinking
+    so about?» — не видя вопроса.
+    """
+
+    _op = TestWhatTheOperatorWroteInThePanel
+
+    @staticmethod
+    async def _his_time(girl: int, ago_sec: int) -> str:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                "INSERT INTO message (profile_id, sender_uid, sender_name, text,"
+                " message_uid, direction, is_read, source, created_at)"
+                " VALUES (%s, %s, 'Brian', 'Idk i dont think so', %s, 'in', 1,"
+                "         'panel', NOW() - INTERVAL %s SECOND)",
+                (girl, UID, f'panel:{uuid.uuid4().hex[:10]}', ago_sec))
+            await db.execute('SELECT created_at FROM message WHERE id = %s',
+                             (db.lastrowid,))
+            got = (await db.fetchone())['created_at']
+            await db.connection.commit()
+
+        return got
+
+    async def test_told_before_the_answer_without_the_wait(self, girl, put):
+        from src.dating.chat_history import chat_history_said_before
+
+        row = await self._op._panel_out(girl, 'Would you pursue someone taken?',
+                                        ago_min=2)
+        his = await self._his_time(girl, 10)
+
+        assert await chat_history_said(SITE) == 0, 'общий заход ждёт выдержку'
+        assert await chat_history_said_before(girl, UID, his) == 1
+        assert put[0]['answer'] == 'Would you pursue someone taken?'
+        assert await self._op._marked(row) is not None
+        assert await chat_history_said_before(girl, UID, his) == 0, 'дважды'
+
+    def test_the_answer_calls_it_before_asking(self):
+        import inspect
+
+        from src.dating import answer
+
+        code = inspect.getsource(answer.answer_run)
+        assert 'chat_history_said_before(' in code
+        assert code.index('chat_history_said_before(') < code.index('_agent_ask('), \
+            'доклад после вопроса агенту бесполезен'
+
+    async def test_our_own_line_is_not_told(self, girl, put):
+        from src.dating.chat_history import chat_history_said_before
+
+        await self._op._ours(girl, 'это сказали мы сами', ago_min=2)
+        await self._op._panel_out(girl, 'это сказали мы сами', ago_min=2)
+        his = await self._his_time(girl, 10)
+
+        assert await chat_history_said_before(girl, UID, his) == 0
+        assert put == []
+
+    async def test_a_line_newer_than_his_waits(self, girl, put):
+        from src.dating.chat_history import chat_history_said_before
+
+        his = await self._his_time(girl, 300)
+        await self._op._panel_out(girl, 'написано после него', ago_min=2)
+
+        assert await chat_history_said_before(girl, UID, his) == 0
+
+    async def test_our_invite_nearby_is_not_told(self, girl, put):
+        """Инвайт ещё не перенесён в переписку — его копия не оператор."""
+        from src.dating.chat_history import chat_history_said_before
+
+        await self._op._panel_out(girl, 'I might be bad for your health', ago_min=2)
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                "INSERT INTO invite (site_id, profile_id, uid, name, body, status,"
+                " sent_at) VALUES (%s, %s, %s, 'Brian', 'I might be bad for your"
+                " health', 'sent', NOW() - INTERVAL 2 MINUTE)", (SITE, girl, UID))
+            await db.connection.commit()
+        his = await self._his_time(girl, 10)
+
+        assert await chat_history_said_before(girl, UID, his) == 0
+
+
 class TestWhatDidNotFitIsSentLater:
     """⚠⚠ Его реплики, не влезшие в потолок захода, досылаются следующими.
 

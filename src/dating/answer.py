@@ -70,7 +70,7 @@ from src.dating.companion_card import (companion_name_known,
 from src.dating.companion_ref import companion_ref_foreign, companion_title
 from src.dating.message_twin import message_twin_skip
 from src.dating.block import block_add, block_deny
-from src.dating.chat_history import chat_history_her_line
+from src.dating.chat_history import chat_history_her_line, chat_history_said_before
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
 from src.dating.online import online_sure, online_wrote_recently
 from src.dating.site.site_registry import site_registry_chat
@@ -296,6 +296,14 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             # «Инициатива», у которой задание «заговори» написано в промпте;
             # прежде ветку выбирал текст, и потому он был обязателен.
             first = not question
+
+            # ⚠⚠ Сказанное оператором в панели до его реплики — соседу **до**
+            # вопроса: иначе оно ждёт выдержку `chat_history_said` (10 минут),
+            # и агент отвечает, не видя, на что тот отвечал (Luxee 65 ↔ 3146537,
+            # 15.12.2026: «Idk i dont think so» → «what am I not thinking so
+            # about?»).
+            if question and row.get('created_at'):
+                await chat_history_said_before(profile_id, uid, row['created_at'])
 
             # Попытку отмечаем до вопроса, а не после: прогон длится минуты, и
             # круг успел бы начаться заново, спросив агента о том же во второй раз.

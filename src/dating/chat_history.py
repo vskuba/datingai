@@ -51,6 +51,10 @@ from src.dating.message_twin import message_twin_skip
 # а операторской реплике задержка ничего не стоит: её всё равно узнают заходом.
 CHAT_HISTORY_SAID_WAIT_SEC = 600
 
+# Та же выдержка, когда он уже ответил после строки (`chat_history_said_before`):
+# окно гонки закрыто его ответом, остаётся запас на запись нашей отправки.
+CHAT_HISTORY_SAID_FAST_SEC = 30
+
 # Сколько таких строк докладываем за заход. На проде их 11 за 90 дней, так что
 # потолок здесь — предохранитель от неожиданности, а не рабочее ограничение.
 CHAT_HISTORY_SAID_MAX = 20
@@ -236,6 +240,80 @@ async def chat_history_said(site_id: int, take: int = 0) -> int:
     if told:
         logger_info(f'[dating] сайт #{site_id}: доложено соседу реплик, '
                     f'написанных мимо нас: {told}')
+
+    return told
+
+
+async def chat_history_said_before(profile_id: int, uid: str, before) -> int:
+    """Перед ответом на его реплику докладывает сказанное оператором до неё.
+
+    Args:
+        profile_id: наша анкета.
+        uid: номер собеседника на сайте.
+        before: время его реплики, на которую сейчас ответит агент; берутся
+            наши панельные строки **старше** неё.
+
+    Returns:
+        int: сколько доложили. Не бросает.
+
+    ## ⚠⚠ Зачем: выдержка `chat_history_said` длиннее ответа
+
+    Luxee, анкета 65 ↔ 3146537, 15.12.2026: оператор спросил в 02:56 «Would
+    you pursue someone who is already in a committed relationship?», он
+    ответил в 02:58:35 «Idk i dont think so», а агент через 20 секунд — «what
+    am I not thinking so about?»: вопрос оператора лежал в десятиминутной
+    выдержке, и агент видел только «Idk».
+
+    ## Почему здесь выдержка не нужна
+
+    Выдержка — окно гонки «своя или наша»: наша отправка ещё не записалась,
+    инвайт ещё не перенесён в переписку. Его ответ, пришедший **после**
+    строки, это окно закрывает: отправка пишется за секунды
+    (`CHAT_HISTORY_SAID_FAST_SEC` — запас поверх), а инвайт переносится его
+    же первым ответом. Поэтому признаки те же, кроме времени: нет близнеца
+    (`message_twin_skip`), строка старше его реплики и отлежалась
+    `CHAT_HISTORY_SAID_FAST_SEC`, и рядом нет нашего ушедшего инвайта этой
+    паре — страховка на случай, если перенос ещё не дошёл.
+
+    ⚠ Отметка та же `history_at`: доложенное здесь общий заход второй раз не
+    возьмёт, а не доложенное возьмёт по выдержке, как прежде.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT m.id, m.profile_id, m.sender_uid, m.sender_name,'
+                '       m.text, m.message_uid, m.created_at'
+                '  FROM message m'
+                ' WHERE m.profile_id = %s AND m.sender_uid = %s'
+                "   AND m.source = 'panel' AND m.direction = 'out'"
+                '   AND m.history_at IS NULL'
+                '   AND m.created_at < %s'
+                '   AND m.created_at < NOW() - INTERVAL %s SECOND'
+                '   AND m.created_at >= NOW() - INTERVAL 1 DAY'
+                '   AND NOT EXISTS (SELECT 1 FROM invite i'
+                '                    WHERE i.profile_id = m.profile_id'
+                '                      AND i.uid = m.sender_uid'
+                '                      AND i.sent_at BETWEEN'
+                '                          m.created_at - INTERVAL 15 MINUTE'
+                '                          AND m.created_at + INTERVAL 15 MINUTE)'
+                + message_twin_skip('m') +
+                ' ORDER BY m.created_at LIMIT %s',
+                (int(profile_id), str(uid), before,
+                 int(CHAT_HISTORY_SAID_FAST_SEC), int(CHAT_HISTORY_SAID_MAX)))
+            rows = await db.fetchall() or []
+    except Exception as e:
+        logger_info(f'[dating] сказанное оператором перед ответом не спросилось: {e}')
+
+        return 0
+
+    told = 0
+    for row in rows:
+        if await _said_one(row):
+            told += 1
+
+    if told:
+        logger_info(f'[dating] анкета #{profile_id} → {uid}: перед ответом '
+                    f'доложено реплик оператора: {told}')
 
     return told
 
