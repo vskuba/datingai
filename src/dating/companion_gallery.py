@@ -83,7 +83,7 @@ async def companion_gallery_sent(profile_id: int, site_id: int, uid: str,
 
 async def companion_gallery_fresh(profile_id: int, site_id: int, uid: str,
                                   limit: int = 0,
-                                  group: str = '') -> list[dict]:
+                                  group: str | tuple = '') -> list[dict]:
     """Снимки анкеты, которых этот собеседник ещё не видел.
 
     Args:
@@ -91,7 +91,8 @@ async def companion_gallery_fresh(profile_id: int, site_id: int, uid: str,
         site_id: сайт собеседника.
         uid: номер собеседника на сайте.
         limit: сколько строк вернуть. Ноль — все.
-        group: папка внутри галереи (`public`, `intim`); пусто — любая.
+        group: папка внутри галереи (`public`, `intim`) либо кортеж имён;
+            пусто — любая.
 
     Returns:
         list[dict]: строки `gallery_file` — номер, имя, путь, описание, теги.
@@ -129,9 +130,7 @@ async def companion_gallery_fresh(profile_id: int, site_id: int, uid: str,
     # в запросе значило бы завести второе правило о том же:
     # `SUBSTRING_INDEX(path, '/', 1)` дало бы приставку `photo`, а не `public`,
     # и отбор молча расходился бы с тем, что человек видит на вкладке.
-    if str(group or '').strip():
-        want = str(group).strip()
-        rows = [row for row in rows if gallery_group_of(row['path']) == want]
+    rows = _group_keep(rows, group)
 
     # ⚠ Предел — после отбора по группе: примени его запрос, в окно попали бы
     # чужие группы, а своих не осталось бы вовсе.
@@ -139,14 +138,15 @@ async def companion_gallery_fresh(profile_id: int, site_id: int, uid: str,
 
 
 async def companion_gallery_repeat(profile_id: int, site_id: int, uid: str,
-                                   group: str = '') -> list[dict]:
+                                   group: str | tuple = '') -> list[dict]:
     """Снимки анкеты в том порядке, в каком их славать этому человеку.
 
     Args:
         profile_id: чья галерея.
         site_id: сайт собеседника.
         uid: номер собеседника на сайте.
-        group: папка внутри галереи (`public`, `intim`); пусто — любая.
+        group: папка внутри галереи (`public`, `intim`) либо кортеж имён;
+            пусто — любая.
 
     Returns:
         list[dict]: строки `gallery_file`: невиданные — первыми, по номеру
@@ -199,15 +199,11 @@ async def companion_gallery_repeat(profile_id: int, site_id: int, uid: str,
 
     # Группа — общим правилом и на том же месте, что у `companion_gallery_fresh`:
     # в запросе вышло бы второе правило о том же.
-    if str(group or '').strip():
-        want = str(group).strip()
-        rows = [row for row in rows if gallery_group_of(row['path']) == want]
-
-    return rows
+    return _group_keep(rows, group)
 
 
 async def companion_gallery_pick(profile_id: int, site_id: int, uid: str,
-                                 tags, group: str = '') -> dict:
+                                 tags, group: str | tuple = '') -> dict:
     """Снимок под приметы намерения: лучший из тех, что этот человек не видел.
 
     Args:
@@ -216,7 +212,7 @@ async def companion_gallery_pick(profile_id: int, site_id: int, uid: str,
         uid: номер собеседника на сайте.
         tags: приметы из контекста намерения — строка через запятую либо
             список. Пусто — отбирать не по чему.
-        group: папка галереи; пусто — любая.
+        group: папка галереи либо кортеж имён; пусто — любая.
 
     Returns:
         dict: `file` — выбранная строка `gallery_file` (пусто — не выбралось),
@@ -262,8 +258,9 @@ async def companion_gallery_pick(profile_id: int, site_id: int, uid: str,
     ## ⚠ Про папку эта функция политики не держит
 
     Приметы могут указать на `intim`, и отбор туда пойдёт, если вызывающий не
-    сузил `group`. Решать, что и кому можно слать, будет отправка — её ещё нет;
-    карточка снимок только показывает, и оператор видит, что выбралось.
+    сузил `group`. Решает вызывающий: обещанное фото — `intention_photo_pick`
+    (публичная или интимная папка по контексту обещания), подарок — только
+    публичная.
     """
     want = _tags_wanted(tags)
     fresh = await companion_gallery_fresh(profile_id, site_id, uid, group=group)
@@ -442,3 +439,24 @@ def _tags_of(value) -> set:
     """
     return {str(tag).strip().lower()
             for tag in json_column_list(value) if str(tag).strip()}
+
+
+def _group_keep(rows: list[dict], group) -> list[dict]:
+    """Оставить строки нужной группы: имя папки или кортеж имён; пусто — все.
+
+    ⚠ Группа — общим правилом `gallery_group_of` (последняя папка над файлом),
+    одним местом на `companion_gallery_fresh` и `companion_gallery_repeat`.
+    Кортеж нужен интимным папкам: их у сайта может быть несколько
+    (`gallery_intim_folders`), а сравнение без регистра — как у обхода.
+    """
+    if isinstance(group, (tuple, list, set, frozenset)):
+        want = {str(one).strip().lower() for one in group if str(one).strip()}
+        if not want:
+            return rows
+        return [row for row in rows if gallery_group_of(row['path']).lower() in want]
+
+    if not str(group or '').strip():
+        return rows
+
+    want = str(group).strip()
+    return [row for row in rows if gallery_group_of(row['path']) == want]

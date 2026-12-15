@@ -27,11 +27,13 @@ from src.dating.chat_intention import (chat_intention_rows,
                                        intention_letter_text)
 from src.dating.intention_round import intention_round_run
 from src.dating.companion_gallery import companion_gallery_seen
+from src.dating.gallery_index import GALLERY_INTIM_FOLDERS_KEY
 from src.dating.intention_do import (INTENTION_DO_PAGE, INTENTION_DO_PHOTO,
                                      INTENTION_DO_STORY, DatingIntentionError,
                                      intention_chat_send, intention_mail_attach,
                                      intention_mail_done, intention_mail_draft,
-                                     intention_mail_make,
+                                     intention_mail_make, intention_photo_intim,
+                                     intention_photo_pick,
                                      )
 from src.dating.mail_shot import DatingMailShotError, mail_shot_ready
 from tests.conftest import intention_said, TEST_STAND_SITE
@@ -1036,3 +1038,91 @@ async def _drop(profile_id: int) -> None:
                          (profile_id,))
         await db.connection.commit()
 
+
+
+class TestIntimOrPublic:
+    """⚠⚠ Обещанное фото — из публичной папки или из интимной (владелец 15.12.2026).
+
+    Отметку `intim` кладёт в контекст подпоток соседа; развилка одна —
+    `intention_photo_pick`, её зовут исполнение в чат, черновик письма и превью.
+    """
+
+    @pytest.fixture
+    async def album(self, girl):
+        """Два снимка с одинаковыми приметами: публичный и интимный."""
+        files = {}
+        async with mysql_get_db_async() as db:
+            for name, path in (('pub', 'photo/public/pub.png'),
+                               ('int', 'photo/intim/int.png')):
+                await db.execute(
+                    'INSERT INTO gallery_file (profile_id, file_id, path, name,'
+                    '  mime, kind, is_gone, tags)'
+                    " VALUES (%s, %s, %s, %s, 'image/png', 'image', 0, %s)",
+                    (girl, f'{name}-{uuid.uuid4().hex[:8]}', path, name,
+                     '["indoor", "bedroom", "sensual"]'))
+                files[name] = int(db.lastrowid)
+            await db.connection.commit()
+
+        yield {'girl': girl, 'files': files}
+
+        async with mysql_get_db_async() as db:
+            await db.execute('DELETE FROM gallery_file WHERE profile_id = %s', (girl,))
+            await db.execute('UPDATE site SET settings = JSON_REMOVE(settings, %s)'
+                             ' WHERE site_id = %s',
+                             (f'$.{GALLERY_INTIM_FOLDERS_KEY}', TEST_STAND_SITE))
+            await db.connection.commit()
+
+    @staticmethod
+    async def _intim_folders(value: str) -> None:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'UPDATE site SET settings = JSON_SET('
+                ' COALESCE(settings, JSON_OBJECT()), %s, %s) WHERE site_id = %s',
+                (f'$.{GALLERY_INTIM_FOLDERS_KEY}', value, TEST_STAND_SITE))
+            await db.connection.commit()
+
+    @staticmethod
+    def _row(girl: int, intim: str = '') -> dict:
+        context = {'letter': 'here it is', 'tags': 'indoor, bedroom, sensual'}
+        if intim:
+            context['intim'] = intim
+        return {'profile_id': girl, 'site_id': TEST_STAND_SITE, 'uid': _uid(),
+                'context': context}
+
+    async def test_an_intim_promise_takes_the_intim_folder(self, album):
+        await self._intim_folders('intim')
+
+        got = await intention_photo_pick(self._row(album['girl'], 'yes'))
+
+        assert got['intim'] is True
+        assert got['file']['id'] == album['files']['int'], 'ушёл бы публичный снимок'
+
+    async def test_a_plain_promise_takes_the_public_folder(self, album):
+        """Он не просил интимного — только публичная папка, как прежде."""
+        await self._intim_folders('intim')
+
+        got = await intention_photo_pick(self._row(album['girl'], 'no'))
+
+        assert got['intim'] is False
+        assert got['file']['id'] == album['files']['pub'], 'ушёл бы интимный снимок'
+
+    async def test_an_old_promise_without_the_mark_stays_public(self, album):
+        """⚠ Обещания до 15.12.2026 отметки не несут — интимный кадр им не положен."""
+        await self._intim_folders('intim')
+
+        got = await intention_photo_pick(self._row(album['girl']))
+
+        assert got['file']['id'] == album['files']['pub']
+
+    async def test_no_intim_folders_waits_and_says_why(self, album):
+        """⚠ Просил интимное, а папок нет — не шлём публичное, ждём со словами."""
+        got = await intention_photo_pick(self._row(album['girl'], 'yes'))
+
+        assert not got['file']
+        assert 'интимных папок' in got['why']
+
+    @pytest.mark.parametrize('value, intim', [
+        ('yes', True), ('YES', True), (' yes ', True), ('true', True),
+        ('no', False), ('', False), ('maybe', False)])
+    def test_the_mark_is_read_strictly(self, value, intim):
+        assert intention_photo_intim({'intim': value}) is intim

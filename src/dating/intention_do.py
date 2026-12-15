@@ -68,6 +68,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_intention import chat_intention_done, chat_intention_rows
 from src.dating.companion_gallery import companion_gallery_pick
+from src.dating.gallery_index import gallery_index_intim_groups
 from src.dating.json_column import json_column_load
 from src.dating.profile_row import profile_row_get
 
@@ -81,6 +82,17 @@ from src.dating.profile_row import profile_row_get
 # ошибки.
 INTENTION_DO_PHOTO = 'she_promised_send_photo'
 INTENTION_DO_STORY = 'she_promise_tell_a_story'
+
+# Публичная папка — откуда уходит обещанное фото, когда он не просил интимного.
+# ⚠ Та же группа, что у рассылки (`mail_shot.MAIL_SHOT_GROUP`) и подарка
+# (`photo_gift.PHOTO_GIFT_GROUP`): владелец 15.12.2026 — «логика публичных как есть».
+INTENTION_DO_PUBLIC = 'public'
+
+# Ключ контекста обещания «интимное ли фото» — его кладёт подпоток соседа
+# `intention_context` (шаг «Письмо и приметы снимка»), значение `yes`/`no`.
+# ⚠⚠ Слово обязано совпадать с шагом «Контекст: собрать фото» у соседа: опечатка
+# с любой стороны молча отправит интимное обещание в публичную папку.
+INTENTION_DO_INTIM_KEY = 'intim'
 
 # Снимок режем до этой стороны перед отправкой. ⚠⚠ 1600 — самое крупное превью
 # Диска (`GOOGLE_DRIVE_THUMB_SIZES`), и оригинал вместо него был бы ошибкой:
@@ -129,7 +141,7 @@ async def intention_mail_make(site_id: int, limit: int = 0,
     ⚠ Намерение, которому собрать нечем, **остаётся открытым** и причины в себе
     не носит: причина эта на каждом заходе своя (снимок мог появиться), и
     записанная она пережила бы свой повод. Видна она на карточке — её считает
-    та же `companion_gallery_pick`, которую зовёт ручка превью.
+    та же `intention_photo_pick`, которую зовёт ручка превью.
     """
     site_id = int(site_id or 0)
     if not site_id:
@@ -212,9 +224,7 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
                 skipped += 1
                 why.append(f'#{row["id"]}: снимки в диалоге закрыты — ждёт')
                 continue
-            pick = await companion_gallery_pick(int(row['profile_id']), int(row['site_id']),
-                                                str(row['uid']),
-                                                (row.get('context') or {}).get('tags'))
+            pick = await intention_photo_pick(row)
             file = pick.get('file') or {}
             if not file.get('file_id'):
                 skipped += 1
@@ -256,6 +266,57 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
         made += 1
 
     return {'made': made, 'skipped': skipped, 'why': why}
+
+
+async def intention_photo_pick(row: dict) -> dict:
+    """Снимок под обещанное фото: из публичной папки или из интимной — по обещанию.
+
+    Args:
+        row: намерение `she_promised_send_photo` с разобранным `context`.
+
+    Returns:
+        dict: ответ `companion_gallery_pick` (`file`, `score`, `fresh`, `why`)
+        плюс `intim` — из какой области отбирали.
+
+    ## ⚠⚠ Развилка одна на три двери (владелец 15.12.2026)
+
+    Он просил интимное фото или она обещала именно его — снимок берётся **из
+    интимных папок** сайта (`gallery_intim_folders`); иначе — из публичной,
+    как прежде. Решает отметка `intim` в контексте обещания: её ставит модель
+    соседа в тот же прогон, что пишет письмо и приметы. Зовут эту функцию все
+    три читателя — исполнение в чат, черновик письма и превью на карточке: своя
+    развилка у каждого показала бы оператору одну папку, а отправила бы другую.
+
+    ⚠ Интимное обещание при пустой настройке интимных папок **ждёт**, а не уходит
+    публичным снимком: он просил другое. Причина — словами в `why`.
+    """
+    context = row.get('context') or {}
+    intim = intention_photo_intim(context)
+
+    group = (INTENTION_DO_PUBLIC,)
+    if intim:
+        group = await gallery_index_intim_groups(int(row['site_id']))
+        if not group:
+            return {'file': {}, 'score': 0, 'fresh': 0, 'intim': True,
+                    'why': 'обещано интимное фото, а интимных папок у сайта нет '
+                           '(«Настройки сайтов» → «Галерея» → «Интимные папки»)'}
+
+    pick = await companion_gallery_pick(int(row['profile_id']), int(row['site_id']),
+                                        str(row['uid']), context.get('tags'), group)
+    if intim and not pick.get('fresh') and pick.get('why'):
+        pick['why'] = f'интимных снимков, которых он не видел, нет ({pick["why"]})'
+
+    return {**pick, 'intim': intim}
+
+
+def intention_photo_intim(context: dict) -> bool:
+    """Обещано ли интимное фото — по отметке `intim` контекста (`yes`/`no`).
+
+    ⚠ Нет отметки — публичное: так жили все обещания до 15.12.2026, и старые
+    открытые строки не должны вдруг уйти интимным снимком.
+    """
+    value = str((context or {}).get(INTENTION_DO_INTIM_KEY) or '').strip().lower()
+    return value in ('yes', 'true', '1')
 
 
 async def intention_mail_draft(row: dict) -> int:
@@ -489,9 +550,7 @@ async def _photo_doer(row: dict) -> int:
     context = row.get('context') or {}
     body = _body(context)
 
-    pick = await companion_gallery_pick(int(row['profile_id']),
-                                        int(row['site_id']), str(row['uid']),
-                                        context.get('tags'))
+    pick = await intention_photo_pick(row)
     file = pick.get('file') or {}
 
     if not file.get('file_id'):

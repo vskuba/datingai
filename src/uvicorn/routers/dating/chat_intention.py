@@ -22,9 +22,8 @@ from src.dating.chat_intention import (chat_intention_drop,
                                        chat_intention_pairs,
                                        chat_intention_row,
                                        chat_intention_rows)
-from src.dating.companion_gallery import companion_gallery_pick
 from src.dating.intention_round import intention_round_next
-from src.dating.intention_do import intention_mail_make
+from src.dating.intention_do import intention_mail_make, intention_photo_pick
 from src.dating.json_column import json_column_list
 from src.dating.mail_shot import (DatingMailShotError, mail_shot_join,
                                   mail_shot_ready)
@@ -134,9 +133,9 @@ async def chat_intention_photo(intention_id: int,
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,
                             detail='намерения нет')
 
-    got = await companion_gallery_pick(int(row['profile_id']),
-                                       int(row['site_id']), str(row['uid']),
-                                       (row.get('context') or {}).get('tags'))
+    # ⚠ Та же развилка «публичное / интимное», что у отправки: карточка обязана
+    # показать тот кадр, который уйдёт (`intention_photo_pick`).
+    got = await intention_photo_pick(row)
 
     return {'result': got}
 
