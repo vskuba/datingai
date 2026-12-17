@@ -79,6 +79,7 @@ class DatingSiteImportGoldenbride(DatingSiteImport):
         super().__init__(presence)
         self._site_id = 0
         self._pending: dict = {}
+        self._lines: dict = {}
 
     def has_journal(self) -> bool:
         return True
@@ -102,7 +103,13 @@ class DatingSiteImportGoldenbride(DatingSiteImport):
         # него не бывает: либо страница отдалась, либо `panel_fetch` отказал.
         return len(table), self._cells(table), ''
 
-    async def journal_saved(self, site_id: int) -> None:
+    async def journal_saved(self, site_id: int, skipped: set = frozenset()) -> None:
+        # ⚠⚠ Сессия с отброшенной быстрым заходом репликой не метится: метка
+        # спрятала бы реплику от полного захода навсегда.
+        gone = {str(key).split(':', 1)[-1] for key in skipped or ()}
+        for session, uids in self._lines.items():
+            if uids & gone:
+                self._pending.pop(session, None)
         if self._pending and int(site_id) == self._site_id:
             key = GOLDENBRIDE_SESSION_MARKS.format(site_id=int(site_id))
             redis = redis_conn_get()
@@ -113,7 +120,7 @@ class DatingSiteImportGoldenbride(DatingSiteImport):
     async def _by_sessions(self, site_id: int, table: list,
                            sessions: list) -> tuple[int, list[dict], str]:
         """Новая раскладка: сводка сессий и реплики каждой изменившейся."""
-        self._site_id, self._pending = int(site_id), {}
+        self._site_id, self._pending, self._lines = int(site_id), {}, {}
         if len(sessions) != len(table):
             raise DatingPanelFetchError(
                 f'сводка сессий не разобралась: сессий {len(sessions)}, строк {len(table)}')
@@ -138,8 +145,9 @@ class DatingSiteImportGoldenbride(DatingSiteImport):
                 why.append(f'сессия {session}: панель ответила отказом')
                 continue
 
-            out.extend(goldenbride_session_lines(session, head,
-                                                 answer.get('Messages') or []))
+            lines = goldenbride_session_lines(session, head, answer.get('Messages') or [])
+            self._lines[session] = {line['uid'] for line in lines}
+            out.extend(lines)
             self._pending[session] = head['count']
 
         if why:

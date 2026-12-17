@@ -579,3 +579,28 @@ class TestTheLadaDateSessions:
         _, cells, _ = await DatingSiteImportGoldenbride().journal_rows(343, {}, 'a', 'b')
 
         assert cells[0]['number'] == '52447706' and cells[0]['from_uid'] == '292872'
+
+    async def test_a_line_skipped_by_the_fast_round_keeps_its_session_unmarked(self, serve):
+        """⚠⚠ 17.12.2026: быстрый заход отбросил старые реплики, а сессии метились —
+        полный заход их больше не читал, и не легла ни одна из семнадцати."""
+        from src.dating.site import site_import_goldenbride as gb
+
+        _serve, _ = serve
+        one = '{"IsSuccess":true,"Messages":[{"Time":"09:25:14","Body":"x","IsLady":false}]}'
+        _serve(_sessions_page(_session_row('7', '2026-12-17 09:25', '418024', '292872',
+                                           '1 / 0')), {'7': one})
+        driver = DatingSiteImportGoldenbride()
+
+        await driver.journal_rows(343, {}, 'a', 'b')
+        await driver.journal_saved(343, skipped={'panel:7-0'})
+
+        assert gb._marks_get(343) == {}
+
+    def test_the_import_tells_the_driver_what_it_skipped(self):
+        import inspect
+
+        from src.dating import chat_panel
+
+        code = inspect.getsource(chat_panel._import_by_driver)
+
+        assert 'journal_saved(site_id, skipped=' in code

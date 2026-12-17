@@ -115,8 +115,12 @@ class DatingSiteImport:
         """
         raise NotImplementedError(f'{type(self).__name__} не умеет читать журнал')
 
-    async def journal_saved(self, site_id: int) -> None:
+    async def journal_saved(self, site_id: int, skipped: set = frozenset()) -> None:
         """Строки последнего `journal_rows` записаны в базу.
+
+        `skipped` — ключи `message_uid` строк, которые разбор отдал, а записать
+        не пустил быстрый заход (старше `CHAT_PANEL_NEW_SEC`): за ними отметку
+        ставить нельзя, их возьмёт полный заход.
 
         Драйверу, который помнит, докуда прочитал (Luxee: номер по диалогу),
         отметку можно ставить **только здесь**: поставь он её при чтении, и

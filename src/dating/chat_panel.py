@@ -823,13 +823,17 @@ async def _import_by_driver(driver, site_id: int, profiles: dict, date_from: str
     except DatingPanelFetchError as e:
         return {**empty, 'from': date_from, 'to': date_to, 'error': str(e)}
 
-    rows = _rows_fresh(chat_panel_rows({CHAT_PANEL_FIELD: cells}, profiles),
-                       fresh_sec)
+    every = chat_panel_rows({CHAT_PANEL_FIELD: cells}, profiles)
+    rows = _rows_fresh(every, fresh_sec)
     saved = await chat_panel_save(rows)
 
     # ⚠ После записи, а не после чтения: драйвер, помнящий место чтения,
     # ставит отметку здесь — упади запись, и следующий заход прочтёт то же.
-    await driver.journal_saved(site_id)
+    # ⚠⚠ И с ключами, которые быстрый заход **отбросил** по свежести: они не
+    # легли, и отметка поверх них спрятала бы их от полного захода навсегда
+    # (LadaDate 17.12.2026: 17 реплик отмечены прочитанными, не легла ни одна).
+    await driver.journal_saved(site_id, skipped={row['message_uid'] for row in every}
+                               - {row['message_uid'] for row in rows})
 
     return {'status': 'ok', 'total': total, 'ours': len(rows),
             'from': date_from, 'to': date_to, 'error': '', 'warn': why, **saved}

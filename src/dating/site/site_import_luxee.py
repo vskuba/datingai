@@ -141,7 +141,7 @@ class DatingSiteImportLuxee(DatingSiteImport):
             await site_socket_luxee_outer(sock, girls)
             await site_socket_luxee_listen(sock, on_change, stop_at)
 
-    async def journal_saved(self, site_id: int) -> None:
+    async def journal_saved(self, site_id: int, skipped: set = frozenset()) -> None:
         """Строки записаны — запоминаем, докуда прочитан каждый диалог."""
         if self._pending and int(site_id) == self._site_id:
             redis_conn_get().hset(LUXEE_CHAT_MARKS.format(site_id=int(site_id)),
