@@ -459,3 +459,123 @@ class TestStep2LoveChat:
 
         assert len(found) == site_import_step2love.CHAT_SESSIONS_MAX
         assert 'сессий чата' in caplog.text
+
+
+# ⚠⚠ Сводка сессий LadaDate с 16.12.2026 — строка в форме живой страницы
+# `userchatmessages` (снята с панели 17.12.2026, обезличена).
+def _session_row(session: str, started: str, lady: str, man: str, count: str) -> str:
+    return (f'<tr class="missed-row" data-session="{session}">'
+            f'<td class="text-nowrap" title="Session {session}, 1 min">'
+            f'<span class="missed-arrow">&#9656;</span>{started}</td>'
+            f'<td><a href="https://x/partner/agency/userprofileview/{lady}">{lady}</a>'
+            f' <span style="color:red">Diana</span></td>'
+            f'<td><a href="https://x/partner/agency/userprofileview/{man}">{man}</a> Jon</td>'
+            f'<td class="text-nowrap">{count}</td>'
+            f'<td><p title="hi"><span>Jon:</span> hi</p></td><td></td><td></td></tr>')
+
+
+def _sessions_page(*rows: str) -> str:
+    return ('<table class="table"><thead><tr><th>Started</th><th>Lady</th><th>Man</th>'
+            '<th>Msgs</th><th>First message</th><th>Lady reply</th><th>Paid</th></tr>'
+            '</thead><tbody>' + ''.join(rows) + '</tbody></table>')
+
+
+class _MemRedis:
+    def __init__(self):
+        self.h = {}
+
+    def hgetall(self, key):
+        return dict(self.h.get(key, {}))
+
+    def hset(self, key, mapping):
+        self.h.setdefault(key, {}).update(mapping)
+
+    def expire(self, key, sec):
+        pass
+
+
+class TestTheLadaDateSessions:
+    """⚠⚠⚠ Сводка сессий вместо реплик: импорт LadaDate 21 час писал ноль."""
+
+    @pytest.fixture
+    def serve(self, monkeypatch):
+        from src.dating.site import site_import_goldenbride as gb
+
+        redis = _MemRedis()
+        monkeypatch.setattr(gb, 'redis_conn_get', lambda: redis)
+        asked = []
+
+        def _serve(page: str, sessions: dict):
+            async def fetch(site_id, path, params=None, headers=None):
+                asked.append(path)
+                if path == gb.GOLDENBRIDE_SESSION_PATH:
+                    return sessions[params['id']]
+                return page
+            monkeypatch.setattr(gb, 'panel_fetch_html', fetch)
+
+        return _serve, asked
+
+    async def test_lines_land_on_our_girl_with_session_keys(self, serve):
+        _serve, _ = serve
+        _serve(_sessions_page(_session_row('4883741', '2026-12-17 09:20', '418024',
+                                           '292872', '2 / 1')),
+               {'4883741': '{"IsSuccess":true,"Messages":['
+                           '{"Time":"09:18:00","Body":"old","IsLady":true,"Name":"Diana","IsContext":true},'
+                           '{"Time":"09:20:53","Body":"You used to be","IsLady":false,"Name":"Jon","IsContext":false},'
+                           '{"Time":"09:21:10","Body":"Hello Jon","IsLady":true,"Name":"Diana","IsContext":false}]}'})
+
+        _, cells, why = await DatingSiteImportGoldenbride().journal_rows(
+            343, {'418024': 41}, '16.12.2026', '17.12.2026')
+        rows = chat_panel_rows({CHAT_PANEL_FIELD: cells}, {'418024': 41})
+
+        assert why == ''
+        assert [(r['direction'], r['message_uid'], r['sent_at'], r['text']) for r in rows] == [
+            ('in', 'panel:4883741-0', '2026-12-17 09:20:53', 'You used to be'),
+            ('out', 'panel:4883741-1', '2026-12-17 09:21:10', 'Hello Jon')], \
+            'контекст вне сессии не берётся, стороны по IsLady'
+        assert {r['profile_id'] for r in rows} == {41} and rows[0]['sender_uid'] == '292872'
+
+    async def test_a_session_is_reread_only_when_its_count_changes(self, serve):
+        from src.dating.site import site_import_goldenbride as gb
+
+        _serve, asked = serve
+        one = '{"IsSuccess":true,"Messages":[{"Time":"09:25:14","Body":"x","IsLady":false}]}'
+        _serve(_sessions_page(_session_row('7', '2026-12-17 09:25', '418024', '292872',
+                                           '1 / 0')), {'7': one})
+        driver = DatingSiteImportGoldenbride()
+
+        await driver.journal_rows(343, {}, 'a', 'b')
+        await driver.journal_saved(343)
+        asked.clear()
+        _, cells, _ = await driver.journal_rows(343, {}, 'a', 'b')
+
+        assert cells == [] and gb.GOLDENBRIDE_SESSION_PATH not in asked
+
+    def test_the_session_crosses_midnight(self):
+        from src.dating.site.site_import_goldenbride import goldenbride_session_lines
+
+        head = {'started': '2026-12-17 23:59', 'lady': 'Diana', 'lady_uid': '1',
+                'man': 'Jon', 'man_uid': '2', 'count': '2 / 0'}
+        rows = goldenbride_session_lines('9', head, [
+            {'Time': '23:59:30', 'Body': 'a'}, {'Time': '00:00:20', 'Body': 'b'}])
+
+        assert [r['when'] for r in rows] == ['2026-12-17 23:59:30', '2026-12-18 00:00:20']
+
+    def test_lines_before_the_switch_are_already_ours(self):
+        """Старое лежит в базе ключами прежней страницы — новые завели бы дубль."""
+        from src.dating.site.site_import_goldenbride import goldenbride_session_lines
+
+        head = {'started': '2026-12-16 13:07', 'lady': 'Yana', 'lady_uid': '1',
+                'man': 'Henry', 'man_uid': '2', 'count': '1 / 0'}
+
+        assert goldenbride_session_lines('9', head, [{'Time': '13:16:57', 'Body': 'a'}]) == []
+
+    async def test_the_old_table_still_reads(self, serve):
+        _serve, _ = serve
+        _serve('<table><tbody><tr><td>52447706</td><td>2026-12-14 05:14</td>'
+               '<td><a>292872</a> Jon</td><td><a>418024</a> Diana</td>'
+               '<td title="hi there">hi</td></tr></tbody></table>', {})
+
+        _, cells, _ = await DatingSiteImportGoldenbride().journal_rows(343, {}, 'a', 'b')
+
+        assert cells[0]['number'] == '52447706' and cells[0]['from_uid'] == '292872'
