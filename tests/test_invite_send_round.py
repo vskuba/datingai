@@ -44,11 +44,13 @@ ALWAYS = '[{"from": "00:00", "to": "24:00"}]'
 def no_pause(monkeypatch):
     """Снимает паузу между репликами: она про живой сайт, а не про отбор."""
     invite_send_round._sent_at.clear()
+    invite_send_round._why_at.clear()
     monkeypatch.setattr(invite_send_round, '_every', _answer(0))
 
     yield
 
     invite_send_round._sent_at.clear()
+    invite_send_round._why_at.clear()
 
 
 @pytest.fixture
@@ -209,6 +211,27 @@ class TestWaves:
         got = await invite_send_round_run()
 
         assert got['sent'] == 3 and most[0] == 1, 'одна анкета слала разом'
+
+    async def test_the_pool_is_read_once_per_round(self, site, girl_make, sent,
+                                                   monkeypatch):
+        """⚠⚠ 17.12.2026: пул перечитывался на каждую волну — сервер встал."""
+        girls = [await girl_make(f'r{n}', online=True) for n in range(3)]
+        for girl in girls * 2:
+            await _draft(girl)
+        reads = []
+        real = invite_send_round._candidates
+
+        async def counted(site_id):
+            reads.append(site_id)
+            return await real(site_id)
+
+        monkeypatch.setattr(invite_send_round, '_candidates', counted)
+        monkeypatch.setattr(invite_send_round, '_batch', _answer(6))
+        monkeypatch.setattr(invite_send_round, '_parallel', _answer(3))
+
+        got = await invite_send_round_run()
+
+        assert got['sent'] == 6 and len(reads) == 1
 
     async def test_a_failure_in_the_wave_stops_the_batch(self, site, girl_make,
                                                          monkeypatch):

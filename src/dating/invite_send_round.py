@@ -73,6 +73,7 @@
 
 
 import asyncio
+import time
 
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
@@ -162,6 +163,21 @@ INVITE_SEND_EVERY_MIN = INVITE_SEND_ROUND_TICK_SEC
 # и ошибаться сюда безопасно.
 _sent_at: dict[int, float] = {}
 
+# Последний разбор «почему не уходит» по сайту: `{сайт: (monotonic, причина)}`.
+#
+# ⚠⚠ Разбор дорогой — полный отбор пула и пять-шесть запросов, — а круг ходит
+# раз в секунду: при темпе ~470 инвайтов в минуту он один держал базу (17.12.2026,
+# сервер на два ядра встал). Защиту отправки он не несёт: выключатель и смены
+# отсекает `_sites`, дневную норму — размер пачки, пустой пул — отбор кандидатов.
+# Причина нужна для записи простоя, и ей хватает свежести в полминуты.
+_why_at: dict[int, tuple] = {}
+INVITE_SEND_WHY_EVERY_SEC = 30
+
+# Сколько строк пула брать за заход. Пул сортирован очередью, а годные (в сети)
+# почти все: набор кладёт только тех, кто в сети, уборка уносит ушедших. Не нашлось
+# ни одной годной в окне — отбор повторяется без предела (`_candidates`).
+INVITE_SEND_WINDOW = 400
+
 
 async def invite_send_round_run(offset_hours: int = 0) -> dict:
     """Один заход: каждому сайту, которому пора, — по одной реплике.
@@ -191,22 +207,20 @@ async def invite_send_round_run(offset_hours: int = 0) -> dict:
         # есть на заход выходит лишний запрос к **своей** базе. Он дешёвый, а
         # единственный источник правил дороже: разойдись круг с ответом странице,
         # человек читал бы «уходит» там, где не уходит.
-        why = await invite_send_why(site_id, offset_hours)
-        if why:
-            await idle_write('invite_send', why, site_id=site_id)
-            continue
-
+        # ⚠⚠ Сперва «пора ли» — дёшево, из памяти; разбор причин — раз в
+        # `INVITE_SEND_WHY_EVERY_SEC` (`_why_at`).
         if not round_mem_due(_sent_at, site_id, await _every(site_id)):
             continue
 
-        invite = await _next(site_id)
-        if not invite:
-            await idle_write('invite_send', 'пул пуст: отправлять нечего',
-                                    site_id=site_id)
+        seen = _why_at.get(site_id)
+        if seen and time.monotonic() - seen[0] < INVITE_SEND_WHY_EVERY_SEC:
+            why = seen[1]
+        else:
+            why = await invite_send_why(site_id, offset_hours)
+            _why_at[site_id] = (time.monotonic(), why)
+            await idle_write('invite_send', why, site_id=site_id)
+        if why:
             continue
-
-        # Пошли — гасим прежнее объявление о простое, если оно было.
-        await idle_write('invite_send', '', site_id=site_id)
 
         # ⚠ Отметку о заходе ставим **до** отправки, а не после. Отправка идёт
         # секунды, а тик — пятнадцать: не отметь мы сразу, второй тик успел бы
@@ -220,13 +234,16 @@ async def invite_send_round_run(offset_hours: int = 0) -> dict:
         today, cap = await _today(site_id, offset_hours), await _max_day(site_id)
         batch = min(await _batch(site_id), max(0, cap - today))
 
+        if not batch:
+            continue
+
+        # ⚠⚠ Пул читается **один раз на заход**, волны режутся из него в памяти:
+        # прежде каждая волна перечитывала весь пул (17.12.2026). Строку занимает
+        # условный `UPDATE` в `invite_send_one` — чужой заход её не перехватит.
         parallel = await _parallel(site_id)
+        left = await _candidates(site_id)
         done = 0
-        # Первую волну берём с той реплики, что уже нашлась выше; соседей ей
-        # добирает тот же отбор.
-        wave = []
-        if batch:
-            wave = await _next_many(site_id, min(parallel, batch)) or [invite]
+        wave = _wave(left, min(parallel, batch))
         while wave:
             results = await asyncio.gather(*(invite_send_one(one) for one in wave))
             done += len(wave)
@@ -242,7 +259,7 @@ async def invite_send_round_run(offset_hours: int = 0) -> dict:
 
             if done >= batch:
                 break
-            wave = await _next_many(site_id, min(parallel, batch - done))
+            wave = _wave(left, min(parallel, batch - done))
 
     if sent or failed:
         logger_info(f'[dating] круг инвайтов: ушло {sent}'
@@ -367,6 +384,32 @@ async def _parallel(site_id: int) -> int:
     return max(1, int(await site_seconds(site_id, INVITE_SEND_PARALLEL_SETTING) or 1))
 
 
+async def _candidates(site_id: int) -> list[dict]:
+    """Годные строки пула на заход — окном `INVITE_SEND_WINDOW`, в порядке очереди."""
+    rows = await _next_many(site_id, INVITE_SEND_WINDOW, distinct=False,
+                            window=INVITE_SEND_WINDOW)
+    if rows:
+        return rows
+
+    return await _next_many(site_id, INVITE_SEND_WINDOW, distinct=False)
+
+
+def _wave(left: list[dict], count: int) -> list[dict]:
+    """Снять с головы `left` до `count` строк — разных анкет и разным людям."""
+    wave, girls, men = [], set(), set()
+    for row in list(left):
+        if len(wave) >= count:
+            break
+        if row['profile_id'] in girls or str(row['uid']) in men:
+            continue
+        wave.append(row)
+        girls.add(row['profile_id'])
+        men.add(str(row['uid']))
+        left.remove(row)
+
+    return wave
+
+
 async def _next(site_id: int) -> dict:
     """Следующая реплика сайта — первая из `_next_many`. Пусто — отправлять нечего."""
     rows = await _next_many(site_id, 1)
@@ -374,7 +417,8 @@ async def _next(site_id: int) -> dict:
     return rows[0] if rows else {}
 
 
-async def _next_many(site_id: int, count: int) -> list[dict]:
+async def _next_many(site_id: int, count: int, distinct: bool = True,
+                     window: int = 0) -> list[dict]:
     """Следующая реплика сайта: самая старая годная. Пусто — отправлять нечего.
 
     ⚠ **Только строки без прежней ошибки** (`error = ''`): взявшись за них снова,
@@ -452,7 +496,8 @@ async def _next_many(site_id: int, count: int) -> list[dict]:
                 # ⚠ Пусто — «не пробовали»: такие идут первыми, и между собой
                 # по возрасту, как было.
                 + ' ORDER BY COALESCE(c.priority, 0) DESC,'
-                '          COALESCE(i.tried_at, i.created_at), i.id',
+                '          COALESCE(i.tried_at, i.created_at), i.id'
+                + (f' LIMIT {int(window)}' if window else ''),
                 (int(site_id), ''))
             rows = await db.fetchall()
     except Exception as e:
@@ -465,7 +510,7 @@ async def _next_many(site_id: int, count: int) -> list[dict]:
     for row in rows or []:
         if len(found) >= max(1, int(count)):
             break
-        if row['profile_id'] in girls or str(row['uid']) in men:
+        if distinct and (row['profile_id'] in girls or str(row['uid']) in men):
             continue
         if online_check(int(site_id), str(row['uid']))['online']:
             found.append(dict(row))

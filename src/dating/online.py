@@ -211,6 +211,10 @@ async def online_wrote_recently(profile_id: int, uid: str) -> bool:
     return bool(rows)
 
 
+# Разобранный снимок по сайту: `(текст из Redis, снимок с набором номеров)`.
+_PARSED: dict = {}
+
+
 def _check(site_id: int, uid: str, fresh_sec: int) -> dict:
     """Общий расчёт: есть ли человек в снимке и не протух ли снимок.
 
@@ -226,10 +230,14 @@ def _check(site_id: int, uid: str, fresh_sec: int) -> dict:
     if age >= int(fresh_sec):
         return {'online': False, 'known': False, 'age_sec': age}
 
-    people = snapshot.get('people') or []
+    # Набор номеров кладёт `_snapshot`; снимок из другой руки (подмена сюиты)
+    # его не несёт — тогда собираем на месте.
+    uids = snapshot.get('_uids')
+    if uids is None:
+        uids = {str(p.get('uid')) for p in snapshot.get('people') or []
+                if isinstance(p, dict)}
 
-    return {'online': any(str(p.get('uid')) == str(uid) for p in people),
-            'known': True, 'age_sec': age}
+    return {'online': str(uid) in uids, 'known': True, 'age_sec': age}
 
 
 def _snapshot(site_id: int) -> dict | None:
@@ -250,9 +258,25 @@ def _snapshot(site_id: int) -> dict | None:
     if not raw:
         return None
 
+    # ⚠⚠ Разбор — **один на значение**, а не на вызов: круг инвайтов спрашивает
+    # «в сети ли» по каждой строке пула, и `json.loads` списка в сотни человек на
+    # каждую строку при темпе ~470 инвайтов в минуту держал процессор (17.12.2026).
+    # Ключ памяти — сам текст из Redis: новый снимок разбирается сразу, старого
+    # ответа не бывает.
+    seen = _PARSED.get(int(site_id))
+    if seen and seen[0] == raw:
+        return seen[1]
+
     try:
         snapshot = json.loads(raw)
     except ValueError:
         return None
 
-    return snapshot if isinstance(snapshot, dict) and 'people' in snapshot else None
+    if not isinstance(snapshot, dict) or 'people' not in snapshot:
+        return None
+
+    snapshot['_uids'] = {str(p.get('uid')) for p in snapshot.get('people') or []
+                         if isinstance(p, dict)}
+    _PARSED[int(site_id)] = (raw, snapshot)
+
+    return snapshot

@@ -25,6 +25,8 @@
 способ дослать зависшую реплику. Защищаемся от автоматики, не от человека.
 """
 
+import time
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, Field
 
@@ -140,7 +142,13 @@ async def invite_list(site_id: int = 0, status_: str = 'draft',
     sql = ('SELECT i.id, i.site_id, i.profile_id, i.uid, i.name, i.photo,'
            ' i.body, i.status, i.error, i.answer, i.sent_at, i.created_at,'
            ' i.updated_at,'
-           ' p.login AS profile_login, p.profile AS profile_card'
+           ' p.login AS profile_login,'
+           # ⚠ Из карточки анкеты — только три поля, а не весь JSON: строк до
+           # трёхсот, и разбор целых карточек на каждый опрос держал процессор
+           # панели при частых инвайтах (17.12.2026).
+           " JSON_OBJECT('name', JSON_EXTRACT(p.profile, '$.name'),"
+           "             'photo', JSON_EXTRACT(p.profile, '$.photo'),"
+           "             'id', JSON_EXTRACT(p.profile, '$.id')) AS profile_card"
            ' FROM invite i'
            ' LEFT JOIN profile p ON p.id = i.profile_id'
            ' WHERE i.site_id = %s')
@@ -217,8 +225,7 @@ async def invite_list(site_id: int = 0, status_: str = 'draft',
             # ⚠ **Почему ничего не уходит — вместе со списком**, а не отдельной
             # ручкой: «пул 50 из 50» и объяснение простоя читают одним взглядом, и
             # два запроса дали бы два разных момента времени.
-            'send_why': await invite_send_why(
-                int(site_id), await setting_timezone_hours()),
+            'send_why': await _send_why(int(site_id)),
             'send_on': await _send_on(int(site_id)),
             'speed': await _speed(int(site_id))}
 
@@ -471,6 +478,24 @@ async def invite_delivery(site_id: int = 0, profile_id: int = 0, uid: str = '',
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
+
+# Разбор «почему не уходит» для шапки пула: `{сайт: (monotonic, причина)}`.
+# ⚠ Тот же дорогой разбор, что у круга (полный отбор пула), а пул опрашивается
+# каждой открытой вкладкой — 15 секунд свежести хватает человеку и не держат базу.
+_SEND_WHY: dict = {}
+INVITE_SEND_WHY_SHOW_SEC = 15
+
+
+async def _send_why(site_id: int) -> str:
+    seen = _SEND_WHY.get(site_id)
+    if seen and time.monotonic() - seen[0] < INVITE_SEND_WHY_SHOW_SEC:
+        return seen[1]
+
+    why = await invite_send_why(site_id, await setting_timezone_hours())
+    _SEND_WHY[site_id] = (time.monotonic(), why)
+
+    return why
+
 
 async def _speed(site_id: int) -> dict:
     """Скорость отправки: сколько ушло за пять минут и что будет за двенадцать

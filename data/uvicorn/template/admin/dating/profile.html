@@ -17407,10 +17407,19 @@
     // ⚠ **И сбрасываем «для какого сайта загружено»** у пулов: они грузятся лишь
     // при смене сайта (`invitePoolFor`, `favMailPoolFor`), и человек, перейдя на
     // вкладку позже, увидел бы прежний список.
+    const INVITE_FEED_RELOAD_MS = 30000;
+    let inviteFeedLoadAt = 0;
     const FEED_FRESH = {
+        // ⚠⚠ Не чаще раза в `INVITE_FEED_RELOAD_MS`: событие `invite` пишет
+        // **каждый** ушедший инвайт, а их сотни в минуту — пул перегружался
+        // каждым опросом ленты (5 с) в каждой вкладке и держал процессор панели
+        // (17.12.2026, сервер на два ядра встал).
         invite: () => {
             invitePoolFor = 0;
-            if (workTab === 'chat' && chatTab === 'invite') inviteLoad();
+            if (workTab !== 'chat' || chatTab !== 'invite') return;
+            if (Date.now() - inviteFeedLoadAt < INVITE_FEED_RELOAD_MS) return;
+            inviteFeedLoadAt = Date.now();
+            inviteLoad();
         },
         fav: () => {
             favMailPoolFor = 0;
