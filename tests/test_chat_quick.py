@@ -699,7 +699,7 @@ class TestTheRewriteBridge:
     async def _bridge(self, girl, message_id):
         return await quick.chat_quick_bridge(
             {'id': girl, 'site_id': STAND_SITE}, {}, 'u-quick', 'Bob', message_id,
-            None)
+            await _site_minute(message_id))
 
     async def test_a_continue_line_goes_mid_conversation(self, env, girl_make):
         girl = await girl_make(online=True)
@@ -714,8 +714,32 @@ class TestTheRewriteBridge:
         assert env['calls'][0]['quick'] is True
         assert env['history'] == ['one sec 😊']
 
+    async def test_the_round_burnt_try_does_not_stop_the_bridge(self, env, girl_make):
+        """⚠⚠ Круг сжёг попытку, но строки не послал (агент выбрал «ни одной») — мост идёт."""
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, AFTER)
+        await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
+        message_id = await _said(girl, 'u-quick', age_sec=5)
+        assert quick._tried(message_id)
+
+        assert await self._bridge(girl, message_id) is True
+
+    async def test_a_sent_quick_line_stops_the_bridge(self, env, girl_make):
+        """Круг уже послал быструю строку на эту реплику — моста нет."""
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, AFTER)
+        await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
+        await quick.chat_quick_add(STAND_SITE, 'mm, wait', kind='continue')
+        message_id = await _said(girl, 'u-quick', age_sec=5)
+        await _said(girl, 'u-quick', direction='out', source='quick', age_sec=1,
+                    text='hi')
+
+        assert await quick.chat_quick_bridge(
+            {'id': girl, 'site_id': STAND_SITE}, {}, 'u-quick', 'Bob', message_id,
+            await _site_minute(message_id)) is False
+
     async def test_one_line_per_incoming(self, env, girl_make):
-        """Круг уже закрыл эту паузу (или мост ушёл) — второй строки нет."""
+        """Мост уже ушёл на эту реплику — второй строки нет."""
         girl = await girl_make(online=True)
         await _setting(STAND_SITE, AFTER)
         await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
@@ -734,6 +758,11 @@ class TestTheRewriteBridge:
 
         first = await _said(girl, 'u-quick', age_sec=60)
         await self._bridge(girl, first)
+        # первая строка ушла полминуты назад — до его второй реплики
+        async with mysql_get_db_async() as db:
+            await db.execute("UPDATE message SET created_at = NOW() - INTERVAL 30 SECOND"
+                             " WHERE profile_id = %s AND source = 'quick'", (girl,))
+            await db.connection.commit()
         second = await _said(girl, 'u-quick', age_sec=5)
         await self._bridge(girl, second)
 

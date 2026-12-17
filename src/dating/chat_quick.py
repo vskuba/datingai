@@ -131,6 +131,9 @@ QUICK_TRIED_TTL_SEC = 7200
 # одно быстрое сообщение на одно входящее, чем бы попытка ни кончилась.
 QUICK_TRIED_KEY = 'dating:chat_quick:tried:{id}'
 
+# Попытка моста (`chat_quick_bridge`) — своя: круг сжигает свою и на «ни одна».
+QUICK_BRIDGE_KEY = 'dating:chat_quick:bridge:{id}'
+
 # Настройка сайта: сколько нашей тишины (кроме инвайтов) до его реплики делает её
 # началом сессии, годной для быстрого ответа (по умолчанию 30 минут).
 QUICK_SESSION_GAP_SETTING = 'chat_quick_session_gap'
@@ -342,6 +345,12 @@ async def chat_quick_bridge(profile: dict, presence: dict, uid: str, name: str,
     повторяются, соседу строка докладывается как её реплика. ⚠ Правила «только
     начало сессии» здесь **нет** намеренно — мост и нужен посреди разговора.
     Не бросает.
+
+    ⚠⚠ Ключ попытки у моста **свой** (`QUICK_BRIDGE_KEY`), а «уже было» —
+    реально ушедшая быстрая строка после его реплики (`_quick_went`). Общий
+    ключ с кругом глушил мост всегда: круг сжигает попытку, даже когда агент
+    выбрал «ни одной» (вопрос, откровенное), — 17.12.2026 21:10 мост не ушёл,
+    ответ пришёл через 108 с.
     """
     site_id = int(profile.get('site_id') or 0)
     try:
@@ -352,7 +361,9 @@ async def chat_quick_bridge(profile: dict, presence: dict, uid: str, name: str,
         used = await _quick_used(int(profile['id']), str(uid))
         lines = [t['body'] for t in await chat_quick_list(site_id)
                  if t.get('kind') == 'continue' and str(t['body']).strip() not in used]
-        if not lines or not _tried(int(message_id)):
+        if not lines or await _quick_went(int(profile['id']), str(uid), since):
+            return False
+        if not _tried(int(message_id), QUICK_BRIDGE_KEY):
             return False
 
         text = random.choice(lines)
@@ -500,7 +511,23 @@ async def _answered_since(profile_id: int, uid: str, since) -> bool:
         return True
 
 
-def _tried(message_id: int) -> bool:
+async def _quick_went(profile_id: int, uid: str, since) -> bool:
+    """Ушла ли паре быстрая строка после его реплики. Сбой — «ушла»: две подряд хуже."""
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT 1 FROM message'
+                " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
+                "   AND direction = 'out' AND created_at >= %s LIMIT 1",
+                (int(profile_id), str(uid), since or '1970-01-01'))
+            return bool(await db.fetchone())
+    except Exception as e:
+        logger_info(f'[dating] быстрые строки {profile_id} → {uid} не спросились: {e}')
+
+        return True
+
+
+def _tried(message_id: int, key: str = QUICK_TRIED_KEY) -> bool:
     """Снимаем отметку «пробовали». `True` — можно слать, проба наша.
 
     ⚠⚠ `SET NX EX` — проверка и запись **одним** атомарным ударом: два круга
@@ -511,7 +538,7 @@ def _tried(message_id: int) -> bool:
     бережёт. Агент не пострадает: его путь от Redis не зависит.
     """
     try:
-        return bool(redis_conn_get().set(QUICK_TRIED_KEY.format(id=int(message_id)),
+        return bool(redis_conn_get().set(key.format(id=int(message_id)),
                                          '1', nx=True, ex=QUICK_TRIED_TTL_SEC))
     except Exception as e:
         logger_info(f'[dating] отметка быстрого ответа не снялась: {e}')
