@@ -816,15 +816,20 @@ async def _send_http(profile: dict, presence: dict, send: dict, to_uid: str, tex
     # подарка. Без `photo_path` снимок молча опускается — путь так и работал до
     # появления снимков в чате.
     if ok and photo and str(send.get('photo_path') or '').strip():
+        paid = await _photo_paid(profile, photo)
         why = await _send_http_photo(client,
                                      str(presence.get('base', '')).rstrip('/')
                                      + str(send['photo_path']),
-                                     profile, to_uid, photo)
+                                     profile, to_uid, photo, paid)
         if not why:
             # Сайт адреса снимка не возвращает — адрес превью наш: прокси панели
             # для файла галереи (`gallery_img_url`), окно рисует снимок так же,
             # как у Luxee. Подпись кладёт поверх `_media_about` из описания файла.
-            result['media'] = _http_photo_media(profile, photo)
+            # ⚠ `paid` — **как ушло** (владелец 18.12.2026): окно метит снимок
+            # «платно»/«бесплатно», по превью этого не понять. Нет ключа —
+            # неизвестно (старые строки, Luxee): метки нет.
+            result['media'] = [{**x, 'paid': paid}
+                               for x in _http_photo_media(profile, photo)]
         else:
             result['photo_error'] = why
 
@@ -852,31 +857,38 @@ def _http_photo_media(profile: dict, photo: dict) -> list:
              'src': gallery_img_url(profile_id, file_id, GALLERY_PREVIEW_SRC_W)}]
 
 
+async def _photo_paid(profile: dict, photo: dict) -> bool:
+    """Платным ли уйдёт снимок: решение вызывающего (`photo['paid']`), иначе
+    настройка сайта `chat_photo_paid`; умолчание — бесплатно.
+
+    ⚠ Интимное фото уходит **платным** всегда (`photo_intim.py`, владелец
+    15.12.2026), подарок — по настройке сайта.
+    """
+    if (photo or {}).get('paid') is not None:
+        return bool(photo.get('paid'))
+
+    return str(await site_setting(int(profile.get('site_id') or 0),
+                                  'chat_photo_paid')).strip() == '1'
+
+
 async def _send_http_photo(client: httpx.AsyncClient, url: str, profile: dict,
-                           to_uid: str, photo: dict) -> str:
+                           to_uid: str, photo: dict, paid: bool) -> str:
     """Снимок к реплике HTTP-ручкой — multipart, слово в слово как со страницы.
 
     Поля — с живой страницы LadaDate (`chat-app.js`, POST `/chat-photo`): `id` —
     кому, `uid` — ключ загрузки (свежий на каждый снимок), `isPaid` — платная ли
-    отправка (`photo['paid']`, иначе настройка сайта `chat_photo_paid`; умолчание —
-    бесплатно), `file` —
+    отправка (`paid` — решил `_photo_paid`), `file` —
     сам файл (страница зовёт его `photo.jpg`, до 10 МБ, сайт сам режет до 1280px).
 
     Returns:
         str: пусто — снимок принят (`IsSuccess`); иначе причина словами — она
         уезжает в `photo_error` результата отправки.
     """
-    paid = str(await site_setting(int(profile.get('site_id') or 0),
-                                  'chat_photo_paid')).strip()
-    # ⚠ Вызывающий вправе решить сам: интимное фото уходит **платным** всегда
-    # (`photo_intim.py`, владелец 15.12.2026), подарок — по настройке сайта.
-    if photo.get('paid') is not None:
-        paid = '1' if photo.get('paid') else '0'
     try:
         response = await client.post(url,
                                      data={'id': str(to_uid),
                                            'uid': secrets.token_hex(16),
-                                           'isPaid': 'true' if paid == '1' else 'false'},
+                                           'isPaid': 'true' if paid else 'false'},
                                      files={'file': ('photo.jpg', photo.get('raw') or b'',
                                                      'image/jpeg')},
                                      headers={'X-Requested-With': 'XMLHttpRequest',

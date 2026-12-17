@@ -130,7 +130,7 @@ class TestTheSend:
         assert "'paid': True" in code, 'интимное фото обязано уходить платным'
 
     def test_the_http_path_obeys_the_paid_flag(self):
-        code = inspect.getsource(send_mod._send_http_photo)
+        code = inspect.getsource(send_mod._photo_paid)
 
         assert "photo.get('paid')" in code
 

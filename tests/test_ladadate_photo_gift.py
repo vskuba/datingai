@@ -340,6 +340,16 @@ class TestThePhotoRidesTheHttpHand:
 
         assert re.search(r'name="isPaid"\r?\n\r?\ntrue\r?\n', body)
 
+    async def test_the_preview_says_paid_or_free(self, http_ride):
+        """Владелец 18.12.2026: окно метит снимок — платно или бесплатно ушёл."""
+        (free,) = (await _send(http_ride, photo=SHOT))['media']
+        http_ride['paid'] = '1'
+        (paid,) = (await _send(http_ride, photo=SHOT))['media']
+        (forced,) = (await _send(http_ride, photo={**SHOT, 'paid': False}))['media']
+
+        assert free['paid'] is False and paid['paid'] is True
+        assert forced['paid'] is False, 'решение вызывающего важнее настройки сайта'
+
     async def test_every_photo_gets_a_fresh_uid(self, http_ride):
         """Два снимка подряд — два разных `uid`: сайт кладёт их в разные места."""
         await _send(http_ride, photo=SHOT)

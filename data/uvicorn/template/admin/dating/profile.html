@@ -16851,6 +16851,18 @@
                             + ' rel="noopener noreferrer">'
                             + `<img src="${esc(x.thumb || x.src)}" alt="снимок"`
                             + ' referrerpolicy="no-referrer" loading="lazy"></a>'
+                            // ⚠ Платно или бесплатно ушёл снимок (владелец
+                            // 18.12.2026): по превью не понять. Ключ `paid`
+                            // ставит отправка LadaDate; нет ключа — неизвестно
+                            // (старые строки, Luxee), метки нет.
+                            + (x.paid === true
+                                ? '<span class="msg-media-paid paid"'
+                                + ' title="Снимок ушёл платным: собеседник'
+                                + ' открывает его за кредиты">💰 платное</span>'
+                                : x.paid === false
+                                    ? '<span class="msg-media-paid free"'
+                                    + ' title="Снимок ушёл бесплатным">🎁 бесплатное</span>'
+                                    : '')
                             + (x.about
                                 ? `<span class="msg-media-about">${esc(x.about)}</span>`
                                 : '')

@@ -1567,3 +1567,12 @@
     display: block; margin-top: 3px; font-size: 11px; line-height: 1.35;
     color: #64748b; font-style: italic; white-space: normal;
 }
+
+/* Платно или бесплатно ушёл снимок (владелец 18.12.2026): по превью не понять.
+   Ставится только при известном `paid` у элемента `message.media`. */
+.msg-media-paid {
+    align-self: flex-start; margin-top: 3px; padding: 0 6px; border-radius: 8px;
+    font-size: 11px; line-height: 16px; font-weight: 600; white-space: nowrap;
+}
+.msg-media-paid.paid { background: #fef3c7; color: #92400e; border: 1px solid #fcd34d; }
+.msg-media-paid.free { background: #dcfce7; color: #166534; border: 1px solid #86efac; }
