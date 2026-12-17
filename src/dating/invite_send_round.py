@@ -72,6 +72,8 @@
 """
 
 
+import asyncio
+
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
@@ -123,6 +125,15 @@ INVITE_SEND_MAX_DAY_SETTING = 'invite_send_max_day'
 # закроет учётку и на трёх.
 INVITE_SEND_BATCH_SETTING = 'invite_send_batch'
 INVITE_SEND_BATCH_DEFAULT = 1
+
+# Сколько реплик пачки уходит **одновременно** (волной). ⚠⚠ Реплика идёт ~0,4 с,
+# и подряд по одной поток упирался в ~2,5 в секунду при любой пачке: пачка 16
+# вместо 8 лишь растягивала заход (LadaDate, 17.12.2026). Волна берёт реплики
+# **разных анкет и разным людям**: сессия сайта у анкеты одна, два запроса под
+# ней разом сайт видит подозрением; одному человеку две реплики в ту же секунду
+# — тем более. Строку занимает условный `UPDATE` в `invite_send_one`, поэтому
+# одна строка не уйдёт дважды и при гонке.
+INVITE_SEND_PARALLEL_SETTING = 'invite_send_parallel'
 
 # Умолчания на случай сайта без настроек. Минута и сотня — с них решили начать.
 INVITE_SEND_EVERY_DEFAULT = 60
@@ -209,22 +220,29 @@ async def invite_send_round_run(offset_hours: int = 0) -> dict:
         today, cap = await _today(site_id, offset_hours), await _max_day(site_id)
         batch = min(await _batch(site_id), max(0, cap - today))
 
-        for number in range(batch):
-            # Первую реплику уже взяли выше — не спрашивая пул дважды.
-            if number:
-                invite = await _next(site_id)
-                if not invite:
-                    break
-
-            if (await invite_send_one(invite))['ok']:
-                sent += 1
-            else:
+        parallel = await _parallel(site_id)
+        done = 0
+        # Первую волну берём с той реплики, что уже нашлась выше; соседей ей
+        # добирает тот же отбор.
+        wave = []
+        if batch:
+            wave = await _next_many(site_id, min(parallel, batch)) or [invite]
+        while wave:
+            results = await asyncio.gather(*(invite_send_one(one) for one in wave))
+            done += len(wave)
+            ok = sum(1 for result in results if result['ok'])
+            sent += ok
+            if ok < len(wave):
                 # ⚠ **Неудача обрывает пачку.** Причина у неё почти всегда общая
                 # для всех реплик захода — сайт отказал, сессия протухла, — и
                 # дослать остальные значило бы получить те же отказы, кормя
                 # счётчик сайта. Круг вернётся через пятнадцать секунд.
-                failed += 1
+                failed += len(wave) - ok
                 break
+
+            if done >= batch:
+                break
+            wave = await _next_many(site_id, min(parallel, batch - done))
 
     if sent or failed:
         logger_info(f'[dating] круг инвайтов: ушло {sent}'
@@ -344,7 +362,19 @@ async def _sites() -> list[dict]:
                              what='отправке инвайтов')
 
 
+async def _parallel(site_id: int) -> int:
+    """Сколько реплик пачки уходит разом. Ноль и мусор — одна, как прежде."""
+    return max(1, int(await site_seconds(site_id, INVITE_SEND_PARALLEL_SETTING) or 1))
+
+
 async def _next(site_id: int) -> dict:
+    """Следующая реплика сайта — первая из `_next_many`. Пусто — отправлять нечего."""
+    rows = await _next_many(site_id, 1)
+
+    return rows[0] if rows else {}
+
+
+async def _next_many(site_id: int, count: int) -> list[dict]:
     """Следующая реплика сайта: самая старая годная. Пусто — отправлять нечего.
 
     ⚠ **Только строки без прежней ошибки** (`error = ''`): взявшись за них снова,
@@ -428,13 +458,21 @@ async def _next(site_id: int) -> dict:
     except Exception as e:
         logger_info(f'[dating] очередь инвайтов сайта #{site_id} не спросилась: {e}')
 
-        return {}
+        return []
 
+    # ⚠ Волна — от **разных** анкет и **разным** людям (`INVITE_SEND_PARALLEL_SETTING`).
+    found, girls, men = [], set(), set()
     for row in rows or []:
+        if len(found) >= max(1, int(count)):
+            break
+        if row['profile_id'] in girls or str(row['uid']) in men:
+            continue
         if online_check(int(site_id), str(row['uid']))['online']:
-            return dict(row)
+            found.append(dict(row))
+            girls.add(row['profile_id'])
+            men.add(str(row['uid']))
 
-    return {}
+    return found
 
 
 async def _today(site_id: int, offset_hours: int = 0) -> int:

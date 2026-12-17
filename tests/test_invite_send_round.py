@@ -12,6 +12,8 @@
 import time
 import uuid
 
+import asyncio
+
 import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
@@ -164,6 +166,70 @@ class TestPicks:
         await invite_send_round_run()
 
         assert sent[0]['id'] == first
+
+
+class TestWaves:
+    """⚠⚠ Волной разом — только **разные** анкеты (17.12.2026: поток упирался в
+    ~2,5 реплики в секунду подряд по одной)."""
+
+    async def test_a_wave_takes_different_girls_at_once(self, site, girl_make, sent,
+                                                        monkeypatch):
+        one, two = await girl_make('wa', online=True), await girl_make('wb', online=True)
+        for girl in (one, one, two, two):
+            await _draft(girl)
+        monkeypatch.setattr(invite_send_round, '_batch', _answer(4))
+        monkeypatch.setattr(invite_send_round, '_parallel', _answer(2))
+
+        got = await invite_send_round_run()
+
+        assert got['sent'] == 4
+        assert {sent[0]['profile_id'], sent[1]['profile_id']} == {one, two}, \
+            'в одной волне две реплики одной анкеты'
+
+    async def test_one_girl_never_goes_twice_in_a_wave(self, site, girl, monkeypatch):
+        for _ in range(3):
+            await _draft(girl)
+        busy, most = [0], [0]
+
+        async def _send(invite):
+            busy[0] += 1
+            most[0] = max(most[0], busy[0])
+            await asyncio.sleep(0.01)
+            async with mysql_get_db_async() as db:
+                await db.execute("UPDATE invite SET status = 'sent', sent_at = NOW()"
+                                 ' WHERE id = %s', (int(invite['id']),))
+                await db.connection.commit()
+            busy[0] -= 1
+            return {'ok': True, 'error': ''}
+
+        monkeypatch.setattr(invite_send_round, 'invite_send_one', _send)
+        monkeypatch.setattr(invite_send_round, '_batch', _answer(3))
+        monkeypatch.setattr(invite_send_round, '_parallel', _answer(3))
+
+        got = await invite_send_round_run()
+
+        assert got['sent'] == 3 and most[0] == 1, 'одна анкета слала разом'
+
+    async def test_a_failure_in_the_wave_stops_the_batch(self, site, girl_make,
+                                                         monkeypatch):
+        girls = [await girl_make(f'w{n}', online=True) for n in range(3)]
+        for girl in girls * 2:
+            await _draft(girl)
+
+        async def _send(invite):
+            async with mysql_get_db_async() as db:
+                await db.execute("UPDATE invite SET status = 'sent', sent_at = NOW()"
+                                 ' WHERE id = %s', (int(invite['id']),))
+                await db.connection.commit()
+            return {'ok': invite['profile_id'] != girls[1], 'error': 'отказ'}
+
+        monkeypatch.setattr(invite_send_round, 'invite_send_one', _send)
+        monkeypatch.setattr(invite_send_round, '_batch', _answer(6))
+        monkeypatch.setattr(invite_send_round, '_parallel', _answer(3))
+
+        got = await invite_send_round_run()
+
+        assert got == {'sent': 2, 'failed': 1}
 
 
 class TestSkips:
@@ -923,7 +989,7 @@ class TestATriedRowGivesUpItsPlace:
 
         # ⚠ Смотрим **сам `ORDER BY`**, а не весь исходник: в докстринге
         # `updated_at` упомянут нарочно — там объяснено, почему он не годится.
-        body = inspect.getsource(invite_send_round._next)
+        body = inspect.getsource(invite_send_round._next_many)
         order = body[body.index('ORDER BY'):][:200]
 
         assert 'tried_at' in order, (
