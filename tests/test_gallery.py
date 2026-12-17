@@ -189,13 +189,27 @@ class TestTheListSplitsPublicAndIntim:
 
         got = await gallery_intim_counts({girl['id']: STAND_SITE})
 
-        assert got == {girl['id']: {'intim': 1, 'intim_described': 1}}
+        assert got == {girl['id']: {'intim': 1, 'intim_described': 1,
+                                    'chat': 0, 'chat_described': 0}}
+
+    async def test_chat_files_are_counted_apart(self, girl, intim_setting):
+        """Папка `chat` (умолчание `gallery_chat_folders`, 18.12.2026) — свой ряд."""
+        await intim_setting('intim')
+        await _put(girl['id'], [('a', 'photo/public/a.png', 'image', 0),
+                                ('c', 'photo/chat/c.png', 'image', 0),
+                                ('e', 'chat/e.png', 'image', 0)])
+
+        got = await gallery_intim_counts({girl['id']: STAND_SITE})
+
+        assert got == {girl['id']: {'intim': 0, 'intim_described': 0,
+                                    'chat': 2, 'chat_described': 0}}
 
     async def test_no_intim_setting_counts_nothing(self, girl, intim_setting):
         """Сайт без интимных папок — второго ряда нет, папка `intim` не угадывается."""
         await _put(girl['id'], [('c', 'photo/intim/c.png', 'image', 0)])
 
-        assert await gallery_intim_counts({girl['id']: STAND_SITE}) == {}
+        assert await gallery_intim_counts({girl['id']: STAND_SITE}) == {}, (
+            'папка intim угадана без настройки')
 
     async def test_the_list_carries_both_numbers(self, girl, intim_setting, auth_client):
         """⚠ Поля объявлены в модели ответа — иначе страница их не увидит, молча."""

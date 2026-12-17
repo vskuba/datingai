@@ -19,7 +19,7 @@ from datetime_.datetime_ import datetime_utc_now
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.cronjob.cronjob import cronjob_last
-from src.dating.gallery_index import gallery_index_intim_groups
+from src.dating.gallery_index import gallery_index_chat_groups, gallery_index_intim_groups
 from src.dating.json_column import json_column_list
 
 # Группа, которую показываем первой. Остальные — по алфавиту следом.
@@ -188,8 +188,10 @@ async def gallery_intim_counts(profiles: dict[int, int]) -> dict[int, dict]:
         profiles: `{номер анкеты: номер сайта}` — сайт решает, какие папки интимные.
 
     Returns:
-        `{номер анкеты: {'intim': N, 'intim_described': M}}`; анкеты без интимных
-        снимков в ответе нет. Публичное вызывающий считает вычитанием из общего.
+        `{номер анкеты: {'intim': N, 'intim_described': M, 'chat': K,
+        'chat_described': L}}`; анкеты без интимных и чатовых снимков в ответе
+        нет. Публичное вызывающий считает вычитанием из общего. Папки чата
+        (`gallery_chat_folders`, 18.12.2026) считаются тем же правилом.
 
     ⚠⚠ Группа файла — **тем же правилом**, что у отбора обещанного фото
     (`gallery_group_of`, последняя папка над файлом, против настройки сайта
@@ -205,9 +207,11 @@ async def gallery_intim_counts(profiles: dict[int, int]) -> dict[int, dict]:
         return {}
 
     intim_of: dict[int, tuple] = {}
+    chat_of: dict[int, tuple] = {}
     for site_id in set(profiles.values()):
         intim_of[int(site_id)] = await gallery_index_intim_groups(int(site_id))
-    if not any(intim_of.values()):
+        chat_of[int(site_id)] = await gallery_index_chat_groups(int(site_id))
+    if not any(intim_of.values()) and not any(chat_of.values()):
         return {}
 
     async with mysql_get_db_async() as db:
@@ -224,12 +228,18 @@ async def gallery_intim_counts(profiles: dict[int, int]) -> dict[int, dict]:
 
     out: dict[int, dict] = {}
     for row in rows:
-        names = intim_of.get(int(profiles.get(int(row['profile_id'])) or 0)) or ()
-        if gallery_group_of(f"{row['dir'] or ''}file").lower() not in names:
+        site_id = int(profiles.get(int(row['profile_id'])) or 0)
+        group = gallery_group_of(f"{row['dir'] or ''}file").lower()
+        # ⚠ Интимная папка важнее папки чата: имя в обоих списках — интимное.
+        kind = ('intim' if group in (intim_of.get(site_id) or ())
+                else 'chat' if group in (chat_of.get(site_id) or ()) else '')
+        if not kind:
             continue
-        got = out.setdefault(int(row['profile_id']), {'intim': 0, 'intim_described': 0})
-        got['intim'] += int(row['n'] or 0)
-        got['intim_described'] += int(row['d'] or 0)
+        got = out.setdefault(int(row['profile_id']),
+                             {'intim': 0, 'intim_described': 0,
+                              'chat': 0, 'chat_described': 0})
+        got[kind] += int(row['n'] or 0)
+        got[f'{kind}_described'] += int(row['d'] or 0)
 
     return out
 

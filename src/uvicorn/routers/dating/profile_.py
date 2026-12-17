@@ -169,6 +169,9 @@ class DatingProfileResponse(BaseModel):
     gallery_intim: int = Field(0, description='Из них в интимных папках сайта')
     gallery_intim_described: int = Field(
         0, description='Интимных, разобранных моделью')
+    # Папки с фото для чата (`gallery_chat_folders`, 18.12.2026) — третий ряд чипса.
+    gallery_chat: int = Field(0, description='Из них в папках для чата')
+    gallery_chat_described: int = Field(0, description='Чатовых, разобранных моделью')
     # ⚠⚠⚠ И этот флаг — **в модели**: поля, не объявленного здесь, страница не
     # увидит вовсе, и молча. Та же грабля, что уже стоила чипса `chat_on`.
     mail_photo_on: bool = Field(
@@ -334,6 +337,8 @@ async def profile_list(site_id: int = 0,
         got = intim.get(int(row['id'])) or {}
         row['gallery_intim'] = int(got.get('intim') or 0)
         row['gallery_intim_described'] = int(got.get('intim_described') or 0)
+        row['gallery_chat'] = int(got.get('chat') or 0)
+        row['gallery_chat_described'] = int(got.get('chat_described') or 0)
 
     # Выключатель выходов — свойство сайта, и спрашиваем мы его **по сайту**, а не
     # по строке: без `site_id` список идёт по всем сайтам сразу, и запрос на

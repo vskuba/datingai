@@ -25,12 +25,14 @@ from mysql_.mysql_ import mysql_get_db_async
 from tests.drive_fake import DRIVE_FAKE_ROOT, DRIVE_FAKE_ROOT_SETTING
 
 from src.dating.error import ERROR_DRIVE
-from src.dating.gallery_index import (GALLERY_FOLDERS_KEY, GALLERY_INTIM_FOLDERS_KEY,
+from src.dating.gallery_index import (GALLERY_CHAT_FOLDERS_KEY, GALLERY_FOLDERS_KEY,
+                                      GALLERY_INTIM_FOLDERS_KEY,
                                       GALLERY_WHY_NOT_SHARED,
                                       GALLERY_WHY_NO_PICK,
                                       gallery_index_in_groups,
                                       gallery_index_takes,
                                       gallery_index_folders,
+                                      gallery_index_chat_groups,
                                       gallery_index_intim_groups,
                                       gallery_index_profile,
                                       gallery_index_sync,
@@ -232,6 +234,7 @@ class TestWhichFoldersWeWalk:
     async def test_the_list_comes_from_the_site(self, site_set):
         """Имена читаются через запятую, строчными и без краевых пробелов."""
         await site_set(GALLERY_FOLDERS_KEY, ' Public , INTIM,, public ')
+        await site_set(GALLERY_CHAT_FOLDERS_KEY, '')
 
         assert await gallery_index_wanted_groups(STAND_SITE) == ('intim', 'public')
 
@@ -245,9 +248,17 @@ class TestWhichFoldersWeWalk:
         """⚠⚠ Интимные папки — своей настройкой, но обход берёт обе (15.12.2026)."""
         await site_set(GALLERY_FOLDERS_KEY, 'public')
         await site_set(GALLERY_INTIM_FOLDERS_KEY, ' Intim ')
+        await site_set(GALLERY_CHAT_FOLDERS_KEY, '')
 
         assert await gallery_index_intim_groups(STAND_SITE) == ('intim',)
         assert await gallery_index_wanted_groups(STAND_SITE) == ('intim', 'public')
+
+    async def test_the_chat_folders_join_the_walk(self, site_set):
+        """Папки для чата (18.12.2026): умолчание `chat`, обход их берёт."""
+        await site_set(GALLERY_FOLDERS_KEY, 'public')
+
+        assert await gallery_index_chat_groups(STAND_SITE) == ('chat',)
+        assert await gallery_index_wanted_groups(STAND_SITE) == ('chat', 'public')
 
     async def test_an_empty_public_list_still_means_everything(self, site_set):
         """⚠ Пустой публичный список — вся папка; интимный не сужает её до себя."""
@@ -259,6 +270,7 @@ class TestWhichFoldersWeWalk:
     async def test_no_intim_setting_means_no_intim_folders(self, site_set):
         """Интимной настройки нет — публичный список остаётся как был."""
         await site_set(GALLERY_FOLDERS_KEY, 'public')
+        await site_set(GALLERY_CHAT_FOLDERS_KEY, '')
 
         assert await gallery_index_intim_groups(STAND_SITE) == ()
         assert await gallery_index_wanted_groups(STAND_SITE) == ('public',)

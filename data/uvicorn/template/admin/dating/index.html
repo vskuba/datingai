@@ -557,6 +557,8 @@
         .prof-gallery-rows .prof-gallery { margin-left: 0; }
         .prof-gallery.intim { background: #fce7f3; color: #9d174d; }
         .prof-gallery.intim.done { background: #fbcfe8; color: #831843; }
+        .prof-gallery.chat { background: #e0f2fe; color: #075985; }
+        .prof-gallery.chat.done { background: #bae6fd; color: #0c4a6e; }
 
         /* Профиль с сайта и собеседницы (`.card*`, `.contact*`, `.msg*`, `.need`)
            переехали в `dating_page.css`: тот же чат показывает вкладка «Чат» на
@@ -909,13 +911,17 @@
         // ⚠ Публичное — **вычитанием**: сервер делит галерею тем же правилом,
         // что отбор обещанного фото (`gallery_intim_counts`), и отдаёт только
         // интимную часть; вторая арифметика здесь разошлась бы с ним.
-        const pub = all - intim;
-        const pubDone = done - intimDone;
+        const chat = Number(row.gallery_chat || 0);
+        const chatDone = Number(row.gallery_chat_described || 0);
+        const pub = all - intim - chat;
+        const pubDone = done - intimDone - chatDone;
 
         // Второй ряд — только когда интимные снимки есть: у сайта без интимных
         // папок строка «intim: 0/0» стояла бы у каждой анкеты и ничего не значила.
+        // Третий — папки для чата (18.12.2026), по тому же правилу.
         const rows = [chip('public', '', pubDone, pub)];
         if (intim) rows.push(chip('\u{1F51E} intim', ' intim', intimDone, intim));
+        if (chat) rows.push(chip('\u{1F4AC} chat', ' chat', chatDone, chat));
 
         return `<span class="prof-gallery-rows">${rows.join('')}</span>`;
     }
@@ -927,7 +933,8 @@
     // одной строки общий склонятор не заводим, а разойтись ему не с чем.
     function chip(label, cls, done, all) {
         const tail = all === 1 ? 'photo' : 'photos';
-        const name = cls ? 'Intimate folders' : 'Public folders';
+        const name = cls === ' intim' ? 'Intimate folders'
+            : cls === ' chat' ? 'Chat folders' : 'Public folders';
         const title = done === all
             ? `${name}: ${all} ${tail}, all described by the model`
             : `${name}: ${all} ${tail}, ${done} described;`

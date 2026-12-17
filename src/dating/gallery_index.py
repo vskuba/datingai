@@ -65,6 +65,10 @@ GALLERY_FOLDERS_KEY = 'gallery_folders'
 # Настройка сайта «интимные папки» — тоже имена через запятую (15.12.2026).
 GALLERY_INTIM_FOLDERS_KEY = 'gallery_intim_folders'
 
+# Настройка сайта «папки с фото для чата» (18.12.2026). Обход их берёт, чтобы
+# снимки были видны в галерее; отправка их пока не читает.
+GALLERY_CHAT_FOLDERS_KEY = 'gallery_chat_folders'
+
 # Фразы отказа. Рядом с проверкой, чтобы не разошлись с тем, что видит человек.
 GALLERY_WHY_NO_ROOT = 'Диск не настроен: не задана общая папка'
 GALLERY_WHY_NOT_SHARED = ('папку не расшарили на сервисный аккаунт — '
@@ -135,7 +139,8 @@ async def gallery_index_wanted_groups(site_id: int) -> tuple[str, ...]:
     if not public:
         return ()
 
-    return tuple(sorted(set(public) | set(await gallery_index_intim_groups(site_id))))
+    return tuple(sorted(set(public) | set(await gallery_index_intim_groups(site_id))
+                        | set(await gallery_index_chat_groups(site_id))))
 
 
 async def gallery_index_intim_groups(site_id: int) -> tuple[str, ...]:
@@ -149,6 +154,20 @@ async def gallery_index_intim_groups(site_id: int) -> tuple[str, ...]:
     """
     return _folder_names(await site_setting(int(site_id or 0), GALLERY_INTIM_FOLDERS_KEY))
 
+
+
+async def gallery_index_chat_groups(site_id: int) -> tuple[str, ...]:
+    """Папки с фото для чата — настройкой `gallery_chat_folders` (18.12.2026).
+
+    Returns:
+        Имена строчными, без краевых пробелов; пусто — таких папок у сайта нет.
+
+    ⚠ Как и у интимных, своего обхода нет — их добавляет к обходу
+    `gallery_index_wanted_groups`. ⚠⚠ Отправка их **пока не читает** (владелец:
+    логику — когда папка `chat` будет у большинства анкет): подарок и рассылка
+    берут группу `public`, и снимок из `chat` к ним не попадёт.
+    """
+    return _folder_names(await site_setting(int(site_id or 0), GALLERY_CHAT_FOLDERS_KEY))
 
 
 def gallery_index_in_groups(path: str, groups: tuple[str, ...]) -> bool:
