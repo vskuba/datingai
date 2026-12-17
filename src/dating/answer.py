@@ -468,6 +468,7 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
                 await log_write(profile_id, 'info',
                                 f'{me} → {who}: снимки закрылись, пока агент писал — '
                                 f'спрошу агента заново без снимка')
+                await _rewrite_bridge(profile, presence, uid, name, row)
                 continue
             photo = None
             gift = {**gift, 'raw': None, 'why': 'снимки закрылись, пока агент писал'}
@@ -565,6 +566,8 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             await log_write(profile_id, 'info',
                             f"{me} → {who}: не отправлено — {result['error']} "
                             f"«{answer[:120]}», спрошу агента заново")
+            if retry:
+                await _rewrite_bridge(profile, presence, uid, name, row)
         elif result.get('no_dialog'):
             # ⚠⚠ **«Диалога с этим собеседником у анкеты нет» — отказ навсегда,
             # а не до следующего круга.** У сайта-мессенджера (Luxee, сокет
@@ -1207,6 +1210,25 @@ async def _gift(profile: dict, message_id: int, uid: str) -> dict:
         logger_info(f'[dating] фото-подарок обмена #{message_id} не собрался: {e}')
 
         return {}
+
+
+async def _rewrite_bridge(profile: dict, presence: dict, uid: str, name: str,
+                          row: dict) -> None:
+    """Агент переписывает ответ — паузу закрывает случайная строка продолжения.
+
+    ⚠ Только когда повод — **его** реплика: у инициативы паузы нет, никто не ждёт.
+    ⚠ Импорт отложенный: `chat_quick` сам тянет `auto`, а тот — этот модуль.
+    """
+    if row.get('direction') != 'in':
+        return
+
+    from src.dating.chat_quick import chat_quick_bridge
+
+    if await chat_quick_bridge(profile, presence, uid, name, int(row['id']),
+                               row.get('created_at')):
+        await log_write(int(profile['id']), 'info',
+                        f'{_me_name(profile)} → {name or uid}: пока агент переписывает — '
+                        f'ушёл быстрый ответ')
 
 
 async def _gift_close(profile: dict, uid: str, gift: dict) -> None:

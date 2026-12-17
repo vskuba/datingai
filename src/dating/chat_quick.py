@@ -74,6 +74,8 @@
 разговор без быстрого ответа до конца окна, хотя сел он в сети через минуту.
 """
 
+import random
+
 from datetime_.datetime_ import datetime_utc_now
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
@@ -82,7 +84,7 @@ from redis_.redis_ import redis_conn_get
 from src.dating.auto import answer_on
 from src.dating.block import block_pairs
 from src.dating.chat_history import chat_history_her_line
-from src.dating.chat_quick_pick import chat_quick_pick
+from src.dating.chat_quick_pick import _last_quick as _quick_used, chat_quick_pick
 from src.dating.feed import feed_write
 from src.dating.online import online_sure
 from src.dating.send import send_message
@@ -171,6 +173,22 @@ async def chat_quick_add(site_id: int, body: str, kind: str = 'continue') -> dic
         raise ValueError('шаблон пустой')
     if kind not in QUICK_KINDS:
         raise ValueError(f'вид шаблона — {" или ".join(QUICK_KINDS)}')
+
+    # ⚠ Дубль — отказ: одна и та же строка дважды удваивает ей жребий, а
+    # заводится она так легко — вторым нажатием, пока список не показал первую
+    # («💋💋💋» трижды, 17.12.2026). Сравнение **побайтовое**: в
+    # `utf8mb4_unicode_ci` любой эмодзи равен любому, и «💋» совпал бы с «😊».
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT 1 FROM chat_quick WHERE site_id = %s'
+                             ' AND body COLLATE utf8mb4_bin = %s LIMIT 1',
+                             (int(site_id), text[:2000]))
+            twin = await db.fetchone()
+    except Exception as e:
+        logger_info(f'[dating] шаблон быстрого ответа не сверился с прежними: {e}')
+        twin = None
+    if twin:
+        raise ValueError('такой шаблон уже есть')
 
     try:
         async with mysql_get_db_async() as db:
@@ -303,6 +321,57 @@ async def chat_quick_run(site_id: int) -> dict:
         feed_write(int(site_id or 0), 'chat', f"Быстрый ответ: {sent}")
 
     return {'checked': len(rows), 'sent': sent}
+
+
+async def chat_quick_bridge(profile: dict, presence: dict, uid: str, name: str,
+                            message_id: int, since) -> bool:
+    """Случайная строка «продолжения», пока агент **переписывает** ответ.
+
+    Владелец 17.12.2026: ответ агента снят (снимки закрылись, почти повтор), и
+    агент пишет заново — ещё полминуты-минута тишины посреди живого разговора
+    (Olena → Michał: 2 мин 41 с). Поэтому в эту минуту уходит **случайный**
+    шаблон вида `continue`, без выбора агентом: выбор стоил бы те же секунды,
+    ради которых мост и заведён.
+
+    Returns:
+        bool: ушла ли строка.
+
+    ⚠ Правила те же, что у круга быстрых: выключатель `chat_quick_after` и
+    `answer_on`, одна попытка на входящее (`_tried` — общий ключ с кругом: если
+    круг уже закрыл эту паузу, второй строки не будет), последние строки пары не
+    повторяются, соседу строка докладывается как её реплика. ⚠ Правила «только
+    начало сессии» здесь **нет** намеренно — мост и нужен посреди разговора.
+    Не бросает.
+    """
+    site_id = int(profile.get('site_id') or 0)
+    try:
+        if await site_seconds(site_id, QUICK_AFTER_SETTING) <= 0 \
+                or not await answer_on(site_id):
+            return False
+
+        used = await _quick_used(int(profile['id']), str(uid))
+        lines = [t['body'] for t in await chat_quick_list(site_id)
+                 if t.get('kind') == 'continue' and str(t['body']).strip() not in used]
+        if not lines or not _tried(int(message_id)):
+            return False
+
+        text = random.choice(lines)
+        got = await send_message(profile, presence, str(uid), text,
+                                 since=since, quick=True)
+        if not got.get('ok'):
+            logger_info(f"[dating] мост быстрого ответа #{message_id}: {got.get('error')}")
+
+            return False
+
+        await chat_history_her_line(int(profile['id']), str(uid), str(name or ''), text,
+                                    str(got.get('message_uid') or ''),
+                                    datetime_utc_now().strftime('%Y-%m-%d %H:%M:%S'))
+
+        return True
+    except Exception as e:
+        logger_info(f'[dating] мост быстрого ответа #{message_id} не ушёл: {e}')
+
+        return False
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────

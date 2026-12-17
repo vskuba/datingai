@@ -302,6 +302,21 @@ class TestAClosedPhotoRewritesTheAnswer:
             'ответ про снимок ушёл без снимка или пара осталась без ответа')
         assert gift['fresh'] == [True], 'сайт спрошен из памяти, а не заново'
 
+    async def test_a_quick_line_covers_the_rewrite(self, talk, gift, monkeypatch):
+        """Владелец 17.12.2026: пока агент переписывает, уходит быстрый ответ."""
+        bridged = []
+
+        async def _bridge(profile, presence, uid, name, message_id, since):
+            bridged.append((uid, message_id, len(gift['sent'])))
+            return True
+
+        monkeypatch.setattr('src.dating.chat_quick.chat_quick_bridge', _bridge)
+        await self._round(talk)
+
+        assert len(bridged) == 1 and bridged[0][2] == 0, (
+            'быстрый ответ не ушёл до переписанного ответа')
+        assert gift['sent'] == [('ответ 2', False)]
+
     async def test_open_photo_rides_with_the_answer(self, talk, gift):
         gift['open'] = [True]
         await self._round(talk)

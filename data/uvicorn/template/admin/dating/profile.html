@@ -7649,9 +7649,12 @@
             btn.textContent = (kind ? kindLabel[kind] : 'все') + ' · '
                 + (kind ? count(kind) : quickRows.length);
         });
-        const picked = quickFilter
+        // ⚠ Новые — **сверху** (владелец 17.12.2026): сервер отдаёт как
+        // заводились, и добавленный шаблон ложился последней строкой последней
+        // страницы из 338 — «не добавляет», хотя лёг трижды, по числу нажатий.
+        const picked = (quickFilter
             ? quickRows.filter(r => (r.kind || 'continue') === quickFilter)
-            : quickRows;
+            : quickRows).slice().reverse();
         const pages = Math.max(1, Math.ceil(picked.length / QUICK_PAGE_SIZE));
         quickPage = Math.min(quickPage, pages - 1);
         const shown = picked.slice(quickPage * QUICK_PAGE_SIZE,
@@ -7711,6 +7714,8 @@
         }
 
         if (field) field.value = '';
+        quickPage = 0;
+        showNotification('Шаблон добавлен — первый в списке', 'success');
         quickLoad();
     }
 

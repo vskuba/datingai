@@ -687,3 +687,81 @@ class TestDoor:
         got = await auth_client.get('/api/dating/chat-quick?site_id=0')
 
         assert got.json() == {'result': [], 'after_sec': 0, 'gap_sec': 0}
+
+
+class TestTheRewriteBridge:
+    """Владелец 17.12.2026: агент переписывает ответ — паузу закрывает случайная строка.
+
+    Посреди разговора, мимо правила «только начало сессии» и мимо выбора агентом
+    (`chat_quick_bridge`); одна попытка на входящее — общая с кругом.
+    """
+
+    async def _bridge(self, girl, message_id):
+        return await quick.chat_quick_bridge(
+            {'id': girl, 'site_id': STAND_SITE}, {}, 'u-quick', 'Bob', message_id,
+            None)
+
+    async def test_a_continue_line_goes_mid_conversation(self, env, girl_make):
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, AFTER)
+        await quick.chat_quick_add(STAND_SITE, 'hello there', kind='start')
+        await quick.chat_quick_add(STAND_SITE, 'one sec 😊', kind='continue')
+        message_id = await _said(girl, 'u-quick', age_sec=5)
+
+        assert await self._bridge(girl, message_id) is True
+        assert [c['text'] for c in env['calls']] == ['one sec 😊'], (
+            'ушло приветствие вместо продолжения')
+        assert env['calls'][0]['quick'] is True
+        assert env['history'] == ['one sec 😊']
+
+    async def test_one_line_per_incoming(self, env, girl_make):
+        """Круг уже закрыл эту паузу (или мост ушёл) — второй строки нет."""
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, AFTER)
+        await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
+        await quick.chat_quick_add(STAND_SITE, 'mm, wait', kind='continue')
+        message_id = await _said(girl, 'u-quick', age_sec=5)
+
+        await self._bridge(girl, message_id)
+        assert await self._bridge(girl, message_id) is False
+        assert len(env['calls']) == 1
+
+    async def test_the_last_lines_are_not_repeated(self, env, girl_make):
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, AFTER)
+        await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
+        await quick.chat_quick_add(STAND_SITE, 'mm, wait', kind='continue')
+
+        first = await _said(girl, 'u-quick', age_sec=60)
+        await self._bridge(girl, first)
+        second = await _said(girl, 'u-quick', age_sec=5)
+        await self._bridge(girl, second)
+
+        texts = [c['text'] for c in env['calls']]
+        assert len(texts) == 2 and len(set(texts)) == 2, 'строка повторилась паре'
+
+    async def test_off_setting_sends_nothing(self, env, girl_make):
+        girl = await girl_make(online=True)
+        await _setting(STAND_SITE, 0)
+        await quick.chat_quick_add(STAND_SITE, 'one sec', kind='continue')
+        message_id = await _said(girl, 'u-quick', age_sec=5)
+
+        assert await self._bridge(girl, message_id) is False
+        assert env['calls'] == []
+
+
+class TestNoTwinTemplate:
+    """Второе нажатие «Добавить» не заводит дубль (17.12.2026: «💋💋💋» трижды)."""
+
+    async def test_the_same_line_is_refused(self, clean):
+        await quick.chat_quick_add(STAND_SITE, '💋💋💋')
+        with pytest.raises(ValueError, match='уже есть'):
+            await quick.chat_quick_add(STAND_SITE, ' 💋💋💋 ')
+
+    async def test_another_emoji_is_not_a_twin(self, clean):
+        """⚠ В `utf8mb4_unicode_ci` любой эмодзи равен любому — сравнение побайтовое."""
+        await quick.chat_quick_add(STAND_SITE, '💋')
+        await quick.chat_quick_add(STAND_SITE, '😊')
+
+        bodies = [r['body'] for r in await quick.chat_quick_list(STAND_SITE)]
+        assert bodies == ['💋', '😊']
