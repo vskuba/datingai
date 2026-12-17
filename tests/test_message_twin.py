@@ -934,6 +934,17 @@ class TestThePhotoGiftIsTwin:
         assert got['added'] == 0, 'импорт завёл строку-отражение нашего снимка'
         assert len(await _all(profile_id, uid)) == 1
 
+    async def test_the_paid_photo_line_is_a_twin_too(self, pair):
+        """⚠⚠ LadaDate 17.12.2026: платный снимок пишется `📷 Paid photo` —
+        строка легла репликой оператора, и её сторона отменяла наши ответы."""
+        profile_id, uid = pair
+        at = '2026-12-17 13:28:59'
+
+        await self._ours_photo(profile_id, uid, 'Kyiv is Ukraine, honey', at)
+        got = await chat_panel_save([_row(profile_id, uid, '📷 Paid photo', 'panel:81', at)])
+
+        assert got['added'] == 0, 'отражение платного снимка завелось операторским'
+
     async def test_the_operators_photo_is_imported(self, pair):
         """⚠ Снимок **оператора** — настоящее сообщение: его прятать нельзя.
 
