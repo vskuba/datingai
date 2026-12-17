@@ -51,7 +51,8 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_intention import chat_intention_do_allowed
-from src.dating.companion_gallery import companion_gallery_fresh, companion_gallery_pick
+from src.dating.companion_gallery import (companion_gallery_chat_group,
+                                         companion_gallery_fresh, companion_gallery_pick)
 from src.dating.dice import dice_steady
 from src.dating.site.site_registry import site_registry_chat
 from src.dating.site_setting import site_seconds
@@ -75,8 +76,8 @@ PHOTO_GIFT_GAP_DEFAULT = 3
 PHOTO_GIFT_AFTER_MIN = 2
 PHOTO_GIFT_AFTER_MAX = 3
 
-# Подарок — только из открытой папки: интимное уходит лишь по просьбе словами.
-PHOTO_GIFT_GROUP = 'public'
+# Папку подарка решает `companion_gallery_chat_group`: `chat`, всё видел —
+# `public` (владелец 18.12.2026). Интимное уходит лишь по просьбе словами.
 
 # Ширина снимка, который уходит в чат.
 PHOTO_GIFT_WIDTH = 1600
@@ -126,14 +127,17 @@ async def photo_gift_attach(profile: dict, message_id: int, uid: str) -> dict:
     from src.dating.json_column import json_column_load
 
     context = json_column_load(row.get('context'))
+    # ⚠⚠ Сперва папка `chat`, всё видел — публичная (владелец 18.12.2026).
+    group = await companion_gallery_chat_group(int(profile['id']),
+                                               int(profile['site_id']), str(uid))
     pick = await companion_gallery_pick(int(profile['id']), int(profile['site_id']),
-                                        str(uid), context.get('tags'), PHOTO_GIFT_GROUP)
+                                        str(uid), context.get('tags'), group)
     file = pick.get('file') or {}
     if not file.get('file_id'):
         # ⚠ Приметы ни к чему не подошли — берём любой невиданный из открытой
         # папки: подарок не обещал определённого кадра.
         fresh = await companion_gallery_fresh(int(profile['id']), int(profile['site_id']),
-                                              str(uid), 1, PHOTO_GIFT_GROUP)
+                                              str(uid), 1, group)
         file = fresh[0] if fresh else {}
     if not file.get('file_id'):
         return {'intention_id': int(row['id']), 'why': pick.get('why') or 'снимка нет'}
@@ -142,6 +146,34 @@ async def photo_gift_attach(profile: dict, message_id: int, uid: str) -> dict:
 
     return {'intention_id': int(row['id']), 'file': file, 'raw': raw,
             'kind': kind or 'image/jpeg'}
+
+
+async def photo_gift_open(driver, site_id: int, presence: dict, profile: dict,
+                          uid: str, fresh: bool = False) -> bool:
+    """Открыта ли отправка снимка в диалоге пары — с памятью ответа по сроку драйвера.
+
+    ⚠ Зовут **две** двери снимка: подарок (выше) и обещанное фото в чат
+    (`intention_do.intention_chat_send`). Вторая жила без проверки, и у LadaDate
+    вне платной сессии уходил текст «вот я, отправляю» без снимка, а обещание
+    закрывалось «со снимком» (Valentina → Frank, 11.12.2026 20:41).
+
+    Args:
+        fresh: спросить сайт мимо памяти (ответ всё равно запоминается). Нужно у
+            самой отправки: подарок решается при вопросе агенту, а агент пишет
+            минуту — платная сессия LadaDate за это время закрывается.
+    """
+    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
+    key = (site_id, girl, uid)
+    seen = None if fresh else _OPEN.get(key)
+    if seen:
+        ttl = driver.photo_open_ttl_yes if seen[1] else driver.photo_open_ttl_no
+        if time.monotonic() - seen[0] < ttl:
+            return seen[1]
+
+    answer = await driver.chat_photo_open(site_id, presence, profile, uid)
+    _OPEN[key] = (time.monotonic(), bool(answer))
+
+    return bool(answer)
 
 
 async def _due(profile: dict, presence: dict, uid: str) -> bool:
@@ -187,35 +219,9 @@ async def _due(profile: dict, presence: dict, uid: str) -> bool:
     if his < need:
         return False
 
-    if not await companion_gallery_fresh(profile_id, site_id, uid, 1, PHOTO_GIFT_GROUP):
+    if not await companion_gallery_fresh(
+            profile_id, site_id, uid, 1,
+            await companion_gallery_chat_group(profile_id, site_id, uid)):
         return False
 
     return await photo_gift_open(driver, site_id, presence, profile, uid)
-
-
-async def photo_gift_open(driver, site_id: int, presence: dict, profile: dict,
-                          uid: str, fresh: bool = False) -> bool:
-    """Открыта ли отправка снимка в диалоге пары — с памятью ответа по сроку драйвера.
-
-    ⚠ Зовут **две** двери снимка: подарок (выше) и обещанное фото в чат
-    (`intention_do.intention_chat_send`). Вторая жила без проверки, и у LadaDate
-    вне платной сессии уходил текст «вот я, отправляю» без снимка, а обещание
-    закрывалось «со снимком» (Valentina → Frank, 11.12.2026 20:41).
-
-    Args:
-        fresh: спросить сайт мимо памяти (ответ всё равно запоминается). Нужно у
-            самой отправки: подарок решается при вопросе агенту, а агент пишет
-            минуту — платная сессия LadaDate за это время закрывается.
-    """
-    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
-    key = (site_id, girl, uid)
-    seen = None if fresh else _OPEN.get(key)
-    if seen:
-        ttl = driver.photo_open_ttl_yes if seen[1] else driver.photo_open_ttl_no
-        if time.monotonic() - seen[0] < ttl:
-            return seen[1]
-
-    answer = await driver.chat_photo_open(site_id, presence, profile, uid)
-    _OPEN[key] = (time.monotonic(), bool(answer))
-
-    return bool(answer)

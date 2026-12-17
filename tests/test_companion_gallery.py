@@ -409,3 +409,43 @@ class TestTheSamePhotoTwiceUnderTwoNames:
             await db.connection.commit()
 
         return made
+
+
+class TestTheChatFolderFirst:
+    """Владелец 18.12.2026: снимок в чат — сперва из папки `chat`, всё видел — `public`."""
+
+    @pytest.fixture
+    async def chat_files(self, girl):
+        ids = []
+        async with mysql_get_db_async() as db:
+            for name in ('x', 'y'):
+                await db.execute(
+                    'INSERT INTO gallery_file (profile_id, file_id, path, name,'
+                    '  mime, kind, is_gone)'
+                    " VALUES (%s, %s, %s, %s, 'image/png', 'image', 0)",
+                    (girl['id'], f'{name}-{uuid.uuid4().hex[:8]}',
+                     f'photo/chat/{name}.png', name))
+                ids.append(int(db.lastrowid))
+            await db.connection.commit()
+
+        return ids
+
+    async def test_chat_first(self, girl, chat_files):
+        from src.dating.companion_gallery import companion_gallery_chat_group
+
+        assert await companion_gallery_chat_group(girl['id'], STAND_SITE, 'u-1') == ('chat',)
+
+    async def test_public_when_all_chat_seen(self, girl, chat_files):
+        from src.dating.companion_gallery import companion_gallery_chat_group
+
+        for file_id in chat_files:
+            await companion_gallery_sent(girl['id'], STAND_SITE, 'u-1', file_id)
+
+        assert await companion_gallery_chat_group(girl['id'], STAND_SITE, 'u-1') == ('public',)
+        assert await companion_gallery_chat_group(girl['id'], STAND_SITE, 'u-2') == ('chat',), (
+            'память о показанном — на собеседника')
+
+    async def test_public_without_a_chat_folder(self, girl):
+        from src.dating.companion_gallery import companion_gallery_chat_group
+
+        assert await companion_gallery_chat_group(girl['id'], STAND_SITE, 'u-1') == ('public',)

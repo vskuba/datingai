@@ -195,6 +195,35 @@ class TestTheGiftRidesWithTheAnswer:
 
         assert got['raw'] == b'jpeg' and got['file']['id'] == 7 and got['intention_id']
 
+    async def test_the_gift_takes_the_chat_folder_first(self, girl, monkeypatch):
+        """Владелец 18.12.2026: подарок — из папки `chat`, всё видел — `public`."""
+        asked = []
+
+        async def _group(profile_id, site_id, uid):
+            return ('chat',)
+
+        async def _pick(profile_id, site_id, uid, tags, group):
+            asked.append(group)
+            return {'file': {'id': 8, 'file_id': 'drive-8', 'name': 'chat.jpg'}}
+
+        async def _bytes(file_id, width):
+            return b'jpeg', 'image/jpeg'
+
+        monkeypatch.setattr(gift_mod, 'companion_gallery_chat_group', _group)
+        monkeypatch.setattr(gift_mod, 'companion_gallery_pick', _pick)
+        monkeypatch.setattr(gift_mod, 'google_drive_bytes', _bytes)
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'INSERT INTO chat_intention (site_id, profile_id, uid, intention, message_id,'
+                "  context, status) SELECT site_id, id, 'u-ch', %s, 424244,"
+                """  '{"tags": "outdoor"}', 'waiting' FROM profile WHERE id = %s""",
+                (gift_mod.PHOTO_GIFT_INTENTION, girl))
+            await db.connection.commit()
+
+        got = await gift_mod.photo_gift_attach(await _profile(girl), 424244, 'u-ch')
+
+        assert asked == [('chat',)] and got['file']['id'] == 8
+
     async def test_an_unmarked_exchange_has_none(self, girl):
         assert await gift_mod.photo_gift_attach(await _profile(girl), 424243, 'u-at') == {}
 

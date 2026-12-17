@@ -1115,11 +1115,54 @@ class TestIntimOrPublic:
         assert got['file']['id'] == album['files']['pub']
 
     async def test_no_intim_folders_waits_and_says_why(self, album):
-        """⚠ Просил интимное, а папок нет — не шлём публичное, ждём со словами."""
+        """Владелец 18.12.2026: интимных папок нет — дальше по цепочке, публичная."""
         got = await intention_photo_pick(self._row(album['girl'], 'yes'))
 
-        assert not got['file']
-        assert 'интимных папок' in got['why']
+        assert got['intim'] is False
+        assert got['file']['id'] == album['files']['pub']
+
+    async def test_all_intim_seen_falls_back_to_public(self, album):
+        """Все интимные он видел — снимок из следующей папки цепочки."""
+        from src.dating.companion_gallery import companion_gallery_sent
+
+        await self._intim_folders('intim')
+        row = self._row(album['girl'], 'yes')
+        await companion_gallery_sent(album['girl'], TEST_STAND_SITE, row['uid'],
+                                     album['files']['int'])
+
+        got = await intention_photo_pick(row)
+
+        assert got['intim'] is False and got['file']['id'] == album['files']['pub']
+
+    async def test_in_chat_the_chain_is_intim_chat_public(self, album, monkeypatch):
+        """Владелец 18.12.2026: в чате — интимная (если просил), затем `chat`, затем `public`."""
+        import src.dating.intention_do as do_mod
+        from src.dating.companion_gallery import companion_gallery_sent
+
+        async def _chat(site_id):
+            return True
+
+        monkeypatch.setattr(do_mod, '_photo_in_chat', _chat)
+        await self._intim_folders('intim')
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'INSERT INTO gallery_file (profile_id, file_id, path, name,'
+                '  mime, kind, is_gone, tags)'
+                " VALUES (%s, %s, 'photo/chat/ch.png', 'ch', 'image/png', 'image', 0, %s)",
+                (album['girl'], f'ch-{uuid.uuid4().hex[:8]}',
+                 '["indoor", "bedroom", "sensual"]'))
+            chat_id = int(db.lastrowid)
+            await db.connection.commit()
+
+        row = self._row(album['girl'], 'yes')
+        assert (await intention_photo_pick(row))['file']['id'] == album['files']['int']
+
+        await companion_gallery_sent(album['girl'], TEST_STAND_SITE, row['uid'],
+                                     album['files']['int'])
+        assert (await intention_photo_pick(row))['file']['id'] == chat_id
+
+        await companion_gallery_sent(album['girl'], TEST_STAND_SITE, row['uid'], chat_id)
+        assert (await intention_photo_pick(row))['file']['id'] == album['files']['pub']
 
     @pytest.mark.parametrize('value, intim', [
         ('yes', True), ('YES', True), (' yes ', True), ('true', True),

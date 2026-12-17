@@ -32,6 +32,9 @@ from src.dating.gallery_vision import GALLERY_VISION_TAGS_ALL
 from src.dating.json_column import json_column_list
 
 
+# Публичная папка — запас снимков в чат, когда папка `chat` исчерпана.
+COMPANION_GALLERY_PUBLIC = 'public'
+
 async def companion_gallery_sent(profile_id: int, site_id: int, uid: str,
                                  gallery_file_id: int) -> bool:
     """Отмечает, что снимок ушёл этому собеседнику.
@@ -395,6 +398,32 @@ _SEEN_MATCH = ('(c.gallery_file_id = g.id'
                '              WHERE d.id = c.gallery_file_id'
                "                AND d.md5 <> ''"
                '                AND d.md5 = g.md5)')
+
+
+async def companion_gallery_chat_group(profile_id: int, site_id: int,
+                                       uid: str) -> tuple[str, ...]:
+    """Из какой папки брать снимок **в чат** этому собеседнику.
+
+    Returns:
+        Папки для чата сайта (`gallery_chat_folders`), пока в них есть снимок,
+        которого он не видел; всё видел (или папок нет) — `('public',)`.
+
+    ## ⚠⚠ Правило владельца 18.12.2026
+
+    Снимки в чат — из папки `chat`; когда этому собеседнику ушли все из неё,
+    дальше берётся публичная. Одна функция на все дороги снимка в чат: подарок
+    (`photo_gift.py`) и обещанное фото в чате (`intention_do.intention_photo_pick`)
+    — своя развилка у каждого разошлась бы на первой правке. ⚠ Письма
+    (рассылка, обещанное фото письмом) сюда не ходят — у них по-прежнему
+    публичная. ⚠ Интимные — своя дорога (`photo_intim.py`), не тронута.
+    """
+    from src.dating.gallery_index import gallery_index_chat_groups
+
+    chat = await gallery_index_chat_groups(int(site_id or 0))
+    if chat and await companion_gallery_fresh(profile_id, site_id, uid, 1, chat):
+        return chat
+
+    return (COMPANION_GALLERY_PUBLIC,)
 
 
 def _tags_wanted(tags) -> set:

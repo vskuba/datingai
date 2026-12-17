@@ -67,7 +67,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_intention import chat_intention_done, chat_intention_rows
-from src.dating.companion_gallery import companion_gallery_pick
+from src.dating.companion_gallery import companion_gallery_chat_group, companion_gallery_pick
 from src.dating.gallery_index import gallery_index_intim_groups
 from src.dating.json_column import json_column_load
 from src.dating.profile_row import profile_row_get
@@ -83,9 +83,9 @@ from src.dating.profile_row import profile_row_get
 INTENTION_DO_PHOTO = 'she_promised_send_photo'
 INTENTION_DO_STORY = 'she_promise_tell_a_story'
 
-# Публичная папка — откуда уходит обещанное фото, когда он не просил интимного.
-# ⚠ Та же группа, что у рассылки (`mail_shot.MAIL_SHOT_GROUP`) и подарка
-# (`photo_gift.PHOTO_GIFT_GROUP`): владелец 15.12.2026 — «логика публичных как есть».
+# Публичная папка — откуда уходит обещанное фото **письмом** (та же группа, что
+# у рассылки, `mail_shot.MAIL_SHOT_GROUP`); в чат — цепочка
+# `companion_gallery_chat_group` (владелец 18.12.2026).
 INTENTION_DO_PUBLIC = 'public'
 
 # Ключ контекста обещания «интимное ли фото» — его кладёт подпоток соседа
@@ -287,26 +287,36 @@ async def intention_photo_pick(row: dict) -> dict:
     три читателя — исполнение в чат, черновик письма и превью на карточке: своя
     развилка у каждого показала бы оператору одну папку, а отправила бы другую.
 
-    ⚠ Интимное обещание при пустой настройке интимных папок **ждёт**, а не уходит
-    публичным снимком: он просил другое. Причина — словами в `why`.
+    ## ⚠⚠ Цепочка папок (владелец 18.12.2026)
+
+    Просил интимное — **интимная** папка; все интимные он уже видел (или их у
+    сайта нет) — дальше как обычное обещание. Обычное в чате — папка **`chat`**,
+    все видел — **публичная** (`companion_gallery_chat_group`); письмом —
+    публичная, как прежде. Переход — только когда в папке не осталось
+    невиданного: есть невиданные, но приметы не подошли, — обещание ждёт с
+    причиной, как и раньше. `intim` ответа — из какой области **взят** снимок.
     """
     context = row.get('context') or {}
-    intim = intention_photo_intim(context)
+    profile_id, site_id, uid = int(row['profile_id']), int(row['site_id']), str(row['uid'])
+    tags = context.get('tags')
 
+    if intention_photo_intim(context):
+        intim_group = await gallery_index_intim_groups(site_id)
+        if intim_group:
+            pick = await companion_gallery_pick(profile_id, site_id, uid, tags, intim_group)
+            if pick.get('fresh'):
+                return {**pick, 'intim': True}
+
+    # ⚠⚠ Обещанное фото **в чате** (сайт кладёт снимок в реплику —
+    # `chat_photo()`, та же развилка, что у круга `intention_round`) берётся
+    # сперва из папки `chat`, всё видел — из публичной.
     group = (INTENTION_DO_PUBLIC,)
-    if intim:
-        group = await gallery_index_intim_groups(int(row['site_id']))
-        if not group:
-            return {'file': {}, 'score': 0, 'fresh': 0, 'intim': True,
-                    'why': 'обещано интимное фото, а интимных папок у сайта нет '
-                           '(«Настройки сайтов» → «Галерея» → «Интимные папки»)'}
+    if await _photo_in_chat(site_id):
+        group = await companion_gallery_chat_group(profile_id, site_id, uid)
 
-    pick = await companion_gallery_pick(int(row['profile_id']), int(row['site_id']),
-                                        str(row['uid']), context.get('tags'), group)
-    if intim and not pick.get('fresh') and pick.get('why'):
-        pick['why'] = f'интимных снимков, которых он не видел, нет ({pick["why"]})'
+    pick = await companion_gallery_pick(profile_id, site_id, uid, tags, group)
 
-    return {**pick, 'intim': intim}
+    return {**pick, 'intim': False}
 
 
 def intention_photo_intim(context: dict) -> bool:
@@ -703,3 +713,20 @@ def _done_note(letter: dict) -> str:
 # `intention_mail_draft`, а «какие метки умеем» видно по константам сверху.
 _DOERS = {INTENTION_DO_PHOTO: _photo_doer,
           INTENTION_DO_STORY: _story_doer}
+
+
+async def _photo_in_chat(site_id: int) -> bool:
+    """Уходит ли обещанное фото этого сайта в чат, а не письмом.
+
+    ⚠ Тот же вопрос, что задаёт круг (`intention_round`): драйвер чата сайта
+    умеет класть снимок в реплику. Сбой — «письмом»: прежнее поведение.
+    """
+    try:
+        from src.dating.site.site_registry import site_registry_chat
+        from src.dating.site_presence import site_presence
+
+        return bool(site_registry_chat(await site_presence(int(site_id))).chat_photo())
+    except Exception as e:
+        logger_info(f'[dating] сайт #{site_id}: дорога обещанного фото не спросилась: {e}')
+
+        return False
