@@ -24,6 +24,7 @@
 тест говорит своими запросами (`testing.md`).
 """
 
+import inspect
 import uuid
 
 import pytest
@@ -794,3 +795,72 @@ class TestNoTwinTemplate:
 
         bodies = [r['body'] for r in await quick.chat_quick_list(STAND_SITE)]
         assert bodies == ['💋', '😊']
+
+
+async def _setting_key(site_id: int, key: str, value) -> None:
+    """Любая настройка сайта прямо в `site.settings`; `None` — снять ключ."""
+    async with mysql_get_db_async() as db:
+        if value is None:
+            await db.execute(
+                'UPDATE site SET settings = JSON_REMOVE(COALESCE(settings, JSON_OBJECT()),'
+                ' %s) WHERE site_id = %s', (f'$.{key}', int(site_id)))
+        else:
+            await db.execute(
+                'UPDATE site SET settings = JSON_SET(COALESCE(settings, JSON_OBJECT()),'
+                ' %s, %s) WHERE site_id = %s', (f'$.{key}', str(value), int(site_id)))
+        await db.connection.commit()
+
+
+class TestOneQuickPerPairGap:
+    """Владелец 19.12.2026: не больше одного быстрого паре за `chat_quick_pair_gap`.
+
+    ⚠ «Начало сессии» здесь короткое (60 с): быстрая строка 200 с назад — для него
+    уже прошлая сессия, и держать обязана именно новая настройка.
+    """
+
+    @pytest.fixture
+    async def short_session(self):
+        await _setting_key(STAND_SITE, 'chat_quick_session_gap', 60)
+        yield
+        for key in ('chat_quick_session_gap', 'chat_quick_pair_gap'):
+            await _setting_key(STAND_SITE, key, None)
+
+    async def test_recent_quick_holds_the_next(self, env, girl_make, short_session):
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', direction='out', source='quick', age_sec=200)
+        await _said(girl, 'u-quick', age_sec=90)
+        await _setting_key(STAND_SITE, 'chat_quick_pair_gap', 6)
+
+        assert (await env['run']())['sent'] == 0
+
+    async def test_without_the_limit_it_goes(self, env, girl_make, short_session):
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', direction='out', source='quick', age_sec=200)
+        await _said(girl, 'u-quick', age_sec=90)
+
+        assert (await env['run']())['sent'] == 1
+
+    async def test_older_quick_does_not_hold(self, env, girl_make, short_session):
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', direction='out', source='quick', age_sec=500)
+        await _said(girl, 'u-quick', age_sec=90)
+        await _setting_key(STAND_SITE, 'chat_quick_pair_gap', 6)
+
+        assert (await env['run']())['sent'] == 1
+
+    async def test_bridge_obeys_the_limit_too(self, girl_make, short_session):
+        girl = await girl_make(online=True)
+        await _said(girl, 'u-quick', direction='out', source='quick', age_sec=200)
+
+        assert await quick._quick_recent(girl, 'u-quick', 360) is True
+        assert await quick._quick_recent(girl, 'u-quick', 120) is False
+        assert await quick._quick_recent(girl, 'u-quick', 0) is False
+        assert '_pair_gap_sec' in inspect.getsource(quick.chat_quick_bridge)
+
+    async def test_setting_is_minutes(self, short_session):
+        await _setting_key(STAND_SITE, 'chat_quick_pair_gap', 6)
+
+        assert await quick._pair_gap_sec(STAND_SITE) == 360

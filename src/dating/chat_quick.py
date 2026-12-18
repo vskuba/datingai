@@ -138,6 +138,11 @@ QUICK_BRIDGE_KEY = 'dating:chat_quick:bridge:{id}'
 # началом сессии, годной для быстрого ответа (по умолчанию 30 минут).
 QUICK_SESSION_GAP_SETTING = 'chat_quick_session_gap'
 
+# Настройка сайта: не больше одного быстрого ответа паре за столько **минут**
+# (владелец 19.12.2026; ноль — без предела). Держит **обе** дороги — круг и мост:
+# собеседник видит строки, а не то, какая дорога их послала.
+QUICK_PAIR_GAP_SETTING = 'chat_quick_pair_gap'
+
 # Виды строки пула (`chat_quick.kind`): приветствие и продолжение разговора.
 QUICK_KINDS = ('start', 'continue')
 
@@ -252,7 +257,8 @@ async def chat_quick_run(site_id: int) -> dict:
         return {'checked': 0, 'sent': 0}
 
     gap = await site_seconds(int(site_id or 0), QUICK_SESSION_GAP_SETTING)
-    rows = await _waiting_pairs(int(site_id or 0), after, gap)
+    pair_gap = await _pair_gap_sec(int(site_id or 0))
+    rows = await _waiting_pairs(int(site_id or 0), after, gap, pair_gap)
     if not rows:
         return {'checked': 0, 'sent': 0}
 
@@ -363,6 +369,9 @@ async def chat_quick_bridge(profile: dict, presence: dict, uid: str, name: str,
                  if t.get('kind') == 'continue' and str(t['body']).strip() not in used]
         if not lines or await _quick_went(int(profile['id']), str(uid), since):
             return False
+        if await _quick_recent(int(profile['id']), str(uid),
+                               await _pair_gap_sec(site_id)):
+            return False
         if not _tried(int(message_id), QUICK_BRIDGE_KEY):
             return False
 
@@ -388,7 +397,8 @@ async def chat_quick_bridge(profile: dict, presence: dict, uid: str, name: str,
 # ── Приватное ────────────────────────────────────────────────────────────────
 
 
-async def _waiting_pairs(site_id: int, after_sec: int, gap_sec: int = 1800) -> list[dict]:
+async def _waiting_pairs(site_id: int, after_sec: int, gap_sec: int = 1800,
+                         pair_gap_sec: int = 0) -> list[dict]:
     """Пары сайта, у которых тишина ровно в окне `[N, N + 300]` секунд.
 
     Отбор **одним запросом** — и в нём ровно те условия, что у занятия:
@@ -466,13 +476,22 @@ async def _waiting_pairs(site_id: int, after_sec: int, gap_sec: int = 1800) -> l
                 '                      AND o.created_at < m.created_at'
                 '                      AND o.created_at >= m.created_at'
                 '                          - INTERVAL %s SECOND)'
+                # Не больше одного быстрого паре за `chat_quick_pair_gap`
+                # (19.12.2026). Ноль — условие пустое: `NOW() - 0` моложе любой
+                # строки, и прошлых быстрых в окне не бывает.
+                '   AND NOT EXISTS (SELECT 1 FROM message q'
+                '                    WHERE q.profile_id = m.profile_id'
+                '                      AND q.sender_uid = m.sender_uid'
+                "                      AND q.direction = 'out' AND q.source = 'quick'"
+                '                      AND q.created_at > NOW() - INTERVAL %s SECOND)'
                 '   AND m.created_at < NOW() - INTERVAL %s SECOND'
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 # …и не старше десяти минут — даже при огромном сроке.
                 '   AND m.created_at >= NOW() - INTERVAL %s SECOND'
                 ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
-                (int(site_id), int(site_id), int(gap_sec), int(after_sec),
-                 int(after_sec) + QUICK_WINDOW_SEC, QUICK_FRESH_SEC, QUICK_LIMIT))
+                (int(site_id), int(site_id), int(gap_sec), max(0, int(pair_gap_sec)),
+                 int(after_sec), int(after_sec) + QUICK_WINDOW_SEC, QUICK_FRESH_SEC,
+                 QUICK_LIMIT))
             rows = await db.fetchall()
     except Exception as e:
         logger_info(f'[dating] пары для быстрого ответа не спросились: {e}')
@@ -523,6 +542,36 @@ async def _quick_went(profile_id: int, uid: str, since) -> bool:
             return bool(await db.fetchone())
     except Exception as e:
         logger_info(f'[dating] быстрые строки {profile_id} → {uid} не спросились: {e}')
+
+        return True
+
+
+async def _pair_gap_sec(site_id: int) -> int:
+    """Предел «один быстрый паре за N минут» — в секундах. Ноль — без предела.
+
+    ⚠ Настройка числом в **минутах** (форма — цифровой инпут), а весь отбор меряет
+    секундами: перевод здесь один на обе дороги, иначе круг и мост разошлись бы.
+    """
+    return max(0, int(await site_seconds(int(site_id), QUICK_PAIR_GAP_SETTING))) * 60
+
+
+async def _quick_recent(profile_id: int, uid: str, gap_sec: int) -> bool:
+    """Уходил ли паре быстрый ответ за последние `gap_sec` секунд.
+
+    Ноль — предела нет, `False`. Сбой — «уходил»: лишняя строка хуже пропущенной.
+    """
+    if int(gap_sec or 0) <= 0:
+        return False
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'SELECT 1 FROM message'
+                " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
+                "   AND direction = 'out' AND created_at > NOW() - INTERVAL %s SECOND"
+                ' LIMIT 1', (int(profile_id), str(uid), int(gap_sec)))
+            return bool(await db.fetchone())
+    except Exception as e:
+        logger_info(f'[dating] недавние быстрые {profile_id} → {uid} не спросились: {e}')
 
         return True
 
