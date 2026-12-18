@@ -561,6 +561,17 @@ class TestTheLadaDateSessions:
 
         assert [r['when'] for r in rows] == ['2026-12-17 23:59:30', '2026-12-18 00:00:20']
 
+    def test_a_line_seconds_before_the_start_minute_stays_today(self):
+        """Начало сессии до минуты: реплика 21:35:56 при начале 21:36 — не завтра."""
+        from src.dating.site.site_import_goldenbride import goldenbride_session_lines
+
+        head = {'started': '2026-12-18 21:36', 'lady': 'Yana', 'lady_uid': '1',
+                'man': 'Jon', 'man_uid': '2', 'count': '2 / 0'}
+        rows = goldenbride_session_lines('9', head, [
+            {'Time': '21:35:56', 'Body': 'a'}, {'Time': '21:36:30', 'Body': 'b'}])
+
+        assert [r['when'] for r in rows] == ['2026-12-18 21:35:56', '2026-12-18 21:36:30']
+
     def test_lines_before_the_switch_are_already_ours(self):
         """Старое лежит в базе ключами прежней страницы — новые завели бы дубль."""
         from src.dating.site.site_import_goldenbride import goldenbride_session_lines

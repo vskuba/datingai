@@ -203,11 +203,19 @@ def goldenbride_session_head(row: list) -> dict:
             'count': ' '.join(row[3].get('text', '').split())}
 
 
+GOLDENBRIDE_MIDNIGHT_SLACK = timedelta(hours=1)
+
+
 def goldenbride_session_lines(session: str, head: dict, messages: list) -> list[dict]:
     """Реплики сессии — в записи вида `chat_panel_rows` (`uid`, `when`, `from`, `to`, `text`).
 
     ⚠ Время у реплики без даты (`09:25:14`): дата — от начала сессии, а время
-    меньше начала значит, что сессия перешла полночь.
+    **намного** меньше начала значит, что сессия перешла полночь.
+    ⚠⚠ Начало панель отдаёт **до минуты**, и первая реплика бывает секундами
+    раньше неё (начало `21:36`, реплика `21:35:56`): строгое «меньше начала»
+    уносило её на сутки вперёд (анкета 54, 18.12.2026), и будущая строка
+    считалась последней репликой пары на сутки. Полночь — только разрыв
+    больше `GOLDENBRIDE_MIDNIGHT_SLACK`.
     ⚠ `IsContext` — реплики **вне** этой сессии, показанные для связности: они
     принадлежат своей сессии и придут с ней; взять их здесь — завести дубль.
     """
@@ -224,7 +232,7 @@ def goldenbride_session_lines(session: str, head: dict, messages: list) -> list[
             continue
 
         when = datetime.combine(start.date(), clock)
-        if when < start:
+        if when < start - GOLDENBRIDE_MIDNIGHT_SLACK:
             when += timedelta(days=1)
         when = when.strftime('%Y-%m-%d %H:%M:%S')
         if when <= GOLDENBRIDE_SESSIONS_SINCE:
