@@ -1740,6 +1740,44 @@ async def _silent_mark(profile_id: int, uid: str) -> None:
         logger_info(f'[dating] молчание #{profile_id} не отметилось: {e}')
 
 
+async def answer_tried_forget() -> int:
+    """Снимает свежие отметки попытки — то, что прошлая смена не дописала.
+
+    Звать **в начале смены** держателя (`chat_worker._hold`). Выкладка
+    перезапускает воркер, и ответ, который агент сочинял в эту минуту, рвётся
+    на полпути, а отметка попытки остаётся: новая смена ждёт `ANSWER_RETRY_SEC`
+    (пять минут) и только потом спрашивает снова. 18.12.2026 23:01 Michał → Olena
+    (анкета 53): перезапуск в 23:02:20, ответ ушёл через семь минут.
+
+    ⚠ Снимаются только отметки моложе `ANSWER_RETRY_SEC`: старше — выдержка уже
+    вышла и без нас. Смена одна (замок `worker_shift`), значит прошлая мертва и
+    дописывать за неё некому — двойного ответа нет. Молчание (`answer_silent_at`)
+    не трогается: это решение, а не оборванная попытка.
+
+    Returns:
+        int: сколько реплик снова в очереди. Не бросает.
+    """
+    try:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'UPDATE message SET answer_tried_at = NULL'
+                " WHERE direction = 'in' AND is_answered = 0"
+                '   AND answer_silent_at IS NULL'
+                '   AND answer_tried_at > NOW() - INTERVAL %s SECOND',
+                (ANSWER_RETRY_SEC,))
+            got = int(db.rowcount or 0)
+            await db.connection.commit()
+    except Exception as e:
+        logger_info(f'[dating] отметки попыток прошлой смены не снялись: {e}')
+
+        return 0
+
+    if got:
+        logger_info(f'[dating] смена: недописанных ответов прошлой смены снова в очереди {got}')
+
+    return got
+
+
 async def _tried_row(message_id: int) -> None:
     """Отметка попытки на **нашей** реплике — поводе «напиши повторно».
 

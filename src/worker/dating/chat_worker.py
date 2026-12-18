@@ -41,6 +41,7 @@ from worker_.worker_shift import (worker_shift_busy, worker_shift_enqueue,
                                   worker_shift_keep, worker_shift_keep_stop,
                                   worker_shift_run, worker_shift_unlock)
 
+from src.dating.answer import answer_tried_forget
 from src.dating.chat_hold import chat_hold_run
 from src.dating.error import error_catch_install
 
@@ -185,6 +186,10 @@ async def _hold(hold_sec: float) -> str:
     # ставить заставу некуда — она подвешивается к логгеру, которого ещё нет.
     # `_hold` же слой зовёт **после** него.
     error_catch_install('worker')
+
+    # Ответ, оборванный концом прошлой смены (выкладка, перезапуск), —
+    # в очередь сразу, а не через пять минут выдержки (`answer.py`).
+    await answer_tried_forget()
 
     result = await chat_hold_run(hold_sec)
 
