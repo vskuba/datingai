@@ -73,8 +73,11 @@ async def profile_view_messages(profile_id: int, uid: str = '', limit: int = 30,
             # `by_agent` — значок агента у реплики: человек и агент ведут
             # анкету параллельно, и по ленте должно быть видно, кто сказал.
             # `media` — снимки реплики (`[{thumb, src}]`): окно рисует превью.
+            # `source` — третий автор исходящей: быстрая строка (`quick`) лежит
+            # с `by_agent = 0`, как реплика оператора, и без него окно приписало
+            # бы шаблон пула живому человеку.
             'SELECT id, sender_uid, sender_name, text, direction, is_read, '
-            '       answer_silent_at, created_at, by_agent, media '
+            '       answer_silent_at, created_at, by_agent, source, media '
             f'FROM message WHERE profile_id = %s{where}'
             # ⚠ Наше исходящее лежит в таблице дважды: своей строкой от
             # отправки и строкой из панели агентства. Ключи у них разные

@@ -59,6 +59,27 @@ class TestTheAgentRoadsMarkIt:
 
 
 class TestThePageShowsIt:
-    def test_icon_only_for_agent_rows(self):
-        at = PAGE.index('class="msg-agent"')
-        assert 'out && Number(m.by_agent)' in PAGE[at - 400:at]
+    def test_badge_only_for_outgoing_rows(self):
+        assert "(out ? msgAuthorBadge(m) : '')" in PAGE
+
+    def test_three_authors_three_badges(self):
+        at = PAGE.index('function msgAuthorBadge(m)')
+        body = PAGE[at:PAGE.index('function chatDraftWhen', at)]
+        # ⚠ `by_agent` первым, `quick` вторым: быстрая строка лежит с
+        # `by_agent = 0`, и без своей проверки досталась бы оператору.
+        assert body.index('Number(m.by_agent)') < body.index("m.source === 'quick'")
+        for icon in ('🤖', '⚡', '👤'):
+            assert icon in body
+
+
+class TestTheServerSendsTheSource:
+    async def test_quick_row_carries_its_source(self, girl):
+        await send_message_remember(girl, 'u-src', 'quick line', uuid.uuid4().hex,
+                                    source='quick')
+        await send_message_remember(girl, 'u-src', 'operator line', uuid.uuid4().hex)
+
+        got = {r['text']: (r['by_agent'], r['source']) for r in
+               (await profile_view_messages(girl, uid='u-src', user=None))['result']}
+
+        assert got['quick line'] == (0, 'quick')
+        assert got['operator line'][0] == 0 and got['operator line'][1] != 'quick'
