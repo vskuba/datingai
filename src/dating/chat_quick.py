@@ -86,7 +86,7 @@ from src.dating.block import block_pairs
 from src.dating.chat_history import chat_history_her_line
 from src.dating.chat_quick_pick import _last_quick as _quick_used, chat_quick_pick
 from src.dating.feed import feed_write
-from src.dating.online import online_sure
+from src.dating.online import online_sure, online_wrote_recently
 from src.dating.send import send_message
 from src.dating.site_presence import site_presence
 from src.dating.site_setting import site_seconds
@@ -284,8 +284,15 @@ async def chat_quick_run(site_id: int) -> dict:
         # ⚠ Стоит **до** отметки попытки: «его ещё нет в сети» — не проба, а
         # ждать его до конца окна без права на второй стук — значит оставить
         # разговор без быстрого ответа из-за минуты не в сети.
+        #
+        # ⚠⚠ И третий ключ, как там же: его **собственная** свежая реплика
+        # (`online_wrote_recently`). Без него быстрый молчал у всякого, кого нет
+        # в ленте «Все онлайн», хотя ответ агента уходил: Yana → 106882,
+        # 20.12.2026 17:20 — быстрого нет, ответ на 57-й секунде, пропуск.
         if not site_registry_chat(presence).reaches_offline() \
-                and not online_sure(int(site_id or 0), str(row['sender_uid'])):
+                and not online_sure(int(site_id or 0), str(row['sender_uid'])) \
+                and not await online_wrote_recently(int(row['id']),
+                                                    str(row['sender_uid'])):
             # Молча: круг ходит раз в пять секунд, и за час это семьсот
             # одинаковых строк. Ждущая пара видна в диалоге.
             continue

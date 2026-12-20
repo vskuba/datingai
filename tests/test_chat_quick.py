@@ -180,7 +180,7 @@ def env(monkeypatch, clean):
     им дают мессенджер, который достучен и офлайн.
     """
     state = {'calls': [], 'sent_ok': True, 'blocked': [], 'answer_on': True,
-             'online': True, 'presence': {}, 'redis': _FakeRedis(),
+             'online': True, 'wrote': False, 'presence': {}, 'redis': _FakeRedis(),
              'pick': None, 'history': []}
 
     async def _pick(row, presence, templates):
@@ -236,6 +236,11 @@ def env(monkeypatch, clean):
     # бы «никогда», и проверялся бы снимок, а не правило. Спрос — тот же
     # `online_sure`, что у автоответа.
     monkeypatch.setattr(quick, 'online_sure', lambda site_id, uid: bool(state['online']))
+
+    async def _wrote(profile_id, uid):
+        return bool(state['wrote'])
+
+    monkeypatch.setattr(quick, 'online_wrote_recently', _wrote)
     monkeypatch.setattr(quick, 'redis_conn_get', lambda: state['redis'])
     monkeypatch.setattr(quick, 'chat_quick_pick', _pick)
     monkeypatch.setattr(quick, 'chat_history_her_line', _her_line)
@@ -565,6 +570,20 @@ class TestOnlineGate:
 
         assert (await env['run']())['sent'] == 1
         assert len(env['calls']) == 1
+
+    async def test_his_fresh_line_opens_the_gate(self, env, girl_make):
+        """⚠⚠ Нет в ленте «Все онлайн», но сам только что написал — шаблон уходит.
+
+        Третий ключ автоответа (`online_wrote_recently`): без него быстрый
+        молчал, а ответ агента уходил (Yana → 106882, 20.12.2026).
+        """
+        girl = await girl_make(online=True)
+        await quick.chat_quick_add(STAND_SITE, 'hi')
+        await _said(girl, 'u-quick', age_sec=90)
+        env['online'] = False
+        env['wrote'] = True
+
+        assert (await env['run']())['sent'] == 1
 
     async def test_messenger_sends_though_offline(self, env, girl_make):
         """Сайт-мессенджер достучен и офлайн: то же `reaches_offline`, что у агента."""
