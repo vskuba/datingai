@@ -1057,3 +1057,53 @@ class TestATriedRowGivesUpItsPlace:
         assert got and int(got['id']) == second, (
             f'очередь снова отдала только что отвергнутую строку #{first} — '
             f'круг зациклится на одном человеке')
+
+    async def test_a_refused_priority_row_yields_too(self, girl):
+        """Приоритет не держит первое место за только что отвергнутой строкой.
+
+        ⚠⚠ Прод, 22.12.2026, Step2Love: отмеченный «Приоритет» ушёл из чата,
+        его черновики возвращались чистыми и тут же снова вставали первыми —
+        по ~623 попытки у трёх анкет, и двадцать минут не уходило ничего.
+        """
+        from mysql_.mysql_ import mysql_get_db_async
+        from src.dating.invite_send_round import _next
+
+        await _status(girl, 'online')
+        vip = await _draft_uid(girl, 'vip', '2026-01-01 10:00:00')
+        plain = await _draft_uid(girl, 'plain', '2026-01-01 11:00:00')
+        await _priority(vip)
+        try:
+            async with mysql_get_db_async() as db:
+                await db.execute('UPDATE invite SET tried_at = NOW()'
+                                 ' WHERE site_id = %s AND uid = %s',
+                                 (STAND_SITE, vip))
+                await db.connection.commit()
+            got = await _next(STAND_SITE)
+        finally:
+            await _priority_drop(vip)
+
+        assert got and got['uid'] == plain, (
+            'отмеченный снова первый сразу после отказа — очередь встанет')
+
+    async def test_a_rested_priority_row_goes_first_again(self, girl):
+        """Отлежавшийся отмеченный снова впереди: приоритет не потерян."""
+        from mysql_.mysql_ import mysql_get_db_async
+        from src.dating.invite_send_round import _next
+
+        await _status(girl, 'online')
+        vip = await _draft_uid(girl, 'vip', '2026-01-01 10:00:00')
+        await _draft_uid(girl, 'plain', '2026-01-01 11:00:00')
+        await _priority(vip)
+        try:
+            async with mysql_get_db_async() as db:
+                await db.execute('UPDATE invite SET tried_at = NOW()'
+                                 ' - INTERVAL 10 MINUTE'
+                                 ' WHERE site_id = %s AND uid = %s',
+                                 (STAND_SITE, vip))
+                await db.connection.commit()
+            got = await _next(STAND_SITE)
+        finally:
+            await _priority_drop(vip)
+
+        assert got and got['uid'] == vip, (
+            'после передышки отмеченный обязан снова идти первым')
