@@ -1097,7 +1097,7 @@ class TestATriedRowGivesUpItsPlace:
         try:
             async with mysql_get_db_async() as db:
                 await db.execute('UPDATE invite SET tried_at = NOW()'
-                                 ' - INTERVAL 10 MINUTE'
+                                 ' - INTERVAL 61 MINUTE'
                                  ' WHERE site_id = %s AND uid = %s',
                                  (STAND_SITE, vip))
                 await db.connection.commit()
@@ -1150,11 +1150,18 @@ class TestATriedRowGivesUpItsPlace:
         assert got['name'] == 'plain'
 
     async def test_a_rested_man_comes_back(self, girl, girl_make):
-        """Пять минут прошли — его строки снова стоят по возрасту."""
+        """Час прошёл — его строки снова стоят по возрасту."""
         from src.dating.invite_send_round import _next
 
-        await self._same_man(girl, girl_make, ago='6 MINUTE')
+        await self._same_man(girl, girl_make, ago='61 MINUTE')
         assert (await _next(STAND_SITE))['name'] == 'twin'
+
+    async def test_a_refused_man_rests_the_whole_hour(self, girl, girl_make):
+        """Пяти минут мало: отказавшие возвращались толпой и вставали."""
+        from src.dating.invite_send_round import _next
+
+        await self._same_man(girl, girl_make, ago='55 MINUTE')
+        assert (await _next(STAND_SITE))['name'] == 'plain'
 
     async def test_a_sent_row_is_not_a_refusal(self, girl, girl_make):
         """Удача тоже ставит `tried_at`, но отдыха не просит."""
