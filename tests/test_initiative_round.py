@@ -977,6 +977,7 @@ class TestThePauseBetweenSends:
                                                   'known': True})
         monkeypatch.setattr(round_mod, 'send_message', _send)
         round_mod._sent_at.clear()
+        round_mod._refused_at.clear()
 
         return outbox
 
@@ -1012,6 +1013,36 @@ class TestThePauseBetweenSends:
         assert await round_mod._send(STAND_SITE) == 1
         assert sent == ['u-1', 'u-2']
         assert (girl, 'u-1') in await block_pairs(STAND_SITE, 'chat')
+
+    async def test_a_man_the_site_calls_absent_yields_the_next_slot(
+            self, monkeypatch, girl):
+        """«Его нет» — следующая пауза достаётся другой карточке, он ждёт час."""
+        self._outbox(monkeypatch)
+        tried = []
+
+        async def _send(profile, presence, uid, text, **kwargs):
+            tried.append(uid)
+            if uid == 'u-1':
+                return {'ok': False, 'offline': True,
+                        'error': 'сайт не принял кадр: target'}
+            return {'ok': True, 'error': ''}
+
+        monkeypatch.setattr(round_mod, 'send_message', _send)
+        await chat_initiative_put(STAND_SITE, girl, 'u-1', 'Brian', 'первый')
+        await chat_initiative_put(STAND_SITE, girl, 'u-2', 'Colin', 'второй')
+
+        assert await round_mod._send(STAND_SITE) == 0
+        round_mod._sent_at.clear()
+        assert await round_mod._send(STAND_SITE) == 1
+        assert tried == ['u-1', 'u-2'], 'отказавший снова занял паузу'
+        assert await chat_initiative_waiting(girl, 'u-1'), 'карточку потеряли'
+
+        # Час прошёл — пробуем его снова.
+        round_mod._sent_at.clear()
+        round_mod._refused_at[(STAND_SITE, 'u-1')] -= \
+            round_mod.INITIATIVE_REFUSED_REST_SEC + 1
+        await round_mod._send(STAND_SITE)
+        assert tried == ['u-1', 'u-2', 'u-1']
 
     async def test_the_waiting_card_goes_when_the_pause_runs_out(self, monkeypatch,
                                                                  girl):
