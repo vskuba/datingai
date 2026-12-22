@@ -461,6 +461,12 @@ async def _next_many(site_id: int, count: int, distinct: bool = True,
     ушедшему приоритетному каждые 12 секунд, около 623 раз каждая, и с 07:19 до
     07:41 по сайту не ушло ни одного инвайта.
 
+    ⚠⚠ Отдыхает **человек**, а не одна строка: отказал он одной девушке —
+    пять минут ждут и строки остальных. 22.12.2026 на Step2Love из 152
+    попыток к отказавшему за последние пять минут не удалась ни одна, и
+    девятнадцать человек держали отправку сайта семь минут. Строка уходит в
+    конец, а не выпадает: пул из одних отказавших не должен молчать.
+
     Порядок внутри половин — по возрасту строки: реплика сочинялась под человека,
     который был в чате тогда, и чем дольше она лежит, тем меньше от неё толку.
     """
@@ -475,6 +481,11 @@ async def _next_many(site_id: int, count: int, distinct: bool = True,
                 '  JOIN profile p ON p.id = i.profile_id'
                 '  LEFT JOIN companion c'
                 '         ON c.site_id = i.site_id AND c.uid = i.uid'
+                # ⚠ Только черновики: `tried_at` ставит и удачная отправка.
+                '  LEFT JOIN (SELECT DISTINCT uid FROM invite'
+                "              WHERE site_id = %s AND status = 'draft'"
+                '                AND tried_at >= NOW() - INTERVAL 5 MINUTE) r'
+                '         ON r.uid = i.uid'
                 " WHERE i.site_id = %s AND i.status = 'draft' AND i.error = %s"
                 "   AND p.enabled = 1 AND p.status = 'online'"
                 # ⚠ Сверх смены анкета только отвечает (`schedule_overtime.py`).
@@ -503,12 +514,11 @@ async def _next_many(site_id: int, count: int, distinct: bool = True,
                 # по возрасту, как было.
                 # ⚠ Отметка «приоритет» поднимает только отдохнувшую строку —
                 # иначе отказ тут же возвращается в голову очереди.
-                + ' ORDER BY (COALESCE(c.priority, 0) = 1'
-                '           AND (i.tried_at IS NULL'
-                '                OR i.tried_at < NOW() - INTERVAL 5 MINUTE)) DESC,'
+                + ' ORDER BY (r.uid IS NOT NULL),'
+                '          (COALESCE(c.priority, 0) = 1) DESC,'
                 '          COALESCE(i.tried_at, i.created_at), i.id'
                 + (f' LIMIT {int(window)}' if window else ''),
-                (int(site_id), ''))
+                (int(site_id), int(site_id), ''))
             rows = await db.fetchall()
     except Exception as e:
         logger_info(f'[dating] очередь инвайтов сайта #{site_id} не спросилась: {e}')

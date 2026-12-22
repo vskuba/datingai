@@ -1107,3 +1107,58 @@ class TestATriedRowGivesUpItsPlace:
 
         assert got and got['uid'] == vip, (
             'после передышки отмеченный обязан снова идти первым')
+
+    async def _same_man(self, girl, girl_make, status='draft',
+                        ago='0 SECOND'):
+        """Мужчине только что отказано у первой анкеты; ждёт строка второй."""
+        from mysql_.mysql_ import mysql_get_db_async
+
+        other = await girl_make(prefix='t', online=True)
+        await _status(girl, 'online')
+        man = await _draft_uid(girl, 'refused', '2026-01-01 10:00:00')
+        twin = await _draft_uid(other, 'twin', '2026-01-01 10:30:00')
+        await _draft_uid(girl, 'plain', '2026-01-01 11:00:00')
+        async with mysql_get_db_async() as db:
+            await db.execute('UPDATE invite SET status = %s,'
+                             f' tried_at = NOW() - INTERVAL {ago}'
+                             ' WHERE site_id = %s AND uid = %s',
+                             (status, STAND_SITE, man))
+            await db.execute('UPDATE invite SET uid = %s'
+                             ' WHERE site_id = %s AND uid = %s',
+                             (man, STAND_SITE, twin))
+            await db.connection.commit()
+        return man
+
+    async def test_a_refused_man_rests_for_every_girl(self, girl, girl_make):
+        """Отказ идёт за получателем: другой анкете он ответит так же."""
+        from src.dating.invite_send_round import _next
+
+        await self._same_man(girl, girl_make)
+        assert (await _next(STAND_SITE))['name'] == 'plain'
+
+    async def test_a_refused_priority_man_rests_for_every_girl(
+            self, girl, girl_make):
+        """«Приоритет» отдых получателя не отменяет."""
+        from src.dating.invite_send_round import _next
+
+        man = await self._same_man(girl, girl_make)
+        await _priority(man)
+        try:
+            got = await _next(STAND_SITE)
+        finally:
+            await _priority_drop(man)
+        assert got['name'] == 'plain'
+
+    async def test_a_rested_man_comes_back(self, girl, girl_make):
+        """Пять минут прошли — его строки снова стоят по возрасту."""
+        from src.dating.invite_send_round import _next
+
+        await self._same_man(girl, girl_make, ago='6 MINUTE')
+        assert (await _next(STAND_SITE))['name'] == 'twin'
+
+    async def test_a_sent_row_is_not_a_refusal(self, girl, girl_make):
+        """Удача тоже ставит `tried_at`, но отдыха не просит."""
+        from src.dating.invite_send_round import _next
+
+        await self._same_man(girl, girl_make, status='sent')
+        assert (await _next(STAND_SITE))['name'] == 'twin'
