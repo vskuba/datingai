@@ -330,7 +330,16 @@ def message_twin_same(ours: str, theirs: str) -> str:
         # здесь безопасно: скелета нет — значит и портить дороге нечего.
         f' OR (CHAR_LENGTH({its}) = 0'
         f'     AND TRIM({theirs}) <> \'\''
-        f'     AND TRIM({ours}) = TRIM({theirs})))')
+        f'     AND (TRIM({ours}) = TRIM({theirs})'
+        # ⚠⚠⚠ …либо сайт записал **смайлик вопросительным знаком**: Step2Love
+        # хранит «😊» как «?». Быстрый ответ-смайлик выглядел репликой живого
+        # человека, и готовый ответ агента отменялся (`send._her_side_newer`):
+        # Yana → Kerry 1065665, 26.12.2026, «what else» осталось без ответа.
+        # ⚠ Только наша строка без букв и с не-ASCII знаками: «?» рядом с
+        # нашим «:)» или словами — по-прежнему чужая реплика.
+        f"          OR (TRIM({theirs}) REGEXP '^[?]+$'"
+        f'              AND CHAR_LENGTH({mine}) = 0'
+        f'              AND LENGTH({ours}) > CHAR_LENGTH({ours})))))')
 
 
 def message_twin_photo(theirs: str, direction: str) -> str:
