@@ -153,6 +153,12 @@ ANSWER_TAIL_GLUE = '\n\n'
 # сказал ПРЯМО СЕЙЧАС».
 ANSWER_TAIL_LIMIT = 10
 
+# Насколько старше повода может быть реплика хвоста, часов. ⚠⚠ Без предела
+# «hi» после пяти недель тишины уезжало склеенным с его прощанием от ноября, и
+# агент отвечал на него: «rest well… what made your day so long?» (анкета 75 ↔
+# Kerry 1065665, 26.12.2026). Старое агент и так видит в истории разговора.
+ANSWER_TAIL_AGE_HOURS = 24
+
 # Сколько ждём решения по ушедшему приглашением ответу, секунд.
 #
 # ⚠⚠ Берётся **у самого понятия запроса** (`chat_request.py`), а не задаётся
@@ -1665,6 +1671,9 @@ async def _waiting_tail(profile_id: int, uid: str, row: dict) -> str:
     ⚠ Нашей реплики нет вовсе (разговор начал он) — берём всё, что есть, но не
     больше `ANSWER_TAIL_LIMIT`.
 
+    ⚠⚠ И не старше `ANSWER_TAIL_AGE_HOURS` до повода: разговор, оборванный
+    недели назад, — история, а не вопрос.
+
     ## ⚠ Отбор идёт до повода по времени
 
     Иначе в вопрос попало бы и то, что пришло, пока прогон шёл, — а на него
@@ -1714,13 +1723,15 @@ async def _waiting_tail(profile_id: int, uid: str, row: dict) -> str:
             if said_at:
                 params.append(said_at)
 
-            params.extend([row.get('created_at'), row.get('created_at'),
+            params.extend([row.get('created_at'), int(ANSWER_TAIL_AGE_HOURS),
+                           row.get('created_at'), row.get('created_at'),
                            int(row.get('id') or 0), int(ANSWER_TAIL_LIMIT)])
 
             await db.execute(
                 'SELECT m.text, m.media FROM message m'
                 " WHERE m.profile_id = %s AND m.sender_uid = %s"
                 "   AND m.direction = 'in'" + after +
+                '   AND m.created_at >= %s - INTERVAL %s HOUR'
                 '   AND (m.created_at < %s OR (m.created_at = %s AND m.id <= %s))'
                 ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
                 tuple(params))
