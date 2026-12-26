@@ -489,6 +489,10 @@ class _ChatLog(HTMLParser):
     # Класс подписи реплики → сторона, которая её сказала.
     WHO = {'chatMsgFrom': 'from', 'chatMsgTo': 'to'}
 
+    # Подпись вложения (`title`) → чем его называем в переписке.
+    ATTACH = {'изображение': '[photo]', 'image': '[photo]',
+              'видео': '[video]', 'video': '[video]'}
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.number = ''                  # номер сессии из «Чат #738476»
@@ -501,6 +505,7 @@ class _ChatLog(HTMLParser):
         self._buf = ''
         self._span = ''                   # что читаем сейчас: number | when | who:…
         self._line: dict | None = None
+        self._said = ''                   # текст реплики до вложения
 
     def handle_starttag(self, tag: str, attrs: list) -> None:
         a = dict(attrs)
@@ -549,6 +554,16 @@ class _ChatLog(HTMLParser):
 
         if 'chatDate' in css:
             self._span, self._buf = 'when', ''
+        elif 'chatAttach' in css:
+            # ⚠⚠ Присланный снимок стоит в журнале **номером и датой оплаты**, и
+            # они уезжали агенту словами собеседника: Kerry → Yana, 26.12.2026,
+            # «ID:8197658 дата оплаты: …» вместо фотографии. Самого файла на
+            # странице нет — называем вложение тем же словом, что и Luxee.
+            self._said, self._buf = self._buf, ''
+            self._span = ('attach:' if 'PaymentDate' in css else
+                          'attach:' + self.ATTACH.get(
+                              str(a.get('title') or '').strip().casefold(),
+                              '[attachment]'))
 
     def handle_startendtag(self, tag: str, attrs: list) -> None:
         # `<br/>` сюда, `<br>` — в `handle_starttag`: панель пишет и так и так.
@@ -560,6 +575,12 @@ class _ChatLog(HTMLParser):
 
     def handle_endtag(self, tag: str) -> None:
         if tag == 'span' and self._span:
+            if self._span.startswith('attach:'):
+                self._buf = f"{self._said} {self._span.removeprefix('attach:')} "
+                self._span = self._said = ''
+
+                return
+
             self._take(' '.join(self._buf.split()))
             self._span, self._buf = '', ''
 
