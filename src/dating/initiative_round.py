@@ -83,6 +83,7 @@ from src.dating.chat_initiative import (chat_initiative_expired,
                                         chat_initiative_stale)
 from src.dating.initiative import (initiative_human_said_sql,
                                    initiative_make)
+from src.dating.invited_seen import invited_seen
 from src.dating.pool import pool_sweep
 from src.dating.profile_row import profile_row_get
 from src.dating.log import log_write
@@ -315,12 +316,26 @@ async def _invited(site_id: int) -> int:
     if not site_registry_chat(presence).invites():
         return 0
 
-    rows = await chat_initiative_invited(site_id, INITIATIVE_INVITE_WAIT_SEC)
+    rows = await chat_initiative_invited(site_id, 0)
     if not rows:
         return 0
 
+    due = {int(row['id']) for row in
+           await chat_initiative_invited(site_id, INITIATIVE_INVITE_WAIT_SEC)}
     gone = 0
     for card in rows:
+        # ⚠⚠ Текст уже в журнале сайта — доставлено, даже если чат закрылся;
+        # срока ждать незачем (`invited_seen`). Копия в переписке уже есть.
+        if await invited_seen('chat_initiative', card):
+            await chat_initiative_sent(int(card['id']))
+            await log_write(int(card['profile_id']), 'ok',
+                            f"Приглашение принято → {card.get('name') or ''} "
+                            f"{card['uid']}: реплика в журнале сайта")
+            continue
+
+        if int(card['id']) not in due:
+            continue
+
         profile = await profile_row_get(int(card['profile_id']))
         if not profile:
             continue

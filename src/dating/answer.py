@@ -69,6 +69,7 @@ from src.dating.chat_reply import (chat_reply_drop, chat_reply_expired, chat_rep
 from src.dating.companion_card import (companion_name_known,
                                        companion_vars_known)
 from src.dating.companion_ref import companion_ref_foreign, companion_title
+from src.dating.invited_seen import invited_seen
 from src.dating.message_twin import message_twin_skip
 from src.dating.block import block_add, block_deny
 from src.dating.chat_history import chat_history_her_line, chat_history_said_before
@@ -1066,11 +1067,12 @@ async def _invited_check(profile: dict, presence: dict) -> int:
 
     ## ⚠⚠⚠ Чем это кончается
 
-    Ушедшее приглашением лежит у собеседника в списке запросов. Исходов три, и
-    у них разная судьба:
+    Ушедшее приглашением лежит у собеседника в списке запросов. Исходов четыре,
+    и у них разная судьба:
 
     | Что случилось | Что делаем |
     |---------------|------------|
+    | текст уже в журнале сайта | доставка сразу, без ожидания срока (`invited_seen`) |
     | нажал галочку — чат открылся | доставка: `sent`, запись в переписку, отметки соседу |
     | не нажал, сайт стёр запрос | `failed` с причиной — реплику не прочитали |
     | спросить не удалось | ничего: строка ждёт следующего захода |
@@ -1094,14 +1096,30 @@ async def _invited_check(profile: dict, presence: dict) -> int:
         return 0
 
     profile_id = int(profile['id'])
-    rows = await chat_reply_invited_rows(profile_id, ANSWER_INVITE_WAIT_SEC)
+    rows = await chat_reply_invited_rows(profile_id, 0)
     if not rows:
         return 0
 
+    due = {int(row['id']) for row in
+           await chat_reply_invited_rows(profile_id, ANSWER_INVITE_WAIT_SEC)}
     done = 0
     for card in rows:
         uid = str(card['uid'])
         who = f"{card.get('name') or ''} {uid}".strip()
+
+        # ⚠⚠ Журнал сайта — раньше вопроса об открытом чате: разговор мог
+        # состояться и закрыться. В переписку не пишем — копия там уже лежит.
+        if await invited_seen('chat_reply', card):
+            await chat_reply_sent(int(card['id']))
+            done += 1
+            await log_write(profile_id, 'out',
+                            f'{who}: приглашение принято, реплика в журнале '
+                            f"сайта — «{str(card['body'])[:300]}»")
+            continue
+
+        if int(card['id']) not in due:
+            continue
+
         open_ = await chat_request_talk_open(profile, presence, uid,
                                              str(profile.get('proxy_url') or ''))
 
