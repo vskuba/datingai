@@ -21,7 +21,8 @@ LadaDate считает чат пропущенным, если на его ре
 тишина **всей пары** (кроме инвайтов) до его реплики: ничего за
 `CHAT_QUICK_START_GAP_SEC` (3 часа) — начало, иначе продолжение. Прежние
 15 минут его тишины давали приветствия посреди флирта (02.12.2026). «hi there» посреди разговора и «mm, give me a
-sec» первой репликой одинаково выдают шаблон.
+sec» первой репликой одинаково выдают шаблон. ⚠ Исключение — длинная реплика
+(`CHAT_QUICK_CONTENT_WORDS`): на содержание не здороваемся и в начале.
 
 ## ⚠ Когда — решает круг быстрого ответа, а не этот модуль
 
@@ -49,6 +50,12 @@ CHAT_QUICK_PICK_COUNT = 10
 # тоже начало.
 CHAT_QUICK_START_GAP_SEC = 3 * 3600
 
+# С какого числа слов его реплика — **содержание**, а не приветствие: на неё
+# «heyyyyy 😊» невпопад и после паузы. Martin 27.12.2026 спросил всерьёз (35
+# слов), хочет ли она настоящих отношений, — а выбирать агенту было не из чего:
+# в начале разговора предлагались одни приветствия.
+CHAT_QUICK_CONTENT_WORDS = 9
+
 # Сколько прошлых быстрых строк пары не предлагать снова: «mm, i’m taking that
 # to heart» уходило Henry трижды за вечер.
 CHAT_QUICK_NO_REPEAT = 10
@@ -71,7 +78,11 @@ async def chat_quick_pick(row: dict, presence: dict, templates: list) -> str:
         str: текст или '' (не подошла ни одна, агента нет, сбой).
     """
     uid = str(row['sender_uid'])
-    kind = await _kind(int(row['id']), uid, int(row['message_id']))
+    text = await _his_text(int(row['message_id']))
+    if len(text.split()) >= CHAT_QUICK_CONTENT_WORDS:
+        kind = CHAT_QUICK_KIND_CONTINUE
+    else:
+        kind = await _kind(int(row['id']), uid, int(row['message_id']))
     used = await _last_quick(int(row['id']), uid)
 
     pool = [str(one['body']) for one in templates
@@ -86,8 +97,7 @@ async def chat_quick_pick(row: dict, presence: dict, templates: list) -> str:
         return ''
 
     number = await answer_quick_choose(row, presence, agent, uid,
-                                       await _his_text(int(row['message_id'])),
-                                       options)
+                                       text, options)
     if not number:
         logger_info(f"[dating] быстрый ответ #{row['message_id']}: "
                     f'агент не выбрал ни одного из {len(options)} ({kind})')

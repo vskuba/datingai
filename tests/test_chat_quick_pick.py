@@ -52,6 +52,31 @@ class TestTheKindFollowsHisSilence:
         assert set(seen['options']) <= {'mm, give me a second', 'haha you made me smile'}
 
 
+class TestContentIsNotGreeted:
+    """На серьёзную длинную реплику не здороваемся даже после долгой паузы."""
+
+    async def test_a_long_first_message_gets_neutral_lines(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        message_id = await _said(girl, 'u-pick', age_sec=40, text=(
+            'do you want a relationship with me for real so we meet up'))
+        seen = _agent_spy(monkeypatch, answer=1)
+
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert seen['options']
+        assert set(seen['options']) <= {'mm, give me a second', 'haha you made me smile'}
+
+    async def test_a_short_hello_is_still_greeted(self, girl_make, monkeypatch):
+        girl = await girl_make(online=True)
+        message_id = await _said(girl, 'u-pick', age_sec=40, text='hi beautiful how are you?')
+        seen = _agent_spy(monkeypatch, answer=1)
+
+        await pick.chat_quick_pick(await _row(girl, message_id), {}, POOL)
+
+        assert seen['options']
+        assert set(seen['options']) <= {'hello, nice to see you', 'hey there 😊'}
+
+
 class TestTheAgentDecides:
     async def test_chosen_number_gives_its_line(self, girl_make, monkeypatch):
         girl = await girl_make(online=True)
