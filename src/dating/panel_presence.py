@@ -35,6 +35,9 @@ online» — бездействие оператора она замечает. 
 «Set online (All profiles)». ⚠ Срок обязан быть **меньше** пятнадцати минут:
 на пятнадцатой девушка уже погасла.
 
+⚠⚠ Та же галочка раз в минуту отмечает **оператора** «я здесь»
+(`panel_operator.py`): уснувшая вкладка гасит всех разом, мимо всякого продления.
+
 ## ⚠ Своего входа в панель здесь нет
 
 Сессию держит круг панели (`panel_round.py`). Не признала — отказ, а не вход:
@@ -48,6 +51,7 @@ from src.dating.json_column import json_column_load
 from src.dating.log import log_write
 from src.dating.panel import PANEL_URL_SETTING
 from src.dating.panel_fetch import (DatingPanelFetchError, panel_fetch_post)
+from src.dating.panel_operator import panel_operator_beat
 from src.dating.schedule import schedule_now
 from src.dating.schedule_overtime import schedule_overtime_ids
 from src.dating.site.site_registry import site_registry_panel
@@ -122,7 +126,8 @@ async def panel_presence_every(site_id: int) -> int:
 
 
 async def panel_presence_keep(site_id: int, minutes: int,
-                              refresh: bool = False) -> dict:
+                              refresh: bool = False,
+                              operator: bool = False) -> dict:
     """Сверка: статус каждой анкеты в панели — как велит её расписание.
 
     Args:
@@ -130,6 +135,8 @@ async def panel_presence_keep(site_id: int, minutes: int,
         minutes: минута местных суток — по ней решается «в смене ли».
         refresh: нажать «Set online» и тем, кто уже в сети, — продлить срок,
             по которому панель гасит их сама. Вне смены не включает никого.
+        operator: отметить оператора «я здесь» (`panel_operator.py`), если в
+            сети должна быть хоть одна: ушедший оператор гасит всех разом.
 
     Returns:
         dict: `checked` — сколько анкет сверили, `on` / `off` — скольких
@@ -156,6 +163,11 @@ async def panel_presence_keep(site_id: int, minutes: int,
     want = {row['uid']: bool(row['enabled']) and (
                 schedule_now(row['schedule'], minutes) or int(row['id']) in held)
             for row in rows}
+
+    if operator and any(want.values()):
+        why = await panel_operator_beat(int(site_id), driver)
+        if why:
+            logger_info(f'[dating] «я здесь» оператора сайта #{site_id} не ушло: {why}')
 
     done = {True: 0, False: 0}
     final = {row['uid']: bool(now.get(row['uid'])) for row in rows}

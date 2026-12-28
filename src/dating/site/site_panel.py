@@ -93,6 +93,11 @@ class DatingSitePanel:
     PRESENCE_SET_PATH = ''
     PRESENCE_READ_PATH = ''
 
+    # Сокет уведомлений панели, где вкладка отмечает оператора «я здесь», и ручка
+    # его токена (`panel_operator.py`). Пусто — у панели такого учёта нет.
+    OPERATOR_SOCKET_PATH = ''
+    OPERATOR_TOKEN_PATH = ''
+
     # Страница истории переписки пары в панели (`mail_human.py`). `{uid}` —
     # её номер на сайте, его номер едет параметром `id2`. ⚠ Пусто значит «у
     # панели такой страницы нет»: писем человека на сайте у такого сайта не
@@ -139,6 +144,10 @@ class DatingSitePanel:
     def presence_form(self, uids: list[str], online: bool | None = None) -> dict:
         """Поля запроса присутствия: чтение (`online=None`) или переключение."""
         return {}
+
+    def operator_token(self, raw: str) -> str:
+        """Токен сокета уведомлений из ответа `OPERATOR_TOKEN_PATH`."""
+        return ''
 
     def presence_answer(self, raw: str) -> dict[str, bool]:
         """Ответ панели — «номер → в сети». У базовой панели присутствия нет."""
@@ -333,6 +342,22 @@ class DatingSitePanelLuxee(DatingSitePanel):
     PRESENCE_READ_PATH = '/profile/online-status/'
 
     PRESENCE_ON, PRESENCE_OFF = '10', '1'
+
+    OPERATOR_SOCKET_PATH = '/notify/socket.io/'
+    OPERATOR_TOKEN_PATH = '/notify/token/'
+
+    def operator_token(self, raw: str) -> str:
+        """Raises: ValueError: не JSON, отказ или пустой токен."""
+        try:
+            page = json.loads(raw)
+        except (TypeError, ValueError):
+            raise ValueError('панель не отдала токен уведомлений — сессия?')
+
+        token = str(page.get('token') or '') if isinstance(page, dict) else ''
+        if not token or not page.get('success'):
+            raise ValueError('панель отказала в токене уведомлений')
+
+        return token
 
     def presence_form(self, uids: list[str], online: bool | None = None) -> dict:
         """`profiles[]` всегда; `online` — только у переключения."""

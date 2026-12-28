@@ -283,8 +283,10 @@ class TestTheRefreshExtendsEveryone:
         async def period(site_id):
             return every
 
-        async def keep(site_id, minutes, refresh=False):
+        async def keep(site_id, minutes, refresh=False, operator=False):
             calls.append(refresh)
+            # «Я здесь» — каждый тик, пока включена галочка, а не по слоту.
+            assert operator is bool(every)
             return {'checked': 1, 'on': 0, 'off': 0, 'error': ''}
 
         def slot(key, *args, **kwargs):
@@ -476,3 +478,95 @@ class TestReviveLeavesPanelSitesAlone:
             [{'id': 1, 'site_id': 7}, {'id': 2, 'site_id': 343}])
 
         assert [one['id'] for one in got] == [2]
+
+
+class TestTheOperatorStaysPresent:
+    """⚠⚠ Ушедший оператор гасит всех девушек разом, мимо продления."""
+
+    @staticmethod
+    def _beats(monkeypatch, why=''):
+        import src.dating.panel_presence as mod
+
+        beats = []
+
+        async def fake_beat(site_id, driver):
+            beats.append(site_id)
+            return why
+
+        monkeypatch.setattr(mod, 'panel_operator_beat', fake_beat)
+        return beats
+
+    @pytest.mark.parametrize('schedule, asked, sent', [
+        (ALL_DAY, True, [7]), (NEVER, True, []), (ALL_DAY, False, [])])
+    async def test_only_while_somebody_is_on_shift(self, panel, monkeypatch,
+                                                   schedule, asked, sent):
+        from src.dating.panel_presence import panel_presence_keep
+
+        beats = self._beats(monkeypatch)
+        _girls(monkeypatch, [{'id': 1, 'profile_id': 11, 'profile': '{}',
+                              'enabled': 1, 'schedule': schedule}])
+
+        await panel_presence_keep(7, NOON, operator=asked)
+
+        assert beats == sent
+
+    async def test_a_failed_beat_does_not_stop_the_check(self, panel, monkeypatch):
+        from src.dating.panel_presence import panel_presence_keep
+
+        self._beats(monkeypatch, why='сокет не открылся')
+        _girls(monkeypatch, [{'id': 1, 'profile_id': 11, 'profile': '{}',
+                              'enabled': 1, 'schedule': ALL_DAY}])
+
+        assert (await panel_presence_keep(7, NOON, operator=True))['on'] == 1
+
+    @staticmethod
+    def _wire(monkeypatch, token_page):
+        import src.dating.panel_operator as mod
+        from contextlib import asynccontextmanager
+
+        sent = []
+
+        class Sock:
+            async def emit(self, event, *args):
+                sent.append((event, args[0]))
+
+        @asynccontextmanager
+        async def fake_open(url, query=None, headers=None):
+            sent.append((url, query))
+            yield Sock()
+
+        async def fake_html(site_id, path, params=None, headers=None):
+            return token_page
+
+        async def fake_setting(site_id, key, default=''):
+            return 'https://luxee.test/profile/'
+
+        monkeypatch.setattr(mod, 'socketio_v2_open', fake_open)
+        monkeypatch.setattr(mod, 'panel_fetch_html', fake_html)
+        monkeypatch.setattr(mod, 'site_setting', fake_setting)
+        monkeypatch.setattr(mod, 'PANEL_OPERATOR_LINGER_SEC', 0)
+        return sent
+
+    async def test_the_beat_speaks_like_the_page(self, luxee, monkeypatch):
+        from src.dating.panel_operator import panel_operator_beat
+
+        sent = self._wire(monkeypatch, '{"success":true,"token":"tkn"}')
+
+        assert await panel_operator_beat(7, luxee) == ''
+        assert sent[0] == ('wss://luxee.test/notify/socket.io/',
+                           {'token': 'tkn', 'type': 'translator'})
+        assert sent[1][0] == 'online'
+        assert sent[1][1]['tabStatus'] == 2
+
+    async def test_a_refused_token_is_a_reason_not_a_crash(self, luxee, monkeypatch):
+        from src.dating.panel_operator import panel_operator_beat
+
+        sent = self._wire(monkeypatch, '<html>Log In</html>')
+
+        assert 'токен' in await panel_operator_beat(7, luxee)
+        assert sent == []
+
+    async def test_other_panels_are_left_alone(self):
+        from src.dating.panel_operator import panel_operator_beat
+
+        assert await panel_operator_beat(7, DatingSitePanel()) == ''

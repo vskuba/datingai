@@ -77,7 +77,8 @@ async def panel_round_run(offset_hours: int = 0) -> dict:
                 round_slot_mark(PANEL_ROUND_ONLINE_KEY, site_id, every,
                                 'продления «в сети»')
 
-            kept_now = await panel_presence_keep(site_id, minutes, refresh=refresh)
+            kept_now = await panel_presence_keep(
+                site_id, minutes, refresh=refresh, operator=bool(every))
             kept += kept_now['on'] + kept_now['off']
             if kept_now['error']:
                 logger_info(f"[dating] сверка присутствия сайта #{site_id}: "
