@@ -6,6 +6,10 @@
     <title>{% block title %}DatingAi{% endblock %}</title>
     <link rel="stylesheet" href="{{ static_url('css/common.css') }}">
     <link rel="stylesheet" href="{{ static_url('css/menu_top.css') }}">
+    {# Светлая/тёмная схема из каркаса: кнопка 🌙/☀️ встаёт в шапку сама. ⚠ Обычный
+       скрипт в <head>, не модуль: схема ставится до отрисовки, без белой вспышки. #}
+    <link rel="stylesheet" href="{{ static_url('css/theme.css') }}">
+    <script src="{{ static_url('js/theme.js') }}"></script>
     <link rel="stylesheet" href="{{ static_url('css/notification.css') }}">
     {# Модальное окно — общее для всех страниц: вид один на весь сайт, а окно,
        которое на соседней странице выглядит иначе, читается как чужое. #}

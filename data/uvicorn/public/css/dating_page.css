@@ -1212,6 +1212,17 @@
     width: min(560px, 94vw); max-height: 92vh; overflow: auto; padding: 20px;
     background: #fff; border-radius: 12px; display: flex; flex-direction: column; gap: 6px;
 }
+/* Тёмная схема (`dashboard/css/theme.css`) переворачивает детей `.page-content` и
+   общее `.modal-back`, а наши окна кладутся прямо в <body> и остались бы белыми.
+   ⚠ Фильтр на **окне**, а не на подложке: подложка уже тёмная и стала бы светлой;
+   карусели галереи он не нужен вовсе — у неё окна нет, одна подложка со снимком. */
+html[data-theme="dark"] .dating-modal-box {
+    filter: invert(0.92) hue-rotate(180deg);
+    color-scheme: light;
+}
+html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
+    filter: invert(1) hue-rotate(180deg);
+}
 .dating-modal-head { font-size: 14px; font-weight: 700; color: #0f172a; }
 .dating-modal-box label { font-size: 11px; color: #64748b; margin-top: 6px; }
 .dating-modal-box textarea, .dating-modal-box input { width: 100%; box-sizing: border-box; }
