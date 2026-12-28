@@ -30,7 +30,7 @@
         }
         .log-tools select { min-width: 150px; }
         .log-tools input { width: 220px; }
-        .log-count { margin-left: auto; font-size: 11px; color: #94a3b8; font-weight: 400; }
+        .log-count { margin-left: auto; font-size: 11px; color: var(--text-muted, #94a3b8); font-weight: 400; }
 
         /* Строка ленты: время, кто, что. Три колонки, а не две как в журнале
            анкеты: здесь анкеты разные, и без имени строка не говорит, к кому
@@ -45,7 +45,7 @@
             border-bottom: 1px solid #f8fafc; align-items: flex-start;
         }
         .feed-time {
-            flex: 0 0 auto; color: #94a3b8; font-size: 11px;
+            flex: 0 0 auto; color: var(--text-muted, #94a3b8); font-size: 11px;
             font-family: ui-monospace, Menlo, monospace;
         }
         /* Имя анкеты фиксированной ширины: столбец имён читается сверху вниз, а
@@ -61,7 +61,7 @@
             font-size: 11px;
         }
         .feed-who-text { overflow: hidden; text-overflow: ellipsis; }
-        .feed-who.none { color: #cbd5e1; }
+        .feed-who.none { color: var(--text-faint, #cbd5e1); }
 
         /* Размер — под строку ленты: она в 12 пикселей, и общий `.profile-face`
            (34 пикселя) разогнал бы её вдвое. Место занято **всегда**, пустое
@@ -78,7 +78,7 @@
         .feed-text { flex: 1 1 auto; min-width: 0; word-break: break-word; }
 
         .feed-row.ok .feed-text { color: #166534; }
-        .feed-row.fail .feed-text { color: #b91c1c; font-weight: 600; }
+        .feed-row.fail .feed-text { color: var(--text-bad, #b91c1c); font-weight: 600; }
         .feed-row.in .feed-text { color: #4338ca; }
         .feed-row.out .feed-text { color: #92400e; }
         .feed-row.info .feed-text { color: #475569; }
@@ -93,7 +93,7 @@
            у неё нет. */
         .feed-row.slow .feed-text { color: #b45309; }
 
-        .feed-empty { padding: 18px; color: #9ca3af; font-size: 12px; text-align: center; }
+        .feed-empty { padding: 18px; color: var(--text-muted, #9ca3af); font-size: 12px; text-align: center; }
 
         /* Панель прячем классом, а не удалением: обе рисуются один раз, и
            переключение вкладки не перезагружает ленту, на которую человек уже
@@ -109,18 +109,18 @@
             font-size: 12px; white-space: nowrap;
         }
         .req-row:hover { background: #fbfcfe; }
-        .req-time { flex: 0 0 96px; color: #94a3b8; font-variant-numeric: tabular-nums; }
+        .req-time { flex: 0 0 96px; color: var(--text-muted, #94a3b8); font-variant-numeric: tabular-nums; }
         .req-door { flex: 0 0 110px; color: #475569; }
         .req-who {
             flex: 0 0 170px; color: #64748b; overflow: hidden; display: flex;
             gap: 5px; align-items: center;
         }
         .req-who-text { overflow: hidden; text-overflow: ellipsis; }
-        .req-who.none { color: #cbd5e1; }
-        .req-size { flex: 0 0 62px; text-align: right; color: #94a3b8; font-size: 11px; }
+        .req-who.none { color: var(--text-faint, #cbd5e1); }
+        .req-size { flex: 0 0 62px; text-align: right; color: var(--text-muted, #94a3b8); font-size: 11px; }
         /* Ответ нулевой длины — не пробел в данных, а сам по себе примета:
            сайт ответил кодом и промолчал. Красим бледнее, но показываем. */
-        .req-size.none { color: #cbd5e1; }
+        .req-size.none { color: var(--text-faint, #cbd5e1); }
         /* Тело отказа — во всю ширину под строкой: оно длинное, и втиснутое в
            колонку обрезалось бы ровно на том месте, ради которого его хранят. */
         .req-body {
@@ -136,9 +136,9 @@
         /* Код и длительность — числа, и читают их столбиком: моноширинные цифры
            не дают колонке прыгать. */
         .req-status { flex: 0 0 46px; text-align: right; font-variant-numeric: tabular-nums; }
-        .req-ms { flex: 0 0 64px; text-align: right; color: #94a3b8;
+        .req-ms { flex: 0 0 64px; text-align: right; color: var(--text-muted, #94a3b8);
                   font-variant-numeric: tabular-nums; }
-        .req-ip { flex: 0 0 116px; color: #94a3b8; font-size: 11px; }
+        .req-ip { flex: 0 0 116px; color: var(--text-muted, #94a3b8); font-size: 11px; }
         .req-ip.none { color: #e2e8f0; }
         /* Неудача — цветом всей строки: по этой вкладке ходят искать именно их. */
         .req-row.bad { background: #fff7ed; }

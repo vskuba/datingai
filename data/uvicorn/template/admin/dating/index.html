@@ -69,7 +69,7 @@
         .dating-btn.blocked:disabled {
             background: #fef2f2;
             border-color: #fecaca;
-            color: #b91c1c;
+            color: var(--text-bad, #b91c1c);
             opacity: 1;
         }
         /* ⚠ Собеседники разложены **как девушки**: список слева, карточка справа.
@@ -164,7 +164,7 @@
         /* Номер на сайте — моноширинным: по нему ищут человека в панели
            агентства, и цифры должны стоять ровно. */
         .comp-uid { font-family: ui-monospace, Menlo, monospace; font-size: 10px;
-                    color: #94a3b8; }
+                    color: var(--text-muted, #94a3b8); }
         .comp-meta { font-size: 11px; color: #64748b;
                      overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -202,7 +202,7 @@
 
         /* «в сети» — зелёным и жирнее: это единственное в строке, что меняется
            каждые две минуты, и глаз должен находить его без чтения. */
-        .state-word { font-size: 11px; color: #94a3b8; }
+        .state-word { font-size: 11px; color: var(--text-muted, #94a3b8); }
         .state-word.on { color: #16a34a; font-weight: 600; }
         /* В карточке точка чуть крупнее — рядом с именем в 15 пикселей
            восьмипиксельная терялась бы. */
@@ -217,7 +217,7 @@
            объясняет, чему верить в том, что ниже. */
         .comp-fresh {
             padding: 6px 12px; border-bottom: 1px solid #f1f5f9;
-            font-size: 10px; color: #94a3b8; line-height: 1.4;
+            font-size: 10px; color: var(--text-muted, #94a3b8); line-height: 1.4;
         }
 
         /* ---------- Карточка выбранного собеседника (правая колонка) ---------- */
@@ -243,12 +243,12 @@
         .comp-drop {
             position: absolute; top: 6px; right: 6px;
             width: 17px; height: 17px; padding: 0; border: none; border-radius: 50%;
-            background: #fecaca; color: #b91c1c; font-size: 12px; line-height: 17px;
+            background: #fecaca; color: var(--text-bad, #b91c1c); font-size: 12px; line-height: 17px;
             cursor: pointer; opacity: 0;
             transition: opacity .12s ease, background .12s ease, color .12s ease;
         }
         .comp-card:hover .comp-drop, .comp-drop:focus-visible { opacity: 1; }
-        .comp-drop:hover { background: #dc2626; color: #fff; }
+        .comp-drop:hover { background: var(--fill-bad, #dc2626); color: #fff; }
         .comp-view-head { display: flex; gap: 12px; align-items: flex-start; }
         .comp-view-face {
             flex: 0 0 auto; width: 84px; height: 84px; border-radius: 10px;
@@ -271,16 +271,16 @@
         /* Словами рядом с именем, а не только точкой: точка на аватарке мелкая,
            и на крупной карточке её легко пропустить. */
         .state-word-big { font-size: 11px; font-weight: 400; color: #16a34a; }
-        .state-word-big.off { color: #94a3b8; }
+        .state-word-big.off { color: var(--text-muted, #94a3b8); }
 
         /* ⚠ Своих `.comp-field` здесь больше нет: почта и описание уехали на
            вкладку «Информация» и одеваются её общими `.info-field` из
            `dating_page.css` — теми же, что у анкеты девушки. Два набора стилей на
            одну форму разошлись бы при первой правке одного из них. */
-        .comp-hint { font-size: 10px; color: #94a3b8; line-height: 1.4; }
+        .comp-hint { font-size: 10px; color: var(--text-muted, #94a3b8); line-height: 1.4; }
         /* Дата съёма — в подписи поля, но приглушённее её: это уточнение к
            описанию, а не отдельная мысль. */
-        .comp-when { font-weight: 400; color: #94a3b8; text-transform: none;
+        .comp-when { font-weight: 400; color: var(--text-muted, #94a3b8); text-transform: none;
                      letter-spacing: 0; }
         /* Срок обновления вышел. ⚠ Цветом предупреждения, а не красным: анкета
            старая — это повод обновить, а не поломка. */
@@ -298,11 +298,11 @@
         /* Значение — крупнее имени: ради него сюда и смотрят. */
         .comp-var-value { grid-column: 1 / -1; font-size: 12px; color: #1e293b;
                           overflow-wrap: anywhere; }
-        .comp-var-from { font-size: 10px; color: #94a3b8; white-space: nowrap; }
+        .comp-var-from { font-size: 10px; color: var(--text-muted, #94a3b8); white-space: nowrap; }
         /* ⚠ Пустое значение — красным и словами: письмо с ним не уйдёт вовсе, и
            узнать об этом лучше здесь, чем по молчаливому пропуску в рассылке. */
         .comp-var.empty { border-color: #fecaca; background: #fff7f7; }
-        .comp-var.empty .comp-var-value { color: #b91c1c; }
+        .comp-var.empty .comp-var-value { color: var(--text-bad, #b91c1c); }
         .comp-var.fallback .comp-var-from { color: #b45309; }
 
         /* ---------- Вкладки правой колонки ---------- */
@@ -318,7 +318,7 @@
         }
         .card-tab {
             padding: 7px 10px; border: none; background: none; cursor: pointer;
-            font-family: inherit; font-size: 11px; font-weight: 700; color: #94a3b8;
+            font-family: inherit; font-size: 11px; font-weight: 700; color: var(--text-muted, #94a3b8);
             text-transform: uppercase; letter-spacing: .04em;
             border-bottom: 2px solid transparent; margin-bottom: -1px;
         }
@@ -333,7 +333,7 @@
 
         /* ---------- Переменные анкеты ---------- */
 
-        .var-note { font-size: 11px; color: #94a3b8; line-height: 1.45;
+        .var-note { font-size: 11px; color: var(--text-muted, #94a3b8); line-height: 1.45;
                     padding: 0 0 8px; }
         .var-warn { color: #b45309; }
         .var-list { display: flex; flex-direction: column; gap: 4px; max-width: 520px; }
@@ -362,7 +362,7 @@
            был один на все случаи, и удача выглядела бы отказом. Красной строка
            становится по классу `bad` — его ставит тот, кто сообщает о беде. */
         .var-hint { font-size: 11px; color: #16a34a; }
-        .var-hint.bad { color: #b91c1c; }
+        .var-hint.bad { color: var(--text-bad, #b91c1c); }
 
         /* ---------- Расписание входов и выходов ---------- */
 
@@ -409,15 +409,15 @@
         }
         .prof-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
 
-        .prof-card-note { font-size: 11px; color: #94a3b8; }
-        .prof-card-note.bad { color: #b91c1c; }
+        .prof-card-note { font-size: 11px; color: var(--text-muted, #94a3b8); }
+        .prof-card-note.bad { color: var(--text-bad, #b91c1c); }
 
         /* ── Пароль анкеты ───────────────────────────────────────────────────
            Ширина как у расписания: блоки стоят друг под другом, и разная ширина
            читалась бы как разные уровни вложенности. */
         .pass { max-width: 520px; padding: 4px 12px 12px; }
         .pass-title {
-            padding: 8px 0 6px; font-size: 10px; font-weight: 700; color: #94a3b8;
+            padding: 8px 0 6px; font-size: 10px; font-weight: 700; color: var(--text-muted, #94a3b8);
             text-transform: uppercase; letter-spacing: .04em;
         }
         .pass-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
@@ -427,7 +427,7 @@
         }
         .pass-value { flex: 1 1 160px; min-width: 0; }
         .pass-src:focus, .pass-value:focus { outline: none; border-color: #c7d2fe; }
-        .pass-note { margin-top: 6px; font-size: 11px; color: #94a3b8; line-height: 1.4; }
+        .pass-note { margin-top: 6px; font-size: 11px; color: var(--text-muted, #94a3b8); line-height: 1.4; }
 
         /* ── Выход анкеты наружу ─────────────────────────────────────────────
            Живёт рядом с паролем и такими же мерками: оба отвечают на вопрос
@@ -446,7 +446,7 @@
         /* Кнопка выбора — рядом с адресом и неприметная: выход достаётся сам, и
            менять его приходится редко. */
         .pxy-out-pick {
-            border: 0; background: none; cursor: pointer; color: #94a3b8;
+            border: 0; background: none; cursor: pointer; color: var(--text-muted, #94a3b8);
             font-size: 11px; padding: 2px 4px; border-radius: 4px; margin-left: auto;
         }
         .pxy-out-pick:hover { background: #f1f5f9; color: #4f46e5; }
@@ -463,7 +463,7 @@
            переписки, и держать его в двух местах значило расходиться в мелочах. */
         .prof-set { padding: 4px 0; }
         .prof-set-head {
-            padding: 8px 12px; font-size: 10px; font-weight: 700; color: #94a3b8;
+            padding: 8px 12px; font-size: 10px; font-weight: 700; color: var(--text-muted, #94a3b8);
             text-transform: uppercase; letter-spacing: .04em;
         }
         .prof-set-row {
@@ -478,7 +478,7 @@
            наводить мышь ради этого никто не станет. */
         .prof-set-row i {
             display: block; margin-top: 2px; font-style: normal; font-size: 11px;
-            color: #94a3b8; line-height: 1.4;
+            color: var(--text-muted, #94a3b8); line-height: 1.4;
         }
         /* Выключенная — приглушённой: состояние видно, не читая подписи. */
         .prof-set-row.off b { color: #b45309; }
@@ -491,9 +491,9 @@
         }
         .prof-set-danger i {
             display: block; margin-top: 6px; font-style: normal; font-size: 11px;
-            color: #94a3b8; line-height: 1.4;
+            color: var(--text-muted, #94a3b8); line-height: 1.4;
         }
-        .dating-btn.danger { border-color: #fecaca; color: #b91c1c; }
+        .dating-btn.danger { border-color: #fecaca; color: var(--text-bad, #b91c1c); }
         .dating-btn.danger:hover:not(:disabled) { background: #fef2f2; border-color: #f87171; }
 
         /* Значок выключенной анкеты в списке слева. */
@@ -568,7 +568,7 @@
            Журнал (`.log-*`) переехал в `dating_page.css`: те же строки той же ручки
            показывают и «Профили». */
 
-        .empty { padding: 14px; color: #9ca3af; font-size: 12px; text-align: center; }
+        .empty { padding: 14px; color: var(--text-muted, #9ca3af); font-size: 12px; text-align: center; }
     </style>
 {% endblock %}
 

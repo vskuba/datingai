@@ -1,0 +1,80 @@
+/* ═══════════════════════════════════════════════════════════
+   Тёмная схема DatingAi: поправка к общей `dashboard/css/theme.css`.
+   Подключается сразу после неё; светлую схему не трогает ни одним правилом.
+
+   Общая схема переворачивает цвета как есть, и на наших плотных страницах это
+   читалось плохо: серые подписи (их у нас большинство) выходили темнее фона,
+   который должны перекрывать, а зелёный, лиловый и лососёвый горели одинаково
+   ярко. Здесь к тому же перевороту добавлены два шага:
+   `saturate` приглушает цвета до одного тона, `brightness` поднимает серое.
+
+   ⚠ Числа фильтра и фона связаны: белое после фильтра выходит #191919, и фон
+   страницы с шапкой подобраны к нему. Меняешь одно — смотри на другое.
+   ═══════════════════════════════════════════════════════════ */
+
+html[data-theme="dark"] {
+    --dark-filter: invert(0.92) hue-rotate(180deg) saturate(0.75) brightness(1.24);
+    /* Обратный ход для снимков: фотография обязана остаться собой. */
+    --dark-filter-back: brightness(0.86) saturate(1.3) invert(1) hue-rotate(180deg);
+
+    /* Цвета текста, которым одного переворота мало. ⚠ Значения — ДО фильтра:
+       темнее здесь — светлее на экране. В стилях раздела они стоят как
+       `color: var(--text-muted, #94a3b8)`: в светлой схеме переменной нет, и
+       работает прежний цвет. */
+    --text-muted: #64707f;
+    --text-faint: #8a95a3;
+    /* Красный взят светлым: тёмно-красный после переворота выходил бледно-розовым,
+       и ошибка переставала быть похожей на ошибку. */
+    --text-bad: #ff5c5c;
+    --fill-bad: #ff7070;
+}
+
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+    background: #111113;
+}
+
+html[data-theme="dark"] .page-content > *:not([data-theme-native]),
+html[data-theme="dark"] #event-notification,
+html[data-theme="dark"] .modal-back > *,
+html[data-theme="dark"] .dating-modal-box {
+    filter: var(--dark-filter);
+    color-scheme: light;
+}
+
+/* ⚠ Подложка окна уже тёмная: перевёрнутая, она ложилась на страницу светлой
+   пеленой. Поэтому фильтр снят с неё и стоит на самом окне (правило выше). */
+html[data-theme="dark"] .modal-back { filter: none; }
+
+html[data-theme="dark"] .page-content > *:not([data-theme-native]) :is(img, video, canvas, iframe, picture),
+html[data-theme="dark"] .modal-back > * :is(img, video, canvas, iframe, picture),
+html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe, picture) {
+    filter: var(--dark-filter-back);
+}
+
+/* Тень под фильтром становится светлым ореолом — вместо неё тонкая кромка. */
+html[data-theme="dark"] .modal-back > *,
+html[data-theme="dark"] .dating-modal-box { box-shadow: 0 0 0 1px #cbd5e1; }
+
+/* ── Шапка: фильтра на ней нет, цвета свои ────────────────── */
+html[data-theme="dark"] .nav-shell,
+html[data-theme="dark"] .topbar { background: #1c1c1f; }
+html[data-theme="dark"] .nav-shell { border-bottom: 1px solid #303035; }
+html[data-theme="dark"] .nav-logo { background: #18181b; }
+
+html[data-theme="dark"] .tabnav-delimeter { height: 6px; background: #29292e; }
+html[data-theme="dark"] .tabnav-items,
+html[data-theme="dark"] .tabnav-panel { background: #29292e; }
+
+html[data-theme="dark"] .tabnav-group,
+html[data-theme="dark"] .topbar-user,
+html[data-theme="dark"] .topbar-theme { color: #a9a9b2; }
+html[data-theme="dark"] .tabnav-group:hover { color: #ececf0; }
+html[data-theme="dark"] .tabnav-group.active { color: #f4f4f6; background: #29292e; }
+
+html[data-theme="dark"] .tabnav-panel a { color: #bcbcc4; background: transparent; }
+html[data-theme="dark"] .tabnav-panel a:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+html[data-theme="dark"] .tabnav-panel a.active { color: #fff; background: #3d3d45; }
+html[data-theme="dark"] .tabnav-sep { background: rgba(255, 255, 255, 0.12); }
+
+html[data-theme="dark"] .topbar-user-menu { background: #29292e; border-top-color: #6f6f7c; }

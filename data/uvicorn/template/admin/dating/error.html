@@ -12,20 +12,20 @@
 
         /* Пусто — это хорошая новость, и сказать её надо словами: пустая белая
            карточка читается как «не загрузилось». */
-        .dating-soon { padding: 24px 12px; text-align: center; color: #9ca3af; font-size: 13px; }
+        .dating-soon { padding: 24px 12px; text-align: center; color: var(--text-muted, #9ca3af); font-size: 13px; }
 
         .err-table { width: 100%; border-collapse: collapse; font-size: 13px; }
         .err-table th {
             position: sticky; top: 0; background: #f8fafc; z-index: 1;
             text-align: left; padding: 8px 12px; font-size: 10px; font-weight: 700;
-            color: #94a3b8; text-transform: uppercase; letter-spacing: .04em;
+            color: var(--text-muted, #94a3b8); text-transform: uppercase; letter-spacing: .04em;
             border-bottom: 1px solid #e2e8f0;
         }
         .err-table td { padding: 8px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: top; }
 
         /* Что сломалось — жирным и своим цветом: по этой колонке ведут глазом
            сверху вниз, а причина рядом читается только у нужной строки. */
-        .err-what { font-weight: 700; color: #b91c1c; white-space: nowrap; }
+        .err-what { font-weight: 700; color: var(--text-bad, #b91c1c); white-space: nowrap; }
         .err-site { color: #64748b; font-size: 12px; }
         .err-msg { color: #334155; word-break: break-word; }
         .err-when { color: #64748b; white-space: nowrap; font-size: 12px; }

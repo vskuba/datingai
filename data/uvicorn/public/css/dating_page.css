@@ -56,7 +56,7 @@
    оттенка зелёного читаются как два разных «хорошо». */
 .panel-link.online .panel-dot { background: #22c55e; animation: pulse 2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .panel-link.online .panel-dot { animation: none; } }
-.panel-link.offline .panel-dot { background: #dc2626; }
+.panel-link.offline .panel-dot { background: var(--fill-bad, #dc2626); }
 .panel-link.error .panel-dot { background: #f59e0b; }
 .panel-link .panel-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -67,11 +67,11 @@
 .dating-btn:hover { border-color: #c7d2fe; color: #4338ca; }
 .dating-btn.primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
 .dating-btn.primary:hover { background: #4338ca; }
-.dating-btn.danger { color: #b91c1c; }
+.dating-btn.danger { color: var(--text-bad, #b91c1c); }
 .dating-btn:disabled { opacity: .5; cursor: default; }
 
 .dating-hint { color: #6b7280; font-size: 12px; }
-.dating-hint.bad { color: #b91c1c; }
+.dating-hint.bad { color: var(--text-bad, #b91c1c); }
 
 /* Крутилка в кнопке долгого действия. Вход идёт минутами, и без неё строка
    выглядит так же, как до нажатия: человек жмёт второй раз. */
@@ -156,7 +156,7 @@
    есть что обрезать, а `text-align` возвращает строку к левому краю. */
 .pane-count {
     grid-column: 1;
-    font-size: 11px; color: #94a3b8; min-width: 0; text-align: left;
+    font-size: 11px; color: var(--text-muted, #94a3b8); min-width: 0; text-align: left;
     /* Колонка узкая на узкой панели — строка сжимается, а не толкает кнопки. */
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
@@ -180,7 +180,7 @@
 /* Разрыв в ряду страниц. Не кнопка: нажимать в нём нечего, и вид у него
    соответственный — без рамки и без наведения. */
 .page-gap {
-    min-width: 18px; text-align: center; color: #cbd5e1; font-size: 12px;
+    min-width: 18px; text-align: center; color: var(--text-faint, #cbd5e1); font-size: 12px;
     user-select: none;
 }
 .page-btn {
@@ -210,17 +210,17 @@
    Разметку собирает `logRender` в `dating_view.js` — пара «класс + тег» правится
    в одном месте. */
 .log-row { display: flex; gap: 8px; padding: 2px 0; font-size: 12px; border-bottom: 1px solid #f8fafc; }
-.log-time { flex: 0 0 auto; color: #94a3b8; font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
+.log-time { flex: 0 0 auto; color: var(--text-muted, #94a3b8); font-family: ui-monospace, Menlo, monospace; font-size: 11px; }
 .log-text { flex: 1 1 auto; min-width: 0; word-break: break-word; }
 .log-row.ok .log-text { color: #166534; }
-.log-row.fail .log-text { color: #b91c1c; font-weight: 600; }
+.log-row.fail .log-text { color: var(--text-bad, #b91c1c); font-weight: 600; }
 .log-row.in .log-text { color: #4338ca; }
 .log-row.out .log-text { color: #92400e; }
 .log-row.info .log-text { color: #475569; }
 
 /* Своё имя, а не общая `.empty`: та живёт в разметке «Анкет», а `logRender`
    рисует журнал на двух страницах и зависеть от чужого класса не должен. */
-.log-empty { padding: 14px; color: #9ca3af; font-size: 12px; text-align: center; }
+.log-empty { padding: 14px; color: var(--text-muted, #9ca3af); font-size: 12px; text-align: center; }
 
 /* ── Как выглядит учётка: лицо, точка, бейджи, тревога ── */
 
@@ -285,7 +285,7 @@
 /* Возраст рядом с именем: тише его, но не подпись — он часть того, кого читают
    одним взглядом. ⚠ `flex: 0 0 auto`, иначе длинное имя сожмёт его в ноль:
    обрезаться должно имя, у него на то и многоточие. */
-.prof-age { flex: 0 0 auto; color: #94a3b8; font-size: 11px; font-weight: 400; }
+.prof-age { flex: 0 0 auto; color: var(--text-muted, #94a3b8); font-size: 11px; font-weight: 400; }
 
 /* ── Вкладки сайтов в шапке раздела ──────────────────────────────────────────
 
@@ -398,7 +398,7 @@
 .site-tab { position: relative; }
 .site-tab-alert {
     position: absolute; top: 3px; right: 5px; z-index: 1;
-    color: #dc2626; font-size: 16px; line-height: 1; cursor: help;
+    color: var(--text-bad, #dc2626); font-size: 16px; line-height: 1; cursor: help;
     animation: site-tab-alert-blink 1s steps(2, start) infinite;
 }
 @keyframes site-tab-alert-blink { to { visibility: hidden; } }
@@ -452,7 +452,7 @@
 .site-tab-live {
     min-width: 3.6em; padding: 1px 7px; border-radius: 9px; background: #f1f5f9;
     font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
-    color: #94a3b8; white-space: nowrap;
+    color: var(--text-muted, #94a3b8); white-space: nowrap;
 }
 .site-tab-live.on { background: #dcfce7; color: #15803d; }
 
@@ -476,7 +476,7 @@
 
 /* Тихий значок: те же размеры, что у `.pill`, но серый и без мигания —
    иначе «ноль писем» дёргался бы наравне с настоящей работой. */
-.pill.off { background: #f1f5f9; color: #94a3b8; animation: none; }
+.pill.off { background: #f1f5f9; color: var(--text-muted, #94a3b8); animation: none; }
 
 /* ## ⚠⚠ Знаки — рисунком, а не эмодзи, и красит их `color`
 
@@ -526,16 +526,16 @@
     70%     { box-shadow: 0 0 0 7px rgba(99, 102, 241, 0); }
 }
 
-.site-tabs-empty { color: #9ca3af; font-size: 12px; }
+.site-tabs-empty { color: var(--text-muted, #9ca3af); font-size: 12px; }
 
 /* Индикатор: зелёный пульсирует только у живой — «онлайн» должен отличаться от
    «замерло на экране». */
 .dot { flex: 0 0 auto; width: 9px; height: 9px; border-radius: 50%; background: #cbd5e1; }
 .dot.online { background: #22c55e; animation: pulse 2s ease-in-out infinite; }
-.dot.error { background: #ef4444; }
+.dot.error { background: var(--fill-bad, #ef4444); }
 /* «Не в сети» у точки с двумя состояниями (`onlineDot`): красная и не пульсирует.
    Пульсация значит «живое сейчас», и на погасшей анкете она врала бы. */
-.dot.off { background: #ef4444; }
+.dot.off { background: var(--fill-bad, #ef4444); }
 @keyframes pulse { 0%,100% { box-shadow: 0 0 0 0 rgba(34,197,94,.5); } 70% { box-shadow: 0 0 0 6px rgba(34,197,94,0); } }
 @media (prefers-reduced-motion: reduce) { .dot.online { animation: none; } }
 
@@ -546,7 +546,7 @@
 .pill.mail { background: #fef3c7; color: #92400e; }
 /* Новое сообщение в чате пульсирует красным: его замечают краем глаза, а
    спокойный бейдж рядом с двумя другими сливается с ними. */
-.pill.chat { background: #fee2e2; color: #b91c1c; animation: alarm 1.4s ease-in-out infinite; }
+.pill.chat { background: #fee2e2; color: var(--text-bad, #b91c1c); animation: alarm 1.4s ease-in-out infinite; }
 @keyframes alarm { 0%,100% { box-shadow: 0 0 0 0 rgba(239,68,68,.55); } 70% { box-shadow: 0 0 0 7px rgba(239,68,68,0); } }
 @media (prefers-reduced-motion: reduce) { .pill.chat { animation: none; } }
 
@@ -555,7 +555,7 @@
    мигающее перестаёт читаться как тревога. */
 .profile-warn { font-size: 12px; line-height: 1; cursor: help; }
 .profile-warn.failing { animation: profile-warn-blink 1.2s steps(1, end) infinite; }
-.profile-warn.given_up { color: #b91c1c; }
+.profile-warn.given_up { color: var(--text-bad, #b91c1c); }
 @keyframes profile-warn-blink {
     0%, 49% { opacity: 1; }
     50%, 100% { opacity: .15; }
@@ -635,7 +635,7 @@
 
 /* Стрелка между сторонами. ⚠ Двусторонняя: в чате говорят обе стороны, и
    односторонняя обещала бы рассылку. */
-.talk-swap { color: #cbd5e1; font-size: 13px; flex: 0 0 auto; }
+.talk-swap { color: var(--text-faint, #cbd5e1); font-size: 13px; flex: 0 0 auto; }
 .contact-bar:hover { background: #f8fafc; }
 /* Место под аватар занято всегда: у многих собеседников фотографии нет, и
    скрытая картинка оставляла дыру, из-за которой строки не выстраивались
@@ -653,7 +653,7 @@
    что она вообще открывается. Поворачивается вместо подмены символа —
    так переход читается как движение, а не как мигание. */
 .contact-toggle {
-    color: #94a3b8; font-size: 10px; line-height: 1; text-align: center;
+    color: var(--text-muted, #94a3b8); font-size: 10px; line-height: 1; text-align: center;
     transition: transform .15s ease;
 }
 .contact.open .contact-toggle { transform: rotate(90deg); color: #4338ca; }
@@ -662,8 +662,8 @@
                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .contact-last { color: #64748b; font-size: 12px;
                 overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.contact-time { color: #94a3b8; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
-.contact-id { color: #94a3b8; font-size: 11px; }
+.contact-time { color: var(--text-muted, #94a3b8); font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+.contact-id { color: var(--text-muted, #94a3b8); font-size: 11px; }
 
 /* Развёрнутая переписка. Скрыта, пока строку не открыли: сто открытых
    диалогов — это не список, а простыня. */
@@ -700,12 +700,12 @@
 .msg-body { max-width: 76%; padding: 3px 8px; border-radius: 9px; line-height: 1.35;
             background: #f1f5f9; color: #334155; }
 .msg.out .msg-body { background: #eef2ff; color: #3730a3; }
-.msg-who { font-size: 10px; color: #94a3b8; margin-right: 5px; }
+.msg-who { font-size: 10px; color: var(--text-muted, #94a3b8); margin-right: 5px; }
 .msg-agent { font-size: 11px; margin-left: 1px; cursor: help; }
 
 /* Последнее слово за собеседником — значит ему не ответили. Метка мигает:
    это единственная строка в панели, означающая несделанную работу. */
-.need { padding: 1px 6px; border-radius: 9px; background: #fee2e2; color: #b91c1c;
+.need { padding: 1px 6px; border-radius: 9px; background: #fee2e2; color: var(--text-bad, #b91c1c);
         font-size: 10px; font-weight: 700; white-space: nowrap;
         animation: alarm 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .need { animation: none; } }
@@ -737,13 +737,13 @@
 }
 .sched-on {
     margin-left: auto; display: inline-flex; align-items: center; gap: 5px;
-    font-size: 11px; color: #94a3b8; cursor: pointer; user-select: none;
+    font-size: 11px; color: var(--text-muted, #94a3b8); cursor: pointer; user-select: none;
 }
 .sched-on input { cursor: pointer; accent-color: #16a34a; }
 .sched-on:has(input:checked) { color: #166534; font-weight: 600; }
 
 .sched-title {
-    padding: 8px 0 6px; font-size: 10px; font-weight: 700; color: #94a3b8;
+    padding: 8px 0 6px; font-size: 10px; font-weight: 700; color: var(--text-muted, #94a3b8);
     text-transform: uppercase; letter-spacing: .04em;
 }
 
@@ -806,7 +806,7 @@
     z-index: 2; color: #312e81; font-weight: 700;
     background: #fff; border-radius: 3px; padding: 0 2px;
 }
-.sched-label.clash { color: #b91c1c; }
+.sched-label.clash { color: var(--text-bad, #b91c1c); }
 
 /* Шкала суток. Собрана из нативных `input[type=range]` — по два на смену,
    наложенных на одну дорожку: у двойного ползунка нет своего элемента, а
@@ -895,7 +895,7 @@
 }
 .sched-fill:hover .sched-drop, .sched-drop:focus-visible { opacity: 1; }
 .sched-drop:hover { background: #b91c1c; }
-.sched-fill.clash .sched-drop { background: #dc2626; }
+.sched-fill.clash .sched-drop { background: var(--fill-bad, #dc2626); }
 
 /* ⚠ `left`/`right` вместо `width: 100%`: у `input[type=range]` своя внутренняя
    ширина, и `100%` считался не от контейнера — ползунок вылезал за строку на 14
@@ -950,7 +950,7 @@
 
 .sched-add { display: flex; align-items: center; gap: 9px; margin-top: 9px; }
 .sched-add-btn { font-size: 11px; padding: 3px 9px; }
-.sched-count { font-size: 11px; color: #94a3b8; }
+.sched-count { font-size: 11px; color: var(--text-muted, #94a3b8); }
 
 /* Расписание не действует. ⚠ Приглушаем, но **не запираем**: править смены
    у выключенной анкеты законно — её включат, и они понадобятся. Запертая
@@ -962,7 +962,7 @@
     background: #fff7ed; color: #9a3412; font-size: 11px; line-height: 1.35;
 }
 
-.sched-warn { color: #b91c1c; }
+.sched-warn { color: var(--text-bad, #b91c1c); }
 
 /* ══════════════════ Полоса вкладок страницы ══════════════════
    Общая, потому что вкладками живут две страницы раздела: «Профили» (чат,
@@ -1028,7 +1028,7 @@
    копия разошлась бы с оригиналом на первой же правке. */
 .err-hits {
     display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 8px;
-    background: #fee2e2; color: #b91c1c; font-size: 11px; font-weight: 700;
+    background: #fee2e2; color: var(--text-bad, #b91c1c); font-size: 11px; font-weight: 700;
 }
 
 /* ── Галерея анкеты ──────────────────────────────────────────────────────────
@@ -1089,7 +1089,7 @@
     position: absolute; right: 4px; top: 4px; z-index: 1;
     min-width: 18px; height: 18px; padding: 0 4px; box-sizing: border-box;
     border-radius: 9px; background: rgba(15, 23, 42, .75);
-    color: #cbd5e1; font: 700 12px/18px system-ui, sans-serif; text-align: center;
+    color: var(--text-faint, #cbd5e1); font: 700 12px/18px system-ui, sans-serif; text-align: center;
 }
 .gallery-thumb.described .gallery-state { color: #4ade80; }
 .gallery-thumb.edited .gallery-state { color: #c7d2fe; }
@@ -1176,10 +1176,10 @@
     margin-left: auto; font-size: 11px; color: #64748b; white-space: nowrap;
 }
 .gallery-round.late { color: #b45309; font-weight: 600; }
-.gallery-when { margin-top: 4px; font-size: 11px; color: #94a3b8; }
+.gallery-when { margin-top: 4px; font-size: 11px; color: var(--text-muted, #94a3b8); }
 /* Причина отказа — красным и словами. ⚠ Пустая сетка без неё читается как
    «у девушки нет фото», и человек идёт заводить папки заново. */
-.gallery-why { margin-top: 4px; font-size: 12px; color: #b91c1c; }
+.gallery-why { margin-top: 4px; font-size: 12px; color: var(--text-bad, #b91c1c); }
 
 /* ── Окна поверх страницы ────────────────────────────────────────────────────
    Подложка и каркас — одни на все окна **раздела**: кадр галереи, правка снимка,
@@ -1212,17 +1212,6 @@
     width: min(560px, 94vw); max-height: 92vh; overflow: auto; padding: 20px;
     background: #fff; border-radius: 12px; display: flex; flex-direction: column; gap: 6px;
 }
-/* Тёмная схема (`dashboard/css/theme.css`) переворачивает детей `.page-content` и
-   общее `.modal-back`, а наши окна кладутся прямо в <body> и остались бы белыми.
-   ⚠ Фильтр на **окне**, а не на подложке: подложка уже тёмная и стала бы светлой;
-   карусели галереи он не нужен вовсе — у неё окна нет, одна подложка со снимком. */
-html[data-theme="dark"] .dating-modal-box {
-    filter: invert(0.92) hue-rotate(180deg);
-    color-scheme: light;
-}
-html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
-    filter: invert(1) hue-rotate(180deg);
-}
 .dating-modal-head { font-size: 14px; font-weight: 700; color: #0f172a; }
 .dating-modal-box label { font-size: 11px; color: #64748b; margin-top: 6px; }
 .dating-modal-box textarea, .dating-modal-box input { width: 100%; box-sizing: border-box; }
@@ -1232,7 +1221,7 @@ html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
 }
 /* Причина отказа — в подвале окна, а не подсказкой в шапке страницы: окно стоит
    поверх, и подсказку под ним человек не увидит. */
-.dating-modal-why { margin-right: auto; font-size: 12px; color: #b91c1c; }
+.dating-modal-why { margin-right: auto; font-size: 12px; color: var(--text-bad, #b91c1c); }
 
 /* ⚠⚠ Подвал окна снимка расталкивает содержимое по краям, а общий — жмёт вправо.
    Это **специфика галереи поверх общего**, то же правило, по которому ей оставлены
@@ -1247,7 +1236,7 @@ html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
 .dating-modal-field { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
 .dating-modal-label { font-size: 11px; color: #64748b; }
 .dating-modal-field input, .dating-modal-field textarea { font-size: 13px; color: #0f172a; }
-.dating-modal-hint { font-size: 11px; color: #94a3b8; line-height: 1.45; font-style: normal; }
+.dating-modal-hint { font-size: 11px; color: var(--text-muted, #94a3b8); line-height: 1.45; font-style: normal; }
 /* ⚠ Жёлтым метится **изменённое поле ключа**, и только пока оно изменено:
    постоянно горящее предупреждение перестают читать. */
 .dating-modal-hint-warn { color: #92400e; }
@@ -1370,7 +1359,7 @@ html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
     font-family: inherit; font-size: 13px; line-height: 1.5; color: #334155;
     background: #f8fafc;
 }
-.info-hint { font-size: 11px; color: #94a3b8; line-height: 1.4; font-style: normal; }
+.info-hint { font-size: 11px; color: var(--text-muted, #94a3b8); line-height: 1.4; font-style: normal; }
 /* ⚠ Жёлтым метится **изменённое поле ключа**, и только пока оно изменено:
    постоянно горящее предупреждение перестают читать. */
 .info-hint-warn .info-hint { color: #92400e; }
@@ -1389,7 +1378,7 @@ html[data-theme="dark"] .dating-modal-box :is(img, video, canvas, iframe) {
        один заголовок, а не как то, что можно нажать. */
     text-transform: none; letter-spacing: 0; font-weight: 400;
 }
-.info-when { font-size: 11px; color: #94a3b8; white-space: nowrap; }
+.info-when { font-size: 11px; color: var(--text-muted, #94a3b8); white-space: nowrap; }
 
 /* Кнопка внутри заголовка колонки («Обновить био»). ⚠ Заголовок набран
    прописными и разрежен — для кнопки это не к месту: «ОБНОВИТЬ БИО» читается как

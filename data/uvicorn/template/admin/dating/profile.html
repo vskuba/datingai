@@ -77,9 +77,9 @@
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
     .feed-line:empty { color: transparent; }
-    .feed-line .feed-when { color: #94a3b8; }
+    .feed-line .feed-when { color: var(--text-muted, #94a3b8); }
     /* Цвет по виду события — тот же смысл, что у бейджей карточки. */
-    .feed-line[data-kind="warn"] { color: #b91c1c; }
+    .feed-line[data-kind="warn"] { color: var(--text-bad, #b91c1c); }
     .feed-line[data-kind="chat"] { color: #4338ca; }
     .feed-line[data-kind="mail"] { color: #0f766e; }
 
@@ -279,7 +279,7 @@
     .work-who-count {
         font-weight: 400;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: none;
         letter-spacing: 0;
     }
@@ -418,7 +418,7 @@
     .stats-row.head {
         border-color: transparent;
         background: transparent;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 10px;
         text-transform: uppercase;
         letter-spacing: .04em;
@@ -454,14 +454,14 @@
     }
 
     .stats-row-n.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     /* Ноль — тише прочих: строка «ни одного инвайта» не должна кричать наравне с
        работой. */
     .stats-row-n.zero,
     .stats-row-n .zero {
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
     }
 
     /* Числа в паре: цвет несут они, а дробь между ними — только разделитель. */
@@ -474,11 +474,11 @@
     }
 
     .stats-row-n b.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     .stats-slash {
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
         padding: 0 1px;
     }
 
@@ -492,7 +492,7 @@
     .stats-head {
         font-size: 10px;
         font-weight: 700;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: uppercase;
         letter-spacing: .04em;
         padding-bottom: 6px;
@@ -523,18 +523,18 @@
        инвайтов не отправляли, отказов не было. Приглушённый ноль отдаёт внимание
        тому, что не ноль. */
     .stats-row.zero b {
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
     }
 
     /* Плохое число — красным: отказы и «ждут ответа» это работа, которой не
        сделали, и в столбце нулей его надо видеть. */
     .stats-row.bad b {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     .stats-foot {
         padding: 6px 12px 12px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 11px;
         grid-column: 1 / -1;
     }
@@ -544,7 +544,7 @@
     .work-soon {
         padding: 24px 12px;
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 13px;
     }
 
@@ -590,7 +590,7 @@
 
     .edit-empty {
         padding: 20px 12px;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 12px;
         text-align: center;
     }
@@ -862,7 +862,7 @@
         flex: 0 0 auto;
         font-size: 10px;
         font-weight: 700;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: uppercase;
         letter-spacing: .04em;
         padding-bottom: 6px;
@@ -1055,13 +1055,13 @@
         margin-left: auto;
         font-size: 11px;
         font-weight: 400;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: none;
         letter-spacing: normal;
     }
 
     .in-note.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     /* Галочка в шапке колонки: прижата к правому краю, буквы обычные.
@@ -1127,13 +1127,13 @@
 
     .in-reply-none {
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         line-height: 1.4;
     }
 
     .in-empty {
         padding: 20px 12px;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 12px;
         text-align: center;
     }
@@ -1172,13 +1172,13 @@
        невидимая, но нажимаемая — это ловушка. */
     .in-card-drop {
         position: absolute; right: 6px; bottom: 6px;
-        border: 0; background: transparent; color: #cbd5e1;
+        border: 0; background: transparent; color: var(--text-faint, #cbd5e1);
         cursor: pointer; font-size: 13px; line-height: 1; padding: 2px 4px;
         opacity: 0; transition: opacity .12s ease, color .12s ease;
     }
     .in-card:hover .in-card-drop,
     .in-card-drop:focus-visible { opacity: 1; }
-    .in-card-drop:hover { color: #dc2626; }
+    .in-card-drop:hover { color: var(--text-bad, #dc2626); }
 
     /* ⚠ Выбранная карточка метится **тем же**, чем строка пары слева: выбор у
        них один, и два вида «выбранного» читались бы как два состояния. */
@@ -1222,7 +1222,7 @@
     }
 
     .in-card-when {
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 11px;
         white-space: nowrap;
     }
@@ -1255,7 +1255,7 @@
 
     .in-card-none, .in-card-why {
         margin-top: 4px;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 11px;
         font-style: italic;
     }
@@ -1327,14 +1327,14 @@
     .in-card-kill {
         border: 0;
         background: transparent;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         cursor: pointer;
         font-size: 13px;
         line-height: 1;
         padding: 2px 4px;
     }
 
-    .in-card-kill:hover { color: #dc2626; }
+    .in-card-kill:hover { color: var(--text-bad, #dc2626); }
 
     .in-card-sent { color: #16a34a; font-size: 11px; }
 
@@ -1342,7 +1342,7 @@
        («у него переполнен ящик за этот час»), и человек решает по ней, ждать
        или убрать строку. Значок вместо текста такого решения не даёт. */
     .in-card-fail {
-        color: #dc2626;
+        color: var(--text-bad, #dc2626);
         font-size: 11px;
         overflow-wrap: anywhere;
         flex-basis: 100%;
@@ -1354,7 +1354,7 @@
         padding-left: 7px;
         border-left: 2px solid #e0e7ff;
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         line-height: 1.35;
         display: -webkit-box;
         -webkit-line-clamp: 2;
@@ -1425,7 +1425,7 @@
         font-weight: 400;
         text-transform: none;
         letter-spacing: normal;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         cursor: pointer;
         user-select: none;
     }
@@ -1521,12 +1521,12 @@
 
     .mail-card-drop {
         background: #fecaca;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-size: 11px;
     }
 
     .mail-card-drop:hover:not(:disabled) {
-        background: #dc2626;
+        background: var(--fill-bad, #dc2626);
         color: #fff;
     }
 
@@ -1559,7 +1559,7 @@
        пуле, и человек вернётся к нему решать, что делать. */
     .mail-card-fail {
         font-size: 10px;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1642,7 +1642,7 @@
 
     .mail-card-tpl {
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         overflow: hidden;
         text-overflow: ellipsis;
         white-space: nowrap;
@@ -1719,13 +1719,13 @@
         border: 1px solid #e2e8f0;
         border-radius: 6px;
         background: #fff;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 11px;
         cursor: pointer;
     }
 
     .mail-pool-clear:hover:not(:disabled) {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         border-color: #fecaca;
     }
 
@@ -1780,7 +1780,7 @@
         border: 1px solid #e2e8f0;
         border-radius: 50%;
         background: #fff;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 10px;
         line-height: 14px;
         cursor: pointer;
@@ -1853,7 +1853,7 @@
 
     .mail-sent-count {
         font-weight: 400;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         letter-spacing: 0;
     }
 
@@ -1912,7 +1912,7 @@
     }
 
     .mail-sent-dot.bad {
-        background: #dc2626;
+        background: var(--fill-bad, #dc2626);
     }
 
     .mail-sent-who {
@@ -2062,7 +2062,7 @@
         padding: 0;
         font-size: 12px;
         line-height: 1;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         cursor: pointer;
     }
 
@@ -2075,12 +2075,12 @@
     }
 
     .mail-sent-state.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     .mail-sent-when {
         font-size: 12px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         white-space: nowrap;
     }
 
@@ -2150,7 +2150,7 @@
     .pool-why {
         grid-column: 1 / -1;
         margin-top: 2px;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-size: 10px;
         font-weight: 400;
         line-height: 1.35;
@@ -2391,7 +2391,7 @@
     /* Перечёркнутая стрелка — линией поверх обычной: готовых глифов в шрифтах
        нет (см. разметку строки). */
     .mail-sent-row.plain.block .talk-swap {
-        color: #dc2626;
+        color: var(--text-bad, #dc2626);
         text-decoration: line-through;
     }
 
@@ -2427,7 +2427,7 @@
     .mail-sent-empty {
         padding: 20px 12px;
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 12px;
         line-height: 1.5;
     }
@@ -2579,7 +2579,7 @@
     [data-chat-pane="quick"] .quick-when {
         display: inline;
         font-size: 10px;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         margin-left: 8px;
         white-space: nowrap;
     }
@@ -2594,14 +2594,14 @@
        таблица обязана читаться таблицей. */
     [data-chat-pane="quick"] td.quick-none {
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
     }
 
     .mail-pool-empty {
         grid-column: 1 / -1;
         padding: 20px 12px;
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 12px;
         line-height: 1.5;
     }
@@ -2619,7 +2619,7 @@
 
     .letter-key {
         flex: 0 0 110px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     .letter-val {
@@ -2646,7 +2646,7 @@
         display: block;
         margin-top: 4px;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     /* Тема холодного письма — **своё нередактируемое поле** над текстом, а не
@@ -2664,7 +2664,7 @@
         font-weight: 600;
         letter-spacing: .04em;
         text-transform: uppercase;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     .letter-subj {
@@ -2684,7 +2684,7 @@
        самого начала: причина неудачи в окне письма размечалась красной и
        рисовалась обычной. Молчаливая потеря — разметка на месте, вид прежний.
        Нашлось при заведении окна инициативы, которое на эту пометку опирается. */
-    .letter-val.bad { color: #b91c1c; }
+    .letter-val.bad { color: var(--text-bad, #b91c1c); }
 
     /* ---------- Окно «что с инициативой у пары» ---------- */
 
@@ -2699,7 +2699,7 @@
         font-weight: 600;
         letter-spacing: .04em;
         text-transform: uppercase;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     .init-info-head:first-child { margin-top: 0; }
@@ -2787,7 +2787,7 @@
 
     .reply-thread-wait {
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     /* Реплики разведены по краям, как в мессенджере: кто говорит, видно по
@@ -2928,11 +2928,11 @@
         flex: 1 1 auto;
         min-width: 0;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     .letter-note.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     .letter-note.good {
@@ -3099,12 +3099,12 @@
     .talk-load {
         padding: 24px 12px;
         text-align: center;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 12px;
     }
 
     .talk-load.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     /* ── Форма отправки в окне переписки ─────────────────────────────────
@@ -3115,7 +3115,7 @@
         margin: 2px 0 6px;
         text-align: center;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-style: italic;
     }
 
@@ -3155,7 +3155,7 @@
        предусмотрена вообще. */
     .talk-text:disabled {
         background: #f1f5f9;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         cursor: not-allowed;
     }
 
@@ -3189,7 +3189,7 @@
        он рисует красный ореол вокруг буквы — видно, но читается как сбой
        отрисовки, а не как отметка. */
     .chat-dialogs .need-icon {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-size: 13px;
         line-height: 1;
         cursor: help;
@@ -3272,7 +3272,7 @@
     /* Причина, по которой ответ до сих пор в пуле. */
     .msg-fail {
         margin-left: 6px;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-weight: 400;
     }
 
@@ -3562,7 +3562,7 @@
 
     .person-card-age {
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     /* Когда заходил — третья строка подписи в ленте «Гости». Чуть заметнее
@@ -3598,7 +3598,7 @@
         flex: 0 0 auto;
         font-size: 10px;
         font-weight: 700;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: uppercase;
         letter-spacing: .04em;
         margin-bottom: 4px;
@@ -3612,7 +3612,7 @@
         border: none;
         background: none;
         cursor: pointer;
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
         font-size: 12px;
         line-height: 1;
         padding: 0 2px;
@@ -3678,7 +3678,7 @@
     .people-when {
         flex: 0 0 auto;
         font-size: 9px;
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
         margin-bottom: 3px;
         white-space: nowrap;
         overflow: hidden;
@@ -3692,7 +3692,7 @@
     }
 
     .people-when .bad {
-        color: #dc2626;
+        color: var(--text-bad, #dc2626);
     }
 
     /* Кэш — заметнее обычного времени, но не тревожнее: список настоящий,
@@ -3708,7 +3708,7 @@
         flex: 0 0 auto;
         margin-left: auto;
         font-size: 9px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-variant-numeric: tabular-nums;
         white-space: nowrap;
     }
@@ -3773,7 +3773,7 @@
 
     .person-meta {
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     /* Точка «в сети» у человека — та же, что у анкеты в списке, и по той же
@@ -3817,12 +3817,12 @@
     .people-empty {
         padding: 8px 2px;
         font-size: 10px;
-        color: #cbd5e1;
+        color: var(--text-faint, #cbd5e1);
         text-align: center;
     }
 
     .people-empty.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     /* Вертикальной прокрутки нет намеренно: сколько строк влезло — столько на
@@ -4115,7 +4115,7 @@
         padding: 1px 5px;
         border-radius: 4px;
         background: #fee2e2;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-size: 10px;
         font-weight: 700;
         text-transform: uppercase;
@@ -4156,7 +4156,7 @@
     .prof-empty {
         padding: 24px 12px;
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 13px;
     }
 
@@ -4245,7 +4245,7 @@
     .mail-vars {
         flex: 0 0 auto;
         font-size: 10px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     /* Выключенный шаблон виден в списке, а не только в своей форме: иначе,
@@ -4281,7 +4281,7 @@
         border: 0;
         border-radius: 50%;
         background: #fee2e2;
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         cursor: pointer;
     }
 
@@ -4289,7 +4289,7 @@
        рядом (та же пара #fee2e2/#b91c1c, что у «сгорит»), а в момент, когда на
        него целятся, говорит в полный голос: удаление необратимо. */
     .mail-del:hover {
-        background: #dc2626;
+        background: var(--fill-bad, #dc2626);
         color: #fff;
     }
 
@@ -4328,7 +4328,7 @@
     .mail-empty {
         padding: 24px 12px;
         text-align: center;
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
         font-size: 13px;
         line-height: 1.5;
     }
@@ -4361,7 +4361,7 @@
     .mail-label {
         font-size: 10px;
         font-weight: 700;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         text-transform: uppercase;
         letter-spacing: .04em;
     }
@@ -4444,7 +4444,7 @@
         display: flex;
         align-items: center;
         justify-content: center;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 11px;
         text-align: center;
     }
@@ -4466,7 +4466,7 @@
         padding: 0;
         border: none;
         border-radius: 50%;
-        background: #dc2626;
+        background: var(--fill-bad, #dc2626);
         color: #fff;
         font-size: 13px;
         line-height: 20px;
@@ -4570,7 +4570,7 @@
 
     .person-card.fav-off .person-card-name,
     .person-card.fav-off .person-card-age {
-        color: #9ca3af;
+        color: var(--text-muted, #9ca3af);
     }
 
     .person-card.fav-off {
@@ -4610,12 +4610,12 @@
        отправок — то есть после рассылки. */
     .mail-found {
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         line-height: 1.4;
     }
 
     .mail-found .bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
         font-weight: 700;
     }
 
@@ -4629,11 +4629,11 @@
         flex: 1 1 auto;
         min-width: 0;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
     }
 
     .mail-note.bad {
-        color: #b91c1c;
+        color: var(--text-bad, #b91c1c);
     }
 
     .mail-note.saved {
@@ -4649,7 +4649,7 @@
         align-items: center;
         gap: 5px;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         cursor: pointer;
         user-select: none;
     }
@@ -4682,7 +4682,7 @@
         background: #fff;
         /* цвет свой, а не по наследству: полоса подвкладок белая, и у унаследованного
            цвета корзинка стала бы белой на белом — знак есть, а его не видно */
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         font-size: 11px;
         line-height: 1.2;
         cursor: pointer;
@@ -4691,7 +4691,7 @@
     .tmpl-del:hover:not(:disabled) {
         border-color: #dc2626;
         background: #fef2f2;
-        color: #dc2626;
+        color: var(--text-bad, #dc2626);
     }
 
     .tmpl-del:disabled {
@@ -4741,7 +4741,7 @@
         gap: 6px;
         margin-top: 6px;
         font-size: 11px;
-        color: #94a3b8;
+        color: var(--text-muted, #94a3b8);
         cursor: pointer;
     }
 
