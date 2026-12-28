@@ -216,6 +216,95 @@ class TestTheKeepFollowsTheSchedule:
         assert statuses[1] == 'offline'
 
 
+class TestTheRefreshExtendsEveryone:
+    """⚠⚠ Панель гасит девушку через 15 минут после нажатия: продление жмёт
+    «Set online» и тем, кто ещё горит, — и никому вне смены."""
+
+    @staticmethod
+    def _rows(monkeypatch):
+        _girls(monkeypatch, [
+            {'id': 1, 'profile_id': 11, 'profile': '{}', 'enabled': 1,
+             'schedule': ALL_DAY},
+            {'id': 2, 'profile_id': 22, 'profile': '{}', 'enabled': 1,
+             'schedule': ALL_DAY},
+            {'id': 3, 'profile_id': 33, 'profile': '{}', 'enabled': 1,
+             'schedule': NEVER},
+            {'id': 4, 'profile_id': 44, 'profile': '{}', 'enabled': 0,
+             'schedule': ALL_DAY}])
+
+    async def test_online_girls_are_pressed_again(self, panel, monkeypatch):
+        from src.dating.panel_presence import panel_presence_keep
+
+        state, posts, statuses = panel
+        state['11'] = True
+        self._rows(monkeypatch)
+
+        got = await panel_presence_keep(7, NOON, refresh=True)
+
+        pressed = [one['data'] for one in posts if 'online' in one['data']]
+        assert pressed == [{'profiles[]': ['11', '22'], 'online': '10'}]
+        # В счёт идёт только та, что была погашена.
+        assert got == {'checked': 4, 'on': 1, 'off': 0, 'error': ''}
+        assert statuses == {1: 'online', 2: 'online', 3: 'offline', 4: 'offline'}
+
+    async def test_the_switch_and_the_minutes(self, monkeypatch):
+        import src.dating.panel_presence as mod
+        import src.dating.site_setting as setting
+
+        saved = {}
+
+        async def fake_setting(site_id, key, default=''):
+            return saved.get(key, default)
+
+        monkeypatch.setattr(setting, 'site_setting', fake_setting)
+
+        assert await mod.panel_presence_every(7) == 0
+        saved['panel_online_on'] = '1'
+        assert await mod.panel_presence_every(7) == 600
+        saved['panel_online_every'] = '5'
+        assert await mod.panel_presence_every(7) == 300
+        saved['panel_online_on'] = 'none'
+        assert await mod.panel_presence_every(7) == 0
+
+    @pytest.mark.parametrize('every, due, expect', [
+        (0, True, False), (600, False, False), (600, True, True)])
+    async def test_the_round_refreshes_by_its_own_slot(self, monkeypatch,
+                                                       every, due, expect):
+        import src.dating.panel_round as mod
+
+        calls, marks = [], []
+
+        async def sites():
+            return [7]
+
+        async def on(site_id):
+            return True
+
+        async def period(site_id):
+            return every
+
+        async def keep(site_id, minutes, refresh=False):
+            calls.append(refresh)
+            return {'checked': 1, 'on': 0, 'off': 0, 'error': ''}
+
+        def slot(key, *args, **kwargs):
+            return due if key == mod.PANEL_ROUND_ONLINE_KEY else False
+
+        monkeypatch.setattr(mod, 'panel_sites', sites)
+        monkeypatch.setattr(mod, 'panel_every', period)
+        monkeypatch.setattr(mod, 'panel_presence_on', on)
+        monkeypatch.setattr(mod, 'panel_presence_every', period)
+        monkeypatch.setattr(mod, 'panel_presence_keep', keep)
+        monkeypatch.setattr(mod, 'round_slot_due', slot)
+        monkeypatch.setattr(mod, 'round_slot_mark',
+                            lambda key, *args: marks.append(key))
+
+        await mod.panel_round_run()
+
+        assert calls == [expect]
+        assert marks == ([mod.PANEL_ROUND_ONLINE_KEY] if expect else [])
+
+
 class TestEnterAndLeave:
     async def test_enter_presses_set_online(self, panel):
         from src.dating.panel_presence import panel_presence_enter

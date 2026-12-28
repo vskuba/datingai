@@ -26,6 +26,15 @@ online» — бездействие оператора она замечает. 
 анкету ведут руками, и гасить её по часам значило бы отменить ручное решение —
 та же граница, что у круга расписания (`schedule_round._rows`).
 
+## ⚠⚠ Продление: «Set online» и тем, кто ещё горит
+
+Панель гасит девушку сама через 15 минут после нажатия, и сверка поднимает её
+до минуты спустя: у Luxee это ~90 провалов в сутки у каждой (замер 28.12.2026).
+Галочка сайта `panel_online_on` нажимает «Set online» разом всем, кому велит
+расписание, раз в `panel_online_every` минут — тот же POST, что у пункта панели
+«Set online (All profiles)». ⚠ Срок обязан быть **меньше** пятнадцати минут:
+на пятнадцатой девушка уже погасла.
+
 ## ⚠ Своего входа в панель здесь нет
 
 Сессию держит круг панели (`panel_round.py`). Не признала — отказ, а не вход:
@@ -43,12 +52,17 @@ from src.dating.schedule import schedule_now
 from src.dating.schedule_overtime import schedule_overtime_ids
 from src.dating.site.site_registry import site_registry_panel
 from src.dating.site_presence import site_presence
-from src.dating.site_setting import site_setting
+from src.dating.site_setting import site_boxes, site_seconds, site_setting
 
 
 # Ручки присутствия страница зовёт `$.post` — с этим заголовком; без него 403.
 PANEL_PRESENCE_HEADERS = {'X-Requested-With': 'XMLHttpRequest',
                           'Accept': 'application/json, text/javascript, */*'}
+
+
+# Настройки сайта: продлевать ли «в сети» всем разом и раз в сколько минут.
+PANEL_ONLINE_ON = 'panel_online_on'
+PANEL_ONLINE_EVERY = 'panel_online_every'
 
 
 class DatingPanelPresenceError(RuntimeError):
@@ -99,12 +113,23 @@ async def panel_presence_leave(profile_id: int) -> None:
                         f'Панель: «Set offline» не прошло — {e}; выправит сверка')
 
 
-async def panel_presence_keep(site_id: int, minutes: int) -> dict:
+async def panel_presence_every(site_id: int) -> int:
+    """Раз в сколько секунд продлевать «в сети» всем. Ноль — выключено."""
+    if not await site_boxes(int(site_id), PANEL_ONLINE_ON):
+        return 0
+
+    return await site_seconds(int(site_id), PANEL_ONLINE_EVERY) * 60
+
+
+async def panel_presence_keep(site_id: int, minutes: int,
+                              refresh: bool = False) -> dict:
     """Сверка: статус каждой анкеты в панели — как велит её расписание.
 
     Args:
         site_id: сайт с присутствием кнопкой панели.
         minutes: минута местных суток — по ней решается «в смене ли».
+        refresh: нажать «Set online» и тем, кто уже в сети, — продлить срок,
+            по которому панель гасит их сама. Вне смены не включает никого.
 
     Returns:
         dict: `checked` — сколько анкет сверили, `on` / `off` — скольких
@@ -137,12 +162,15 @@ async def panel_presence_keep(site_id: int, minutes: int) -> dict:
     for state in (True, False):
         uids = [uid for uid, wish in want.items()
                 if wish is state and now.get(uid) is not state]
-        if not uids:
+        # Продление идёт тем же POST-ом; в счёт и журнал — только переключённые.
+        press = [uid for uid, wish in want.items() if wish] \
+            if refresh and state else uids
+        if not press:
             continue
 
         try:
             await _ask(int(site_id), driver, driver.PRESENCE_SET_PATH,
-                       driver.presence_form(uids, state))
+                       driver.presence_form(press, state))
         except DatingPanelPresenceError as e:
             logger_info(f'[dating] сверка присутствия сайта #{site_id}: {e}')
             continue

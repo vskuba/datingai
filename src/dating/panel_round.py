@@ -31,7 +31,8 @@ from logging_.logging_ import logger_info
 from src.dating.feed import feed_write
 from src.dating.round import (round_slot_due,
                             round_slot_mark)
-from src.dating.panel_presence import panel_presence_keep, panel_presence_on
+from src.dating.panel_presence import (panel_presence_every, panel_presence_keep,
+                                       panel_presence_on)
 from src.dating.panel import (panel_every, panel_keep,
                                      panel_sites)
 
@@ -41,6 +42,9 @@ PANEL_ROUND_TICK_SEC = 60
 
 # Отметка «эту панель только что спрашивали». В Redis — переживает смену держателя.
 PANEL_ROUND_KEY = 'dating:panel:round:{id}'
+
+# Отметка «всем девушкам этого сайта только что продлили „в сети“».
+PANEL_ROUND_ONLINE_KEY = 'dating:panel:online:{id}'
 
 
 async def panel_round_run(offset_hours: int = 0) -> dict:
@@ -66,7 +70,14 @@ async def panel_round_run(offset_hours: int = 0) -> dict:
         # вне сети посреди смены. Идёт до проверки сессии и не ждёт её: протухла
         # — POST ответит отказом, и сверка промолчит до входа.
         if await panel_presence_on(site_id):
-            kept_now = await panel_presence_keep(site_id, minutes)
+            every = await panel_presence_every(site_id)
+            refresh = bool(every) and round_slot_due(
+                PANEL_ROUND_ONLINE_KEY, site_id, 'продления «в сети»', every=every)
+            if refresh:
+                round_slot_mark(PANEL_ROUND_ONLINE_KEY, site_id, every,
+                                'продления «в сети»')
+
+            kept_now = await panel_presence_keep(site_id, minutes, refresh=refresh)
             kept += kept_now['on'] + kept_now['off']
             if kept_now['error']:
                 logger_info(f"[dating] сверка присутствия сайта #{site_id}: "
