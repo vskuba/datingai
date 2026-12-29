@@ -1,0 +1,115 @@
+"""Библиотека писем оператора: что можно взять и чего брать нельзя."""
+
+from datetime import date
+
+import pytest
+
+from tests.conftest import TEST_STAND_SITE
+
+pytestmark = pytest.mark.mail
+
+SPRING = date(2027, 4, 10)
+
+
+async def _sql(text: str, args: tuple = ()):
+    from mysql_.mysql_ import mysql_get_db_async
+
+    async with mysql_get_db_async() as db:
+        await db.execute(text, tuple(args))
+        rows = await db.fetchall()
+        last = int(db.lastrowid or 0)
+        await db.connection.commit()
+
+    return [dict(row) for row in (rows or [])], last
+
+
+@pytest.fixture
+async def library():
+    async def add(body: str, season: str = '', is_on: int = 1) -> int:
+        _, last = await _sql(
+            'INSERT INTO favorite_mail_template (site_id, body, season, is_on)'
+            ' VALUES (%s, %s, %s, %s)', (TEST_STAND_SITE, body, season, is_on))
+        return last
+
+    await _sql('DELETE FROM favorite_mail_template WHERE site_id = %s', (TEST_STAND_SITE,))
+    yield add
+    await _sql('DELETE FROM favorite_mail_template WHERE site_id = %s', (TEST_STAND_SITE,))
+
+
+class TestTheSeasonFits:
+    @pytest.mark.parametrize('day, season, fits', [
+        (date(2026, 12, 25), 'christmas', True), (date(2026, 12, 27), 'christmas', False),
+        (date(2026, 12, 31), 'new_year', True), (date(2027, 1, 10), 'new_year', True),
+        (date(2027, 1, 11), 'new_year', False), (date(2028, 2, 29), 'winter', True),
+        (date(2027, 3, 1), 'winter', False), (SPRING, '', True),
+    ])
+    def test_a_letter_is_taken_only_in_its_days(self, day, season, fits):
+        from src.dating.favorite_mail_template import favorite_mail_seasons_now
+
+        assert (season in favorite_mail_seasons_now(day)) is fits
+
+    async def test_santa_does_not_come_in_spring(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        await library('Santa is at your door', 'christmas')
+        assert await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING) is None
+
+
+class TestOneLetterOncePerMan:
+    async def test_a_letter_from_another_girl_counts_too(self, library, girl_make):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        girl = await girl_make()
+        sent, fresh = await library('one'), await library('two')
+        await _sql('INSERT INTO favorite_mail (site_id, profile_id, uid, body, status,'
+                   " template_id) VALUES (%s, %s, 'm1', 'reworked', 'sent', %s)",
+                   (TEST_STAND_SITE, girl, sent))
+
+        got = await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING)
+        assert got['id'] == fresh
+
+    async def test_nothing_left_is_an_answer(self, library, girl_make):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        girl, sent = await girl_make(), await library('one')
+        await _sql('INSERT INTO favorite_mail (site_id, profile_id, uid, body, status,'
+                   " template_id) VALUES (%s, %s, 'm1', 'reworked', 'draft', %s)",
+                   (TEST_STAND_SITE, girl, sent))
+
+        assert await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING) is None
+        assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm2', SPRING))['id'] == sent
+
+
+class TestTheLibraryIsSpentEvenly:
+    async def test_a_switched_off_letter_is_not_taken(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        await library('off', is_on=0)
+        assert await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING) is None
+
+    async def test_the_long_unused_go_first(self, library, monkeypatch):
+        from src.dating import favorite_mail_template as module
+
+        monkeypatch.setattr(module, 'FAVORITE_MAIL_TEMPLATE_POOL', 1)
+        ids = {await library('a'), await library('b'), await library('c')}
+        got = {(await module.favorite_mail_template_pick(TEST_STAND_SITE, f'm{i}', SPRING))['id']
+               for i in range(3)}
+        assert got == ids
+
+
+class TestTheOperatorsOwnLetter:
+    async def test_the_exact_text_is_recognised(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_of
+
+        one = await library('Would you?')
+        assert await favorite_mail_template_of(TEST_STAND_SITE, ' Would you? ') == one
+        assert await favorite_mail_template_of(TEST_STAND_SITE, 'Could you?') == 0
+
+    async def test_his_letter_keeps_the_number_in_the_pool(self, library, girl_make):
+        from src.dating.favorite_mail import _put
+
+        girl, one = await girl_make(), await library('Would you?')
+        mail = await _put(TEST_STAND_SITE, girl, {'uid': 'm1'}, 'Would you?',
+                          shot=0, author='human')
+        rows, _ = await _sql('SELECT template_id FROM favorite_mail WHERE id = %s', (mail,))
+        assert rows[0]['template_id'] == one
