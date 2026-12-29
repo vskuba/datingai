@@ -47,6 +47,15 @@ def favorite_mail_seasons_now(today: date) -> list[str]:
     return fits
 
 
+async def favorite_mail_library_on(site_id: int) -> bool:
+    """Есть ли у сайта библиотека писем оператора — хоть одно включённое."""
+    async with mysql_get_db_async() as db:
+        await db.execute('SELECT 1 FROM favorite_mail_template'
+                         ' WHERE site_id = %s AND is_on = 1 LIMIT 1', (int(site_id),))
+
+        return bool(await db.fetchone())
+
+
 async def favorite_mail_template_pick(site_id: int, uid: str,
                                       today: date | None = None) -> dict | None:
     """Самый давно не бранный шаблон; сперва те, которых мужчина не получал.

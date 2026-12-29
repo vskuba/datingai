@@ -688,7 +688,13 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
     # есть и его надо лишь отметить доставленным, `MAIL_SEND_HISTORY_TABLES` —
     # у кого обмена нет и его надо завести. Пересекаться они не должны:
     # пересёкшись, положили бы одну реплику дважды.
-    if sent and table in MAIL_SEND_HISTORY_TABLES:
+    #
+    # ⚠ Третий случай — пересказ из библиотеки (`dating_mail_remix`): пул
+    # избранных, но обмена прогон не пишет. Узнаётся по шаблону без номера обмена.
+    if sent and (table in MAIL_SEND_HISTORY_TABLES
+                 or (table == 'favorite_mail' and letter.get('template_id')
+                     and letter.get('author') == 'agent'
+                     and not int(letter.get('message_id') or 0))):
         await _history_write(letter, table)
 
 

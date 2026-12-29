@@ -815,6 +815,8 @@ async def _oldest(site_id: int, table: str) -> dict | None:
     # этом можно только через сутки, случайно. У `mailing` колонки нет вовсе —
     # ей и выбирать нечего.
     message_id = (', m.message_id' if table in MAIL_SEND_TALK_TABLES else '')
+    if table == 'favorite_mail':
+        message_id += ', m.template_id, m.author'
 
     # ⚠⚠ **Столбцы исполнения — той же дорогой, и по той же причине.** После
     # отправки `mail_send_mark` зовёт `intention_mail_done`, а та читает из

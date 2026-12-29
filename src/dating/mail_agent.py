@@ -133,6 +133,20 @@ MAIL_REPLY_NAME = 'mail_reply_{site}'
 # своей переменной, и внутри абзаца оно было бы вторым обращением. У инвайта ровно
 # наоборот — имя обязано быть внутри реплики, потому что реплика и есть всё
 # сообщение. `mail_reply` пишет на живой текст, а здесь текста ещё нет.
+# Письмо избранному — пересказ письма живого оператора из библиотеки.
+MAIL_REMIX_WORKFLOW = 'dating_mail_remix'
+MAIL_REMIX_NAME = 'mail_remix_{site}'
+
+# Сколько раз просим пересказать, если модель списала. ⚠ Внутри прогона у соседа
+# есть свои три попытки перед судьёй — это поверх них.
+MAIL_REMIX_TRIES = 2
+
+# Предел списанного: доля четвёрок слов, общих с шаблоном. ⚠ Мера — пробы
+# 29.12.2026: годные пересказы не поднимались выше 0,11, списанные начинались от 0,5.
+MAIL_REMIX_SHARE_MAX = 0.25
+
+MAIL_REMIX_EMOJI = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')
+
 INVITE_WORKFLOW = 'dating_invite_write'
 INVITE_NAME = 'invite_{site}'
 
@@ -715,6 +729,66 @@ async def mail_agent_language(site_id: int) -> str:
     presence = await site_presence(int(site_id))
 
     return str(presence.get('answer_language') or MAIL_AGENT_LANGUAGE)
+
+
+async def mail_remix(site_id: int, template: str, profile: dict,
+                     his_lines: str = '') -> str:
+    """Пересказывает письмо оператора другими словами. Пусто — не вышло.
+
+    Args:
+        site_id: сайт-закладка: по нему заводится агент и берётся язык.
+        template: письмо из библиотеки (`favorite_mail_template.py`).
+        profile: анкета, от которой письмо, — `{'profile': карточка}`.
+        his_lines: его свежие слова ей. Пусто — пишем без оглядки на разговор.
+
+    Returns:
+        str: готовое письмо. Пустая строка законна: судья у соседа не принял ни
+        одной попытки или модель списала — вызывающий берёт другое письмо.
+
+    Raises:
+        DatingMailAgentError: агент не завёлся или не ответил.
+
+    ⚠⚠ **Списанное ловим кодом, а не судьёй.** На пробах 29.12.2026 модель иногда
+    возвращала письмо слово в слово, и судья его хвалил: читается-то хорошо.
+    """
+    template = str(template or '').strip()
+    if not template:
+        return ''
+
+    agent_id = await _agent_id(int(site_id), MAIL_REMIX_NAME, MAIL_REMIX_WORKFLOW)
+    words = len(template.split())
+    ask = {'mail_template': template,
+           'girl_bio': _girl_bio(profile),
+           'his_lines': str(his_lines or ''),
+           'mail_words_min': str(max(int(words * 0.8), 6)),
+           'mail_words_max': str(max(int(words * 1.2), 14)),
+           'mail_emoji': '1' if MAIL_REMIX_EMOJI.search(template) else '',
+           'user_language': await mail_agent_language(int(site_id))}
+
+    for _ in range(MAIL_REMIX_TRIES):
+        try:
+            answer = await _chat_ask(int(site_id), agent_id=agent_id,
+                                     question='Retell the letter.', variables=ask)
+        except RhapsodyError as e:
+            raise DatingMailAgentError(f'агент не ответил: {e}') from e
+
+        letter = str(answer or '').strip()
+        if letter and mail_remix_share(letter, template) <= MAIL_REMIX_SHARE_MAX:
+            return letter
+
+    return ''
+
+
+def mail_remix_share(letter: str, template: str) -> float:
+    """Какая доля письма списана с шаблона: общие четвёрки слов, от 0 до 1."""
+    def grams(text: str) -> set:
+        words = re.findall(r"[\w']+", str(text or '').lower().replace('’', "'"))
+
+        return {tuple(words[i:i + 4]) for i in range(max(1, len(words) - 3))}
+
+    ours = grams(letter)
+
+    return len(ours & grams(template)) / len(ours)
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────

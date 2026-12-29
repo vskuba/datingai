@@ -104,10 +104,12 @@ from datetime_.datetime_ import datetime_day_minutes
 from src.dating.answer import answer_mail_write
 from src.dating.dice import dice_steady
 from src.dating.mail_agent import DatingMailAgentError
-from src.dating.favorite_mail_template import favorite_mail_template_of
+from src.dating.favorite_mail_template import (favorite_mail_library_on,
+                                               favorite_mail_template_of,
+                                               favorite_mail_template_pick)
 from src.dating.json_column import json_column_list
 from src.dating.mail_wait import mail_wait_left, mail_wait_skip
-from src.dating.mail_shot import mail_shot_pick
+from src.dating.mail_shot import MAIL_SHOT_KEY, mail_shot_pick
 from src.dating.online import online_show
 from src.dating.schedule import schedule_now
 from src.dating.site_setting import site_seconds, site_setting
@@ -142,6 +144,16 @@ FAVORITE_MAIL_POOL_SETTING = 'favorite_mail_pool_max'
 
 # Умолчания на случай, если настройки сайта нет. Те же, что в реестре.
 FAVORITE_MAIL_PER_DAY_DEFAULT = 2
+
+# Сколько дней его слова ещё повод для отсылки в письме. Ноль — никогда.
+FAVORITE_MAIL_HISTORY_SETTING = 'favorite_mail_history_days'
+
+# Сколько его последних реплик и по сколько знаков отдаём пересказу.
+FAVORITE_MAIL_HISTORY_LINES = 5
+FAVORITE_MAIL_HISTORY_CUT = 300
+
+# Сколько шаблонов пробуем на одно письмо, прежде чем пропустить пару.
+FAVORITE_MAIL_REMIX_TEMPLATES = 3
 
 # Сутки секундами. ⚠ Нужны **словам, а не счёту**: счёт режет сама база
 # (`INTERVAL 1 DAY`), а здесь решается, какую из двух границ назвать человеку —
@@ -350,6 +362,11 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
     # письмо.
     language = await _language(site_id)
 
+    # ⚠⚠ **Есть библиотека писем оператора — письмо пересказывается из неё**, а не
+    # сочиняется (решение владельца 29.12.2026): сочинённые выходили на одно лицо.
+    # Сайта без библиотеки это не касается.
+    library = await favorite_mail_library_on(site_id)
+
     made, skipped, reasons, left, stopped = 0, 0, [], 0, ''
     # ⚠⚠ **Один человек — одно письмо за заход, и это условие общего шаблона.**
     #
@@ -471,7 +488,8 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
         # `dating_talk` обращается к модели до четырёх раз. Считано по живому
         # проду: писем уходит 1–23 в сутки, то есть десятки вызовов в день, а не
         # тысячи. Персональное письмо нельзя написать, не прочитав переписку.
-        if not agent_id:
+        template_id = 0
+        if not agent_id and not library:
             try:
                 agent_id = await _agent(site_id)
             except DatingMailAgentError as e:
@@ -481,9 +499,15 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
                 break
 
         try:
-            body, error, message_id, extra = await answer_mail_write(
-                agent_id, pair['profile'], uid, language,
-                name=str(pair.get('name') or ''))
+            if library:
+                body, template_id = await _remix(site_id, pair)
+                error, message_id = '', 0
+                # ⚠ Снимок — всегда: у писем оператора он был в 99 из 100.
+                extra = {MAIL_SHOT_KEY: '1'}
+            else:
+                body, error, message_id, extra = await answer_mail_write(
+                    agent_id, pair['profile'], uid, language,
+                    name=str(pair.get('name') or ''))
         except DatingMailAgentError as e:
             error, body, message_id = str(e), '', 0
 
@@ -505,7 +529,7 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
             continue
 
         await _put(site_id, profile_id_, pair, body, message_id,
-                   extra)
+                   extra, template_id=template_id)
         written.add(uid)
         written_pairs.add((profile_id_, uid))
         made += 1
@@ -1851,6 +1875,66 @@ async def _since(when) -> int:
         row = await db.fetchone()
 
     return int((row or {}).get('sec') or 0)
+
+
+async def _remix(site_id: int, pair: dict) -> tuple[str, int]:
+    """Письмо паре — пересказом из библиотеки. Возвращает (текст, номер шаблона).
+
+    ⚠ Не вышло с одним шаблоном — берём следующий: ротация всё равно отметила его
+    взятым, и письмо, которое модель не осилила, вернётся своим кругом.
+    """
+    from src.dating.mail_agent import mail_remix
+
+    his = await favorite_mail_his_lines(site_id, int(pair['profile_id']),
+                                        str(pair['uid']))
+    for _ in range(FAVORITE_MAIL_REMIX_TEMPLATES):
+        template = await favorite_mail_template_pick(site_id, str(pair['uid']))
+        if not template:
+            break
+
+        body = await mail_remix(site_id, template['body'], pair['profile'], his)
+        if body:
+            return body, int(template['id'])
+
+    return '', 0
+
+
+async def favorite_mail_his_lines(site_id: int, profile_id: int, uid: str) -> str:
+    """Его свежие слова этой девушке — чат и письма, строка на реплику.
+
+    ⚠⚠ **Только его слова, только свежие и только после нашего последнего
+    письма** (решение владельца 29.12.2026). Оператор пишет без оглядки на
+    разговор, а наши прежние письма сочиняли мы сами: напоминание о них было бы
+    выдумкой. Срок — настройка `favorite_mail_history_days`, ноль — никогда.
+    """
+    # ⚠ Мимо `_seconds`: та принимает ноль за «не задано», а здесь ноль — выбор.
+    days = int(await site_seconds(site_id, FAVORITE_MAIL_HISTORY_SETTING))
+    if not days:
+        return ''
+
+    pair = (int(profile_id), str(uid))
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'SELECT MAX(at) AS at FROM ('
+            " SELECT MAX(sent_at) AS at FROM favorite_mail WHERE profile_id = %s AND uid = %s AND status = 'sent'"
+            " UNION ALL SELECT MAX(sent_at) FROM mail_reply WHERE profile_id = %s AND uid = %s AND status = 'sent'"
+            ') ours', (*pair, *pair))
+        last = (await db.fetchone() or {}).get('at')
+        await db.execute(
+            'SELECT body, at FROM ('
+            " SELECT text AS body, created_at AS at FROM message"
+            "  WHERE profile_id = %s AND sender_uid = %s AND direction = 'in'"
+            ' UNION ALL SELECT body, COALESCE(date_post, created_at) FROM mail_in'
+            '  WHERE profile_id = %s AND uid = %s) his'
+            " WHERE at > GREATEST(NOW() - INTERVAL %s DAY, COALESCE(%s, '1970-01-02'))"
+            ' ORDER BY at DESC LIMIT %s',
+            (*pair, *pair, int(days), last, FAVORITE_MAIL_HISTORY_LINES))
+        rows = list(await db.fetchall())
+
+    said = [str(r['body'] or '').strip()[:FAVORITE_MAIL_HISTORY_CUT]
+            for r in reversed(rows)]
+
+    return '\n'.join(line for line in said if line)
 
 
 async def _agent(site_id: int) -> int:

@@ -205,7 +205,7 @@ class TestTheAgentIsItsOwn:
         """
         code = inspect.getsource(favorite_mail.favorite_mail_make)
 
-        assert 'if not agent_id:' in code, \
+        assert 'if not agent_id and not library:' in code, \
             'агент спрашивается на каждое письмо — лишние походы к соседу'
 
 

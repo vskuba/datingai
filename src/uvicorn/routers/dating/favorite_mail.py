@@ -1119,7 +1119,7 @@ async def _row(mail_id: int) -> dict:
             # круг берёт этот же номер своим запросом. Без колонки клик досылал
             # бы текстом то, что круг послал бы с кадром, и память о показанном
             # молчала бы.
-            ' m.gallery_file_id,'
+            ' m.gallery_file_id, m.template_id, m.author,'
             ' p.login AS profile_login, p.profile AS profile_card'
             ' FROM favorite_mail m'
             ' LEFT JOIN profile p ON p.id = m.profile_id'
