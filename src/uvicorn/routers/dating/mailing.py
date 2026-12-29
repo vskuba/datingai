@@ -767,6 +767,8 @@ def _answer(row: dict) -> dict:
             'error': str(row['error'] or ''),
             'sent_at': row['sent_at'],
             'created_at': row['created_at'],
+            # Кто написал — значок в журнале доставки; пул столбец не выбирает.
+            'author': str(row.get('author') or ''),
             'mail_name': str(row.get('mail_name') or 'шаблон удалён'),
             # ⚠ Переносим **явно**: `_answer` собирает свой словарь по списку
             # полей, а не правит строку, и выбранный запросом столбец до

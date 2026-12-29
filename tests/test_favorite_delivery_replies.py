@@ -369,11 +369,20 @@ class TestTheAuthorIsShown:
                         ('favorite', 'draft', 'agent')}
 
     async def test_the_mail_journal_names_the_author_too(self, journal):
+        """⚠⚠ Рассылка обязана быть **строкой**: `_answer` собирает свой словарь, и
+        выбранный столбец терялся в нём молча — поймано только на проде."""
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                'INSERT INTO mailing (site_id, profile_id, uid, name, body, status,'
+                " sent_at, author) VALUES (%s, %s, %s, 'Him', 'рассылка', 'sent',"
+                " NOW(), 'human')", (STAND_SITE, journal['girl'], journal['alien']))
+            await db.connection.commit()
+
         got = await mailing_delivery(site_id=STAND_SITE, per=100, user=None,
                                      profile_id=journal['girl'])
 
-        assert got['result']
-        assert all(one['author'] == 'agent' for one in got['result'])
+        assert {(one['kind'], one['author']) for one in got['result']} == {
+            ('mailing', 'human'), ('reply', 'agent')}
 
     def test_the_badge_stands_inside_the_text(self):
         """⚠ Внутри узла текста: свой узел сдвинул бы колонки сетки."""
