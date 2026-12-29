@@ -87,14 +87,36 @@ class TestTheLibraryIsSpentEvenly:
         await library('off', is_on=0)
         assert await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING) is None
 
-    async def test_the_long_unused_go_first(self, library, monkeypatch):
-        from src.dating import favorite_mail_template as module
+    async def test_no_letter_returns_before_all_the_others_were_taken(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
 
-        monkeypatch.setattr(module, 'FAVORITE_MAIL_TEMPLATE_POOL', 1)
-        ids = {await library('a'), await library('b'), await library('c')}
-        got = {(await module.favorite_mail_template_pick(TEST_STAND_SITE, f'm{i}', SPRING))['id']
-               for i in range(3)}
-        assert got == ids
+        ids = {await library(f'letter {i}') for i in range(5)}
+        got = [(await favorite_mail_template_pick(TEST_STAND_SITE, f'm{i}', SPRING))['id']
+               for i in range(5)]
+        assert set(got) == ids
+
+    async def test_the_oldest_date_goes_first(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        new, old, mid = [await library(b) for b in ('new', 'old', 'mid')]
+        for one, days in ((new, 1), (old, 30), (mid, 7)):
+            await _sql('UPDATE favorite_mail_template SET used_at = NOW() - INTERVAL %s DAY'
+                       ' WHERE id = %s', (days, one))
+
+        got = [(await favorite_mail_template_pick(TEST_STAND_SITE, f'm{i}', SPRING))['id']
+               for i in range(3)]
+        assert got == [old, mid, new]
+
+    async def test_the_operators_letter_moves_the_date_too(self, library):
+        from src.dating.favorite_mail_template import (favorite_mail_template_of,
+                                                       favorite_mail_template_pick)
+
+        by_hand, other = await library('by hand'), await library('other')
+        await _sql('UPDATE favorite_mail_template SET used_at = NOW() - INTERVAL 5 DAY'
+                   ' WHERE site_id = %s', (TEST_STAND_SITE,))
+        await favorite_mail_template_of(TEST_STAND_SITE, 'by hand')
+        got = await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING)
+        assert got['id'] == other and got['id'] != by_hand
 
 
 class TestTheOperatorsOwnLetter:

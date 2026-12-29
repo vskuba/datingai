@@ -14,7 +14,6 @@
 ⚠ Не путать с `mail`: там шаблоны рассылки, занятие другое.
 """
 
-import random
 from datetime import date
 
 from mysql_.mysql_ import mysql_get_db_async
@@ -33,11 +32,6 @@ FAVORITE_MAIL_SEASONS = {
     'autumn': ((9, 1), (11, 30)),
 }
 
-# Из скольких самых давно не бранных тянем жребий. Чистый случай на тысяче
-# шаблонов одни брал бы пятый раз, другие ни разу; чистая очередь отдавала бы
-# соседним анкетам соседние письма.
-FAVORITE_MAIL_TEMPLATE_POOL = 200
-
 
 def favorite_mail_seasons_now(today: date) -> list[str]:
     """Какие сезоны уместны в этот день. Пустая строка («всегда») — первой."""
@@ -54,7 +48,13 @@ def favorite_mail_seasons_now(today: date) -> list[str]:
 
 async def favorite_mail_template_pick(site_id: int, uid: str,
                                       today: date | None = None) -> dict | None:
-    """Случайный шаблон, которого этот мужчина ещё не получал.
+    """Самый давно не бранный шаблон, которого этот мужчина ещё не получал.
+
+    ⚠⚠ **Ротация, а не жребий** (решение владельца 29.12.2026): шаблон берётся
+    снова только после того, как взяты все остальные. Сперва ни разу не бранные,
+    дальше — по дате последнего использования, старые первыми. Случай решает
+    одно: порядок среди равных, иначе ни разу не бранные шли бы подряд так, как
+    их загрузили.
 
     Args:
         site_id: сайт-закладка.
@@ -79,13 +79,12 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
             '                    WHERE f.site_id = t.site_id AND f.uid = %s'
             '                      AND f.template_id = t.id)'
             ' ORDER BY t.used_at IS NOT NULL, t.used_at, RAND()'
-            ' LIMIT %s',
-            (int(site_id), *seasons, str(uid), FAVORITE_MAIL_TEMPLATE_POOL))
-        rows = await db.fetchall()
-        if not rows:
+            ' LIMIT 1',
+            (int(site_id), *seasons, str(uid)))
+        got = await db.fetchone()
+        if not got:
             return None
 
-        got = random.choice(list(rows))
         await db.execute('UPDATE favorite_mail_template SET used_at = NOW()'
                          ' WHERE id = %s', (int(got['id']),))
         await db.connection.commit()
@@ -94,15 +93,22 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
 
 
 async def favorite_mail_template_of(site_id: int, body: str) -> int:
-    """Номер шаблона с ровно этим текстом. Ноль — такого нет.
+    """Номер шаблона с ровно этим текстом, с отметкой «взят». Ноль — такого нет.
 
     Оператор шлёт письма руками и берёт их из той же библиотеки: узнанный шаблон
-    ложится в строку письма, и агент не пришлёт этому мужчине его переделку.
+    ложится в строку письма, и агент не пришлёт этому мужчине его переделку. Дату
+    он сдвигает так же, как выбор агента: ротация одна на обоих.
     """
     async with mysql_get_db_async() as db:
         await db.execute('SELECT id FROM favorite_mail_template'
                          ' WHERE site_id = %s AND body = %s LIMIT 1',
                          (int(site_id), str(body or '').strip()))
         row = await db.fetchone()
+        if not row:
+            return 0
 
-    return int(row['id']) if row else 0
+        await db.execute('UPDATE favorite_mail_template SET used_at = NOW()'
+                         ' WHERE id = %s', (int(row['id']),))
+        await db.connection.commit()
+
+    return int(row['id'])
