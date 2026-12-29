@@ -288,6 +288,15 @@ FAVORITE_MAIL_SKIP_BUSY = 'уже писала ему этим заходом'
 # по прошлым письмам, новое «от анкеты» было бы другим словом про то же.
 FAVORITE_MAIL_WHY_BLOCK = 'закрылся от неё'
 FAVORITE_MAIL_WHY_FAVORITE = 'не в избранных'
+FAVORITE_MAIL_WHY_QUEUE = ('писем от неё уже ждёт отправки: {n} — дождитесь '
+                           'или удалите лишние')
+
+# Сколько писем одной паре может ждать отправки (решение владельца 29.12.2026).
+#
+# ⚠⚠ Сайт пропускает паре несколько писем в неделю, а пул принимал сколько дадут:
+# за месяц накопилось 343 черновика, 154 из них — одному человеку от трёх анкет.
+# Считаются и застрявшие с причиной: место в очереди они занимают так же.
+FAVORITE_MAIL_PAIR_QUEUE_MAX = 3
 
 
 async def favorite_mail_make(site_id: int, limit: int = 0,
@@ -613,7 +622,9 @@ async def favorite_mail_mailable(profile_id: int) -> list[dict]:
     sql = ('SELECT f.uid,'
            + pool_pair_select('f', own_name=False, own_photo=False)
            + '       f.state IN (' + FAVORITE_STATES_SQL + ') AS star,'
-             '       b.uid IS NOT NULL AS closed'
+             '       b.uid IS NOT NULL AS closed,'
+             "       (SELECT COUNT(*) FROM favorite_mail w WHERE w.profile_id = f.profile_id"
+             "           AND w.uid = f.uid AND w.status = 'draft') AS waiting"
              '  FROM favorite f'
            + pool_pair_joins('f')
            + '  LEFT JOIN block b ON b.profile_id = f.profile_id AND b.uid = f.uid'
@@ -630,13 +641,17 @@ async def favorite_mail_mailable(profile_id: int) -> list[dict]:
         # именно запрет — писать ему нельзя в принципе, а не «пока не избран».
         star = bool(int(row['star'] or 0))
         closed = bool(int(row['closed'] or 0))
+        waiting = int(row['waiting'] or 0)
+        why = (FAVORITE_MAIL_WHY_BLOCK if closed
+               else FAVORITE_MAIL_WHY_FAVORITE if not star
+               else FAVORITE_MAIL_WHY_QUEUE.format(n=waiting)
+               if waiting >= FAVORITE_MAIL_PAIR_QUEUE_MAX else '')
 
         out[uid] = {
             'uid': uid, 'name': str(row['name'] or '').strip(),
             'photo': str(row['photo'] or ''),
-            'mailable': star and not closed,
-            'why': '' if star and not closed else (
-                FAVORITE_MAIL_WHY_BLOCK if closed else FAVORITE_MAIL_WHY_FAVORITE)}
+            'mailable': not why,
+            'why': why}
 
     return sorted(out.values(), key=lambda one: (not one['name'],
                                                  one['name'].lower(), one['uid']))

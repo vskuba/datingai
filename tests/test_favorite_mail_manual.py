@@ -222,6 +222,27 @@ async def test_mailable_verdict(online_girl, someone):
     assert got[already]['mailable'] is True and got[already]['why'] == ''
 
 
+async def test_a_pair_holds_three_waiting_letters(online_girl):
+    """⚠⚠ Четвёртое не ложится: сайт пропускает паре несколько в неделю, и без
+    предела за месяц накопилось 343 черновика. Ушедшие места не занимают."""
+    from src.dating.favorite_mail import (DatingFavoriteMailManualError,
+                                          favorite_mail_manual)
+
+    uid, other = (f'man-{uuid.uuid4().hex[:8]}' for _ in range(2))
+    await _star(online_girl, uid)
+    await _star(online_girl, other)
+    ids = []
+    for n in range(3):
+        ids += await favorite_mail_manual(online_girl, [uid], f'Hi {n}')
+
+    with pytest.raises(DatingFavoriteMailManualError, match='ждёт отправки: 3'):
+        await favorite_mail_manual(online_girl, [uid], 'Hi again')
+
+    await favorite_mail_manual(online_girl, [other], 'Hi')
+    await _sql("UPDATE favorite_mail SET status = 'sent' WHERE id = %s", (ids[0],))
+    assert await favorite_mail_manual(online_girl, [uid], 'Hi again')
+
+
 async def test_refusal_names_every_one(online_girl, someone):
     """⚠⚠ Отказ называет **каждого** по имени и причине — живой случай 11 ноября.
 
