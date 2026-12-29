@@ -157,3 +157,44 @@ class TestTheOperatorsOwnLetter:
                           shot=0, author='human')
         rows, _ = await _sql('SELECT template_id FROM favorite_mail WHERE id = %s', (mail,))
         assert rows[0]['template_id'] == one
+
+
+class TestNoLetterWhileTheyChat:
+    """⚠⚠ Письмо ждёт час после **его** последней реплики в чате (29.12.2026)."""
+
+    async def _said(self, girl: int, uid: str, minutes: int, direction: str = 'in'):
+        await _sql(
+            'INSERT INTO message (profile_id, sender_uid, message_uid, direction, text,'
+            ' created_at) VALUES (%s, %s, UUID(), %s, %s, NOW() - INTERVAL %s MINUTE)',
+            (girl, uid, direction, 'or kiss?', minutes))
+
+    async def test_the_pair_waits_an_hour_after_his_line(self, girl_make):
+        from src.dating.favorite_mail import _pairs_busy, favorite_mail_girl_soon
+
+        girl = await girl_make()
+        await self._said(girl, 'now', 10)
+        await self._said(girl, 'long-ago', 70)
+        await self._said(girl, 'only-she', 5, 'out')
+
+        # Пауза выключена (0, 0) — разговор держит и тогда.
+        why = {uid: await favorite_mail_girl_soon(girl, uid, 0, 0)
+               for uid in ('now', 'long-ago', 'only-she')}
+        assert 'общается с ним в чате' in why['now']
+        assert why['long-ago'] == why['only-she'] == ''
+
+        busy = {uid: one['left'] for (who, uid), one
+                in (await _pairs_busy(TEST_STAND_SITE)).items() if who == girl}
+        assert set(busy) == {'now'} and 2900 < busy['now'] <= 3000
+
+    async def test_the_sending_round_leaves_the_ready_draft(self, girl_make):
+        from src.dating.favorite_mail import favorite_mail_pairs_busy_sql
+
+        girl = await girl_make()
+        for uid in ('now', 'quiet'):
+            await _sql('INSERT INTO favorite_mail (site_id, profile_id, uid, body, status)'
+                       " VALUES (%s, %s, %s, 'x', 'draft')", (TEST_STAND_SITE, girl, uid))
+        await self._said(girl, 'now', 1)
+        rows, _ = await _sql(
+            'SELECT m.uid FROM favorite_mail m WHERE m.profile_id = %s'
+            + await favorite_mail_pairs_busy_sql(TEST_STAND_SITE), (girl,))
+        assert [one['uid'] for one in rows] == ['quiet']

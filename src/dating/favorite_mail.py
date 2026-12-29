@@ -884,6 +884,13 @@ def favorite_mail_gap_of(profile_id: int, uid: str, last_at,
     return dice_steady(f'{int(profile_id or 0)}:{uid}:{last_at}', low, high)
 
 
+# Сколько письмо ждёт после **его** последней реплики в чате (владелец 29.12.2026).
+# ⚠⚠ Письмо «не могу уснуть без твоего привета» ушло Leslie посреди живого
+# разговора с той же анкетой: пока он пишет в чате, письмо читается как автомат.
+# ⚠ Ключ — пара: другой девушке его разговор писать не мешает.
+FAVORITE_MAIL_TALK_WAIT_SEC = 3600
+
+
 async def favorite_mail_pairs_busy_sql(site_id: int,
                                        profile: str = 'm.profile_id',
                                        uid: str = 'm.uid') -> str:
@@ -994,7 +1001,24 @@ async def favorite_mail_girl_wait(profile_id: int, uid: str, low: int,
     # ⚠ Его имя — так же один раз: без него строка осталась бы прежней, и это
     # верно для окна пары, где адресат назван её заголовком.
     to_word = f' {str(his or "").strip()}' if str(his or '').strip() else ''
-    if not profile_id or not uid or low <= 0:
+    if not profile_id or not uid:
+        return 0, ''
+
+    # ⚠ Разговор — **раньше** паузы и при выключенной паузе тоже: он про то, что
+    # человек сейчас здесь, а не про частоту писем.
+    try:
+        talk = await _talk_left(profile_id, uid)
+    except Exception as e:
+        logger_info(f'[dating] говорит ли анкета #{profile_id} с {uid} — '
+                    f'не спросилось: {e}')
+
+        return low, f'не удалось узнать, говорит ли {who} с ним в чате'
+
+    if talk:
+        return max(low, 0), (f'{who} сейчас общается с ним в чате — письмо '
+                             f'через {_left_word(talk)}')
+
+    if low <= 0:
         return 0, ''
 
     try:
@@ -1754,10 +1778,48 @@ def _girl_sent_union(key: str, uid_key: str) -> str:
         tables=MAIL_SEND_GAP_TABLES)
 
 
+async def _talk_left(profile_id: int, uid: str) -> int:
+    """Сколько секунд письму ждать, пока пара говорит в чате. Ноль — не говорит."""
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS since'
+            '  FROM message WHERE profile_id = %s AND sender_uid = %s'
+            "   AND direction = 'in'", (int(profile_id), str(uid)))
+        since = ((await db.fetchone()) or {}).get('since')
+
+    return (0 if since is None
+            else max(0, FAVORITE_MAIL_TALK_WAIT_SEC - int(since)))
+
+
+async def _pairs_talking(site_id: int) -> dict[tuple[int, str], int]:
+    """Пары сайта, говорящие в чате: `(анкета, номер)` → сколько письму ждать.
+
+    ⚠ То же правило, что у `_talk_left`, одним запросом на весь сайт. Бросает:
+    что делать с непрочитанным, решает вызывающий.
+    """
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'SELECT m.profile_id, m.sender_uid AS uid,'
+            ' TIMESTAMPDIFF(SECOND, MAX(m.created_at), NOW()) AS since'
+            '  FROM message m JOIN profile p ON p.id = m.profile_id'
+            " WHERE p.site_id = %s AND m.direction = 'in'"
+            '   AND m.created_at > NOW() - INTERVAL %s SECOND'
+            ' GROUP BY m.profile_id, m.sender_uid',
+            (int(site_id), FAVORITE_MAIL_TALK_WAIT_SEC))
+        rows = (await db.fetchall()) or []
+
+    return {(int(row['profile_id']), str(row['uid'])):
+            max(1, FAVORITE_MAIL_TALK_WAIT_SEC - int(row['since'] or 0))
+            for row in rows}
+
+
 async def _pairs_busy(site_id: int) -> dict[tuple[int, str], dict]:
     """Пары сайта, которым сейчас писать рано: `(анкета, номер)` → `{left, gap}`.
 
     `left` — сколько ещё ждать, `gap` — вся выпавшая паре пауза, секунды.
+
+    ⚠⚠ Сюда же входят пары, **говорящие в чате** (`_pairs_talking`): черновик мог
+    быть готов до разговора, и решать обязан круг отправки, а не только набор.
 
     ⚠ Спрашивает **все** пары одним запросом: письма лежат в трёх пулах, и
     вопрос «когда она писала ему в последний раз» стоит одного `UNION ALL` на
@@ -1775,8 +1837,20 @@ async def _pairs_busy(site_id: int) -> dict[tuple[int, str], dict]:
 
     site_id = int(site_id or 0)
     low, high = await favorite_mail_gap_range(site_id)
-    if not site_id or low <= 0:
+    if not site_id:
         return {}
+
+    try:
+        talking = await _pairs_talking(site_id)
+    except Exception as e:
+        logger_info(f'[dating] кто говорит в чате сайта #{site_id} — '
+                    f'не спросилось: {e}')
+        talking = {}
+
+    busy = {pair: {'left': left, 'gap': max(low, 0)}
+            for pair, left in talking.items()}
+    if low <= 0:
+        return busy
 
     try:
         async with mysql_get_db_async() as db:
@@ -1791,9 +1865,8 @@ async def _pairs_busy(site_id: int) -> dict[tuple[int, str], dict]:
     except Exception as e:
         logger_info(f'[dating] паузы пар сайта #{site_id} не спросились: {e}')
 
-        return {}
+        return busy
 
-    busy = {}
     for row in rows or []:
         profile_id = int(row.get('profile_id') or 0)
         uid = str(row.get('uid') or '')
@@ -1801,7 +1874,10 @@ async def _pairs_busy(site_id: int) -> dict[tuple[int, str], dict]:
         gap = favorite_mail_gap_of(profile_id, uid, row.get('last_at'), low,
                                    high)
         if profile_id and uid and since < gap:
-            busy[(profile_id, uid)] = {'left': gap - since, 'gap': gap}
+            # Держат оба срока — ждать дольший.
+            busy[(profile_id, uid)] = {
+                'left': max(gap - since, talking.get((profile_id, uid), 0)),
+                'gap': gap}
 
     return busy
 
