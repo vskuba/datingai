@@ -492,7 +492,7 @@ async def intention_mail_delivery(db, site_id: int, take: int,
         'SELECT m.id, m.site_id, m.profile_id, m.uid,'
         + pool_pair_select() +
         ' m.body, m.status, m.error, m.answer, m.sent_at, m.created_at,'
-        ' m.updated_at, m.intention_id,'
+        ' m.updated_at, m.author, m.intention_id,'
         ' p.login AS profile_login, p.profile AS profile_card,'
         " COALESCE(ci.intention, '') AS intention"
         + shot_select +

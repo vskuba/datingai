@@ -343,7 +343,7 @@ async def mailing_delivery(site_id: int = 0, profile_id: int = 0, uid: str = '',
         await db.execute(
             'SELECT m.id, m.site_id, m.profile_id, m.mail_id, m.uid,'
             + pool_pair_select('m', own_photo=False) +
-            ' m.body, m.status, m.error, m.sent_at, m.created_at,'
+            ' m.body, m.status, m.error, m.sent_at, m.created_at, m.author,'
             ' p.login AS profile_login, p.profile AS profile_card,'
             ' t.name AS mail_name'
             # ⚠ Кадр — тем же куском, что у пула: строка журнала показывает

@@ -441,7 +441,7 @@ async def favorite_mail_delivery(site_id: int = 0, profile_id: int = 0,
             'SELECT m.id, m.site_id, m.profile_id, m.uid,'
             + pool_pair_select() +
             ' m.body, m.status, m.error, m.answer, m.sent_at, m.created_at,'
-            ' m.updated_at,'
+            ' m.updated_at, m.author,'
             ' p.login AS profile_login, p.profile AS profile_card'
             # ⚠ Снимок, ушедший этим письмом, — **общим куском** на все четыре
             # его читателя (`mail_shot_join`): имена полей это договор со

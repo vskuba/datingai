@@ -595,7 +595,7 @@ async def mail_reply_delivery(db, site_id: int, take: int, *, favorites: bool,
         'SELECT r.id, r.site_id, r.profile_id, r.mail_in_id, r.uid, r.name,'
         ' r.body, r.status, r.error, r.sent_at, r.created_at,'
         # ⚠ Время исхода у неудачного ответа: `sent_at` у него нет вовсе.
-        ' r.updated_at,'
+        ' r.updated_at, r.author,'
         ' p.login AS profile_login, p.profile AS profile_card,'
         ' i.body AS in_body, i.date_post AS in_at,'
         ' i.message_id AS in_message_id, i.photo AS in_photo'
@@ -631,6 +631,7 @@ async def mail_reply_delivery(db, site_id: int, take: int, *, favorites: bool,
                      'profile_name': got['girl'],
                      'profile_photo': got['girl_photo'],
                      'profile_uid': '',
+                     'author': str(row.get('author') or ''),
                      # ⚠ Переносим **явно**: `mail_reply_answer` собирает свой
                      # словарь, а не правит строку, и выбранный столбец до
                      # страницы сам не доедет. Та же грабля, что у отметок

@@ -30,6 +30,8 @@
 звёздочки. Такой ответ виден на «Письмах», и только там.
 """
 
+import pathlib
+import re
 import uuid
 
 import pytest
@@ -42,6 +44,9 @@ from src.uvicorn.routers.dating.mailing import mailing_delivery
 pytestmark = pytest.mark.mail
 
 STAND_SITE = 999_343
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PAGE = ROOT / 'data/uvicorn/template/admin/dating/profile.html'
 
 
 @pytest.fixture
@@ -341,6 +346,47 @@ class TestTheRowIsReadyToDraw:
         reply = next(one for one in got['result'] if one['kind'] == 'reply')
 
         assert reply['in_body'] == f"письмо от {journal['star']}"
+
+
+class TestTheAuthorIsShown:
+    """⚠ Кто написал письмо — 🤖 или 👤 перед текстом. Столбец обязан доехать у всех
+    источников журнала: не выбранный, он молча оставил бы строку без значка."""
+
+    async def test_every_source_names_the_author(self, journal):
+        async with mysql_get_db_async() as db:
+            for table in ('favorite_mail', 'mail_reply'):
+                await db.execute(f"UPDATE {table} SET author = 'human' WHERE"
+                                 " profile_id = %s AND uid = %s AND status = 'sent'",
+                                 (journal['girl'], journal['star']))
+            await db.connection.commit()
+
+        got = await favorite_mail_delivery(site_id=STAND_SITE, per=100, user=None,
+                                           profile_id=journal['girl'])
+        seen = {(one['kind'], one['status'], one['author'])
+                for one in got['result']}
+
+        assert seen == {('favorite', 'sent', 'human'), ('reply', 'sent', 'human'),
+                        ('favorite', 'draft', 'agent')}
+
+    async def test_the_mail_journal_names_the_author_too(self, journal):
+        got = await mailing_delivery(site_id=STAND_SITE, per=100, user=None,
+                                     profile_id=journal['girl'])
+
+        assert got['result']
+        assert all(one['author'] == 'agent' for one in got['result'])
+
+    def test_the_badge_stands_inside_the_text(self):
+        """⚠ Внутри узла текста: свой узел сдвинул бы колонки сетки."""
+        assert ('<span class="mail-sent-text one">${letterAuthorBadge(row)}'
+                in PAGE.read_text(encoding='utf-8'))
+
+    @pytest.mark.parametrize('path,table', [
+        ('src/uvicorn/routers/dating/mailing.py', 'mailing'),
+        ('src/dating/intention_do.py', 'intention_mail')])
+    def test_the_other_queries_pick_the_column(self, path, table):
+        text = (ROOT / path).read_text(encoding='utf-8')
+
+        assert re.search(rf"m\.author,(?:(?!SELECT).)*FROM {table} m", text, re.S)
 
 
 class TestThePageAsksTheNewHandler:
