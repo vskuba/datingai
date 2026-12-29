@@ -102,6 +102,7 @@ from src.dating.favorite import (FAVORITE_STATES,
 from src.dating.ready import password_pick
 from datetime_.datetime_ import datetime_day_minutes
 from src.dating.answer import answer_mail_write
+from src.dating.chat_busy import chat_busy_wait
 from src.dating.dice import dice_steady
 from src.dating.mail_agent import DatingMailAgentError
 from src.dating.favorite_mail_template import (favorite_mail_library_on,
@@ -436,10 +437,10 @@ async def favorite_mail_make(site_id: int, limit: int = 0,
         # (`mail_wait.py`), и письмо ему — это вызов `dating_talk`, то есть до
         # четырёх обращений к модели. Платить за черновик, который пролежит час
         # и уйдёт отбору «он уже не в сети», незачем.
-        left = mail_wait_left(site_id, uid, 'favorite_mail')
-        if left:
+        cooling = mail_wait_left(site_id, uid, 'favorite_mail')
+        if cooling:
             skipped += 1
-            _reason(reasons, f'{_addressee(pair)}: {mail_wait_skip(left)}')
+            _reason(reasons, f'{_addressee(pair)}: {mail_wait_skip(cooling)}')
             continue
 
         # ⚠ **Пределы проверяем до агента**, а не после: каждое письмо это вызов
@@ -1903,17 +1904,18 @@ async def _remix(site_id: int, pair: dict) -> tuple[str, int]:
     """
     from src.dating.mail_agent import mail_remix
 
-    his = await favorite_mail_his_lines(site_id, int(pair['profile_id']),
-                                        str(pair['uid']))
-    talk = await favorite_mail_recent_talk(site_id, int(pair['profile_id']),
-                                           str(pair['uid']))
+    ids = (site_id, int(pair['profile_id']), str(pair['uid']))
     for _ in range(FAVORITE_MAIL_REMIX_TEMPLATES):
         template = await favorite_mail_template_pick(site_id, str(pair['uid']))
         if not template:
             break
 
+        # ⚠ Модель у писем и у чата одна: ждёт человек ответа — письмо уступает.
+        # Разговор читаем **после** ожидания: за эту минуту в нём прибавилось.
+        await chat_busy_wait()
         body = await mail_remix(site_id, template['body'], pair['profile'],
-                                his, talk)
+                                await favorite_mail_his_lines(*ids),
+                                await favorite_mail_recent_talk(*ids))
         if body:
             return body, int(template['id'])
 
