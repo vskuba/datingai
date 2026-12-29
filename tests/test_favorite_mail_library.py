@@ -84,6 +84,24 @@ class TestOneLetterOncePerMan:
         assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm2', SPRING))['id'] == recent
 
 
+class TestTheyTalkedTheseDays:
+    """«Ты пропал?» мужчине, с которым вчера болтали, — письмо невпопад."""
+
+    async def test_complaints_wait_for_a_silent_man(self, library):
+        from src.dating.favorite_mail_template import favorite_mail_template_pick
+
+        for body in ('Haven’t heard from you in a while—should I send a search party?',
+                     'I often see you online, but you don’t seem to notice me at all!',
+                     'Darling, but then you disappeared so suddenly!'):
+            await library(body)
+        assert await favorite_mail_template_pick(
+            TEST_STAND_SITE, 'm1', SPRING, talking=True) is None
+        plain = await library('Would you let me steal your softest shirt?')
+        got = await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING, talking=True)
+        assert got['id'] == plain
+        assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING))['id'] != plain
+
+
 class TestTheLibraryIsSpentEvenly:
     async def test_a_switched_off_letter_is_not_taken(self, library):
         from src.dating.favorite_mail_template import favorite_mail_template_pick

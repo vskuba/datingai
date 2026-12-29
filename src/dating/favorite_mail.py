@@ -1906,16 +1906,17 @@ async def _remix(site_id: int, pair: dict) -> tuple[str, int]:
 
     ids = (site_id, int(pair['profile_id']), str(pair['uid']))
     for _ in range(FAVORITE_MAIL_REMIX_TEMPLATES):
-        template = await favorite_mail_template_pick(site_id, str(pair['uid']))
-        if not template:
-            break
-
         # ⚠ Модель у писем и у чата одна: ждёт человек ответа — письмо уступает.
         # Разговор читаем **после** ожидания: за эту минуту в нём прибавилось.
         await chat_busy_wait()
+        talk = await favorite_mail_recent_talk(*ids)
+        template = await favorite_mail_template_pick(
+            site_id, str(pair['uid']), talking='He: ' in talk)
+        if not template:
+            break
+
         body = await mail_remix(site_id, template['body'], pair['profile'],
-                                await favorite_mail_his_lines(*ids),
-                                await favorite_mail_recent_talk(*ids))
+                                await favorite_mail_his_lines(*ids), talk)
         if body:
             return body, int(template['id'])
 

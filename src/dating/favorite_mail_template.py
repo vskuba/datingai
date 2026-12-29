@@ -56,8 +56,23 @@ async def favorite_mail_library_on(site_id: int) -> bool:
         return bool(await db.fetchone())
 
 
+# Шаблоны «ты пропал»: женщина жалуется на молчание. Мужчине, с которым она на днях
+# говорила, такое письмо невпопад. ⚠ Отбирает код, а не судья у соседа: на живой
+# проверке 29.12.2026 модель пропустила жалобу в одном случае из двух. Лишнее слово
+# здесь не страшно — шаблон не пропадает, он ждёт мужчину, который и правда молчит.
+FAVORITE_MAIL_SILENCE_RE = (
+    r"silence|silent|gone quiet|heard from you|word from you|lost track of me"
+    r"|notice me|ignor(e|ing) me|you (have |just )?(disappeared|vanished)"
+    r"|did you (disappear|vanish)|search party|forg[eo]t(ten)? (about )?me"
+    r"|try to forget you|waiting for (a|your) (reply|answer|message|letter)"
+    r"|miss(ed|ing)? (your|our) (message|text|letter|chat|conversation)"
+    r"|where (have|are) you (been|hiding|my)|where are you,|been a while"
+    r"|not wanted|moved on|reply to me|answer me|your inbox|my inbox|scroll past me")
+
+
 async def favorite_mail_template_pick(site_id: int, uid: str,
-                                      today: date | None = None) -> dict | None:
+                                      today: date | None = None,
+                                      talking: bool = False) -> dict | None:
     """Самый давно не бранный шаблон; сперва те, которых мужчина не получал.
 
     ⚠⚠ **Ротация, а не жребий** (решение владельца 29.12.2026): шаблон берётся
@@ -74,6 +89,7 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
         site_id: сайт-закладка.
         uid: собеседник на сайте.
         today: день, на который выбираем; пусто — сегодня.
+        talking: они говорили на днях — шаблоны «ты пропал» не берём.
 
     Returns:
         dict | None: `id` и `body`. `None` — на этот сезон включённых шаблонов
@@ -95,10 +111,12 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
             '               AND f.template_id IS NOT NULL'
             '             GROUP BY f.template_id) his ON his.template_id = t.id'
             f' WHERE t.site_id = %s AND t.is_on = 1 AND t.season IN ({marks})'
+            + (' AND NOT REGEXP_LIKE(t.body, %s, \'i\')' if talking else '') +
             ' ORDER BY his.his_at IS NOT NULL, his.his_at,'
             '          t.used_at IS NOT NULL, t.used_at, RAND()'
             ' LIMIT 1',
-            (int(site_id), str(uid), int(site_id), *seasons))
+            (int(site_id), str(uid), int(site_id), *seasons,
+             *((FAVORITE_MAIL_SILENCE_RE,) if talking else ())))
         got = await db.fetchone()
         if not got:
             return None
