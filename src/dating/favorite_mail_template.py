@@ -6,7 +6,8 @@
 же — и выход тоже. Решение владельца 29.12.2026: агент **переделывает** случайное
 письмо живого оператора. Здесь только выбор; переделывает его workflow у соседа.
 
-⚠⚠ **Один шаблон мужчине — один раз, от какой бы анкеты ни писали.** Две
+⚠⚠ **Один шаблон мужчине — один раз, от какой бы анкеты ни писали**, пока у
+него не кончатся все остальные. Две
 переделки одного письма от двух женщин узнаются так же, как одно письмо дважды.
 Держит это `favorite_mail.template_id`, и им же размечены письма, которые
 оператор уже отправил руками.
@@ -48,7 +49,7 @@ def favorite_mail_seasons_now(today: date) -> list[str]:
 
 async def favorite_mail_template_pick(site_id: int, uid: str,
                                       today: date | None = None) -> dict | None:
-    """Самый давно не бранный шаблон, которого этот мужчина ещё не получал.
+    """Самый давно не бранный шаблон; сперва те, которых мужчина не получал.
 
     ⚠⚠ **Ротация, а не жребий** (решение владельца 29.12.2026): шаблон берётся
     снова только после того, как взяты все остальные. Сперва ни разу не бранные,
@@ -56,14 +57,18 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
     одно: порядок среди равных, иначе ни разу не бранные шли бы подряд так, как
     их загрузили.
 
+    ⚠ **Получил все — идём по кругу и для него**: берётся тот, что он получал
+    давнее всех (решение владельца 29.12.2026). Агент переделает его иначе, а
+    молчание вместо письма оставило бы без писем как раз самых давних.
+
     Args:
         site_id: сайт-закладка.
         uid: собеседник на сайте.
         today: день, на который выбираем; пусто — сегодня.
 
     Returns:
-        dict | None: `id` и `body`. `None` — подходящих не осталось, и это
-        ответ: писать ему нечем, а не повод взять уже отправленное.
+        dict | None: `id` и `body`. `None` — на этот сезон включённых шаблонов
+        у сайта нет вовсе.
 
     ⚠ Отметку `used_at` ставит сам выбор, а не отправка: между ними часы, и
     следующая анкета того же захода потянула бы тот же шаблон.
@@ -74,13 +79,17 @@ async def favorite_mail_template_pick(site_id: int, uid: str,
     async with mysql_get_db_async() as db:
         await db.execute(
             'SELECT t.id, t.body FROM favorite_mail_template t'
+            ' LEFT JOIN (SELECT f.template_id,'
+            '                   MAX(COALESCE(f.sent_at, f.created_at)) AS his_at'
+            '              FROM favorite_mail f'
+            '             WHERE f.site_id = %s AND f.uid = %s'
+            '               AND f.template_id IS NOT NULL'
+            '             GROUP BY f.template_id) his ON his.template_id = t.id'
             f' WHERE t.site_id = %s AND t.is_on = 1 AND t.season IN ({marks})'
-            '   AND NOT EXISTS (SELECT 1 FROM favorite_mail f'
-            '                    WHERE f.site_id = t.site_id AND f.uid = %s'
-            '                      AND f.template_id = t.id)'
-            ' ORDER BY t.used_at IS NOT NULL, t.used_at, RAND()'
+            ' ORDER BY his.his_at IS NOT NULL, his.his_at,'
+            '          t.used_at IS NOT NULL, t.used_at, RAND()'
             ' LIMIT 1',
-            (int(site_id), *seasons, str(uid)))
+            (int(site_id), str(uid), int(site_id), *seasons))
         got = await db.fetchone()
         if not got:
             return None

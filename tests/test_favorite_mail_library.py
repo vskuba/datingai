@@ -68,16 +68,20 @@ class TestOneLetterOncePerMan:
         got = await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING)
         assert got['id'] == fresh
 
-    async def test_nothing_left_is_an_answer(self, library, girl_make):
+    async def test_when_he_had_them_all_his_oldest_returns(self, library, girl_make):
         from src.dating.favorite_mail_template import favorite_mail_template_pick
 
-        girl, sent = await girl_make(), await library('one')
-        await _sql('INSERT INTO favorite_mail (site_id, profile_id, uid, body, status,'
-                   " template_id) VALUES (%s, %s, 'm1', 'reworked', 'draft', %s)",
-                   (TEST_STAND_SITE, girl, sent))
+        girl = await girl_make()
+        recent, long_ago = await library('recent'), await library('long ago')
+        for one, days in ((recent, 2), (long_ago, 40)):
+            await _sql('INSERT INTO favorite_mail (site_id, profile_id, uid, body, status,'
+                       " template_id, sent_at) VALUES (%s, %s, 'm1', 'x', 'sent', %s,"
+                       ' NOW() - INTERVAL %s DAY)', (TEST_STAND_SITE, girl, one, days))
+        # Общая очередь говорит обратное — для него решает его собственная.
+        await _sql('UPDATE favorite_mail_template SET used_at = NOW() WHERE id = %s', (long_ago,))
 
-        assert await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING) is None
-        assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm2', SPRING))['id'] == sent
+        assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm1', SPRING))['id'] == long_ago
+        assert (await favorite_mail_template_pick(TEST_STAND_SITE, 'm2', SPRING))['id'] == recent
 
 
 class TestTheLibraryIsSpentEvenly:
