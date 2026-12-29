@@ -732,14 +732,16 @@ async def mail_agent_language(site_id: int) -> str:
 
 
 async def mail_remix(site_id: int, template: str, profile: dict,
-                     his_lines: str = '') -> str:
+                     his_lines: str = '', recent_talk: str = '') -> str:
     """Пересказывает письмо оператора другими словами. Пусто — не вышло.
 
     Args:
         site_id: сайт-закладка: по нему заводится агент и берётся язык.
         template: письмо из библиотеки (`favorite_mail_template.py`).
         profile: анкета, от которой письмо, — `{'profile': карточка}`.
-        his_lines: его свежие слова ей. Пусто — пишем без оглядки на разговор.
+        his_lines: его свежие слова ей — на них письмо откликается первой фразой.
+        recent_talk: их чат за последние дни с обеих сторон — чтобы письмо не
+            пришло невпопад. Пусто — разговора не было.
 
     Returns:
         str: готовое письмо. Пустая строка законна: судья у соседа не принял ни
@@ -760,6 +762,7 @@ async def mail_remix(site_id: int, template: str, profile: dict,
     ask = {'mail_template': template,
            'girl_bio': _girl_bio(profile),
            'his_lines': str(his_lines or ''),
+           'recent_talk': str(recent_talk or ''),
            'mail_words_min': str(max(int(words * 0.8), 6)),
            'mail_words_max': str(max(int(words * 1.2), 14)),
            'mail_emoji': '1' if MAIL_REMIX_EMOJI.search(template) else '',

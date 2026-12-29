@@ -66,7 +66,8 @@ class TestTheRetelling:
         neighbor[1].append('Fresh words entirely, promise.')
         await mail_remix(TEST_STAND_SITE, TEMPLATE, {'profile': {}}, 'hi there')
         sent = neighbor[0][0]['variables']
-        assert set(sent) == {'mail_template', 'girl_bio', 'his_lines', 'mail_words_min',
+        assert set(sent) == {'mail_template', 'girl_bio', 'his_lines', 'recent_talk',
+                             'mail_words_min',
                              'mail_words_max', 'mail_emoji', 'user_language'}
         assert sent['his_lines'] == 'hi there' and sent['mail_emoji'] == ''
 
@@ -112,6 +113,30 @@ class TestHisWords:
                    " VALUES (%s, %s, 'm1', 'x', 'sent', NOW() - INTERVAL 1 DAY)",
                    (TEST_STAND_SITE, girl))
         assert await self._lines(girl, 3, monkeypatch) == ''
+
+
+class TestTheirTalk:
+    """Письмо не должно прийти невпопад с чатом — и её слова тут тоже нужны."""
+
+    async def test_both_sides_oldest_first(self, girl_make, monkeypatch):
+        from src.dating import favorite_mail as mod
+
+        async def _days(_site, _key):
+            return 3
+
+        monkeypatch.setattr(mod, 'site_seconds', _days)
+        girl = await girl_make()
+        now = datetime.utcnow()
+        for n, (way, source, text, hours) in enumerate((
+                ('in', 'panel', 'long ago', 200), ('in', 'panel', 'my knee is better', 5),
+                ('out', 'http', 'so glad!', 4), ('out', 'panel', 'so glad!', 4),
+                ('out', 'quick', 'reading you', 3), ('out', 'invite', 'hey stranger', 2))):
+            await _sql('INSERT INTO message (profile_id, sender_uid, text, message_uid,'
+                       " direction, source, created_at) VALUES (%s, 'm1', %s, %s, %s, %s, %s)",
+                       (girl, text, f'talk-{girl}-{n}', way, source,
+                        now - timedelta(hours=hours)))
+        assert await mod.favorite_mail_recent_talk(TEST_STAND_SITE, girl, 'm1') == \
+            'He: my knee is better\nShe: so glad!'
 
 
 class TestTheNeighborLearnsOfTheLetter:

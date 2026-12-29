@@ -152,6 +152,9 @@ FAVORITE_MAIL_HISTORY_SETTING = 'favorite_mail_history_days'
 FAVORITE_MAIL_HISTORY_LINES = 5
 FAVORITE_MAIL_HISTORY_CUT = 300
 
+# Сколько последних реплик чата видит письмо, с обеих сторон.
+FAVORITE_MAIL_TALK_LINES = 16
+
 # Сколько шаблонов пробуем на одно письмо, прежде чем пропустить пару.
 FAVORITE_MAIL_REMIX_TEMPLATES = 3
 
@@ -1902,12 +1905,15 @@ async def _remix(site_id: int, pair: dict) -> tuple[str, int]:
 
     his = await favorite_mail_his_lines(site_id, int(pair['profile_id']),
                                         str(pair['uid']))
+    talk = await favorite_mail_recent_talk(site_id, int(pair['profile_id']),
+                                           str(pair['uid']))
     for _ in range(FAVORITE_MAIL_REMIX_TEMPLATES):
         template = await favorite_mail_template_pick(site_id, str(pair['uid']))
         if not template:
             break
 
-        body = await mail_remix(site_id, template['body'], pair['profile'], his)
+        body = await mail_remix(site_id, template['body'], pair['profile'],
+                                his, talk)
         if body:
             return body, int(template['id'])
 
@@ -1950,6 +1956,39 @@ async def favorite_mail_his_lines(site_id: int, profile_id: int, uid: str) -> st
             for r in reversed(rows)]
 
     return '\n'.join(line for line in said if line)
+
+
+async def favorite_mail_recent_talk(site_id: int, profile_id: int, uid: str) -> str:
+    """Их чат за последние дни с обеих сторон: `He: …` / `She: …`, старое сверху.
+
+    ⚠⚠ Без него письмо приходило бы невпопад: вчера болтали, а в письме «ты
+    пропал?»; она уже ответила про его колено, а письмо отвечает второй раз
+    (владелец 29.12.2026). Писем здесь нет намеренно — см.
+    `favorite_mail_his_lines`; срок у обеих один.
+
+    ⚠ Инвайты и быстрые строки не в счёт: это не разговор, их шлёт панель.
+    """
+    from src.dating.message_twin import message_twin_skip
+
+    days = int(await site_seconds(site_id, FAVORITE_MAIL_HISTORY_SETTING))
+    if not days:
+        return ''
+
+    async with mysql_get_db_async() as db:
+        await db.execute(
+            'SELECT m.direction, m.text FROM message m'
+            ' WHERE m.profile_id = %s AND m.sender_uid = %s'
+            '   AND m.created_at > NOW() - INTERVAL %s DAY'
+            "   AND m.source NOT IN ('invite', 'quick')"
+            + message_twin_skip('m') +
+            ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
+            (int(profile_id), str(uid), int(days), FAVORITE_MAIL_TALK_LINES))
+        rows = list(await db.fetchall())
+
+    return '\n'.join(
+        ('He: ' if r['direction'] == 'in' else 'She: ')
+        + ' '.join(str(r['text']).split())[:FAVORITE_MAIL_HISTORY_CUT]
+        for r in reversed(rows) if str(r['text'] or '').strip())
 
 
 async def _agent(site_id: int) -> int:
