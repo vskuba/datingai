@@ -154,14 +154,12 @@ class TestTheSendKnowsAboutIt:
     def test_the_query_selects_the_photo_for_all_of_them(self):
         """⚠⚠ Не выбранный столбец — письмо уходит текстом при назначенном
         кадре, молча. Четвёртый случай той же грабли."""
-        import inspect
+        from src.dating.mail_send import MAIL_SEND_SHOT_TABLES
+        from src.dating.send_queue import send_queue
 
-        from src.dating import send_round
-
-        code = inspect.getsource(send_round)
-
-        assert "if table in MAIL_SEND_SHOT_TABLES else ''" in code, (
-            'номер снимка выбирается не для всех пулов, которым он положен')
+        for table in MAIL_SEND_SHOT_TABLES:
+            assert 'm.gallery_file_id' in send_queue(table).select(), (
+                f'номер снимка не выбирается у {table}, которому он положен')
 
     def test_a_lost_photo_does_not_kill_an_ordinary_letter(self):
         """⚠⚠ Исход неудачи **разный**, и это главное различие пулов: у
@@ -169,10 +167,12 @@ class TestTheSendKnowsAboutIt:
         import inspect
 
         from src.dating import send_round
+        from src.dating.mail_pool import MAIL_POOLS
 
         code = inspect.getsource(send_round._send)
 
-        assert "if table == 'intention_mail':" in code, (
+        assert [one.table for one in MAIL_POOLS if one.shot_must] == ['intention_mail']
+        assert 'if mail_pool(table).shot_must:' in code, (
             'неудача снимка обрабатывается одинаково — обычное письмо пропадёт '
             'из-за украшения')
         assert "{**letter, 'gallery_file_id': 0}" in code, (
@@ -186,11 +186,11 @@ class TestTheSendKnowsAboutIt:
 
         from src.dating import mail_send
 
-        code = inspect.getsource(mail_send.mail_send_mark)
+        code = inspect.getsource(mail_send._sent_after)
 
         assert 'companion_gallery_sent' in code, (
             'снимок не отмечается показанным в общей двери отправки')
-        assert "sent and int(letter.get('gallery_file_id') or 0)" in code, (
+        assert "    if int(letter.get('gallery_file_id') or 0):" in code, (
             'отметка привязана к роду письма, а не к наличию снимка')
 
 

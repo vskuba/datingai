@@ -39,10 +39,12 @@ import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating import send_queue
 from src.dating import send_round as round_
 from src.dating.mail_send import DatingMailWaitError, mail_send_fail
 from src.dating.mail_wait import MAIL_WAIT_GIRL_CHIP, MAIL_WAIT_KEY
-from src.dating.send_round import _oldest, send_card_wait, send_round_run
+from src.dating.send_queue import send_queue_next as _oldest
+from src.dating.send_round import send_card_wait, send_round_run
 
 pytestmark = pytest.mark.mail
 
@@ -55,6 +57,12 @@ SITE = 999_781
 ALWAYS = '[{"from": "00:00", "to": "24:00"}]'
 
 
+def _patch_uids(monkeypatch, value) -> None:
+    """Остывшие адресаты — и у очереди, и у карточек страницы: список спрашивают оба."""
+    for module in (round_, send_queue):
+        monkeypatch.setattr(module, 'mail_wait_uids', value)
+
+
 @pytest.fixture
 def no_wait(monkeypatch):
     """Остуду адресатов гасит и учётку пауз чистит: тест — про порядок, не про Redis.
@@ -63,7 +71,7 @@ def no_wait(monkeypatch):
     `round_mem_due` держит состояние между тестами в модуле, и нечищеная
     учётка отдавала бы следующий тест тому же письму.
     """
-    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
+    _patch_uids(monkeypatch, lambda site_id, table='mailing': [])
     round_._sent_at.clear()
 
     yield
@@ -318,7 +326,7 @@ class TestWaitReasons:
         assert '00:00 UTC' in wait[1], 'срок паузы анкеты не назван'
 
     async def test_a_cooling_recipient_is_named(self, monkeypatch):
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': ['u1'])
+        _patch_uids(monkeypatch, lambda site_id, table='mailing': ['u1'])
         monkeypatch.setattr(round_, 'mail_wait_left',
                             lambda site_id, uid, table='mailing': 3600)
 
@@ -331,8 +339,8 @@ class TestWaitReasons:
         async def busy(site_id):
             return {(4242, 'u1'): {'left': 5400, 'gap': 7200}}
 
-        monkeypatch.setattr('src.dating.favorite_mail._pairs_busy', busy)
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
+        monkeypatch.setattr('src.dating.send_queue._pairs_busy', busy)
+        _patch_uids(monkeypatch, lambda site_id, table='mailing': [])
 
         wait = await send_card_wait(SITE, 'favorite_mail',
                                     [{'id': 1, 'profile_id': 4242,

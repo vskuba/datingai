@@ -148,6 +148,19 @@ send_way:
   code:
     contain: "async def send_*_run(*"
 
+mail_pools:
+  description: The letter pools described as data - the switch, the pace, what follows a sent letter
+  files: "src/dating/mail_pool.py"
+  code:
+    contain: "class DatingMailPool*"
+send_queue:
+  description: The next letter of a pool - one query, a subclass for every pool
+  files: "src/dating/send_queue.py"
+  code:
+    contain:
+      - "class DatingSendQueue:*"
+      - "*class *(DatingSendQueue):*"
+
 # --- Rounds ------------------------------------------------------------------
 
 round_skeleton:

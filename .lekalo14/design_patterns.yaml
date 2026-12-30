@@ -63,6 +63,12 @@ sending:
 
 # --- Template Method: the order is fixed, a round fills in its steps ---------
 
+mail_queue:
+  description: Letters leave through one queue; a pool fills in its columns, conditions and order
+  kind: template_method
+  patterns:
+    - send_queue: AbstractClass
+
 rounds:
   description: The rounds of the worker over the sites
   kind: template_method

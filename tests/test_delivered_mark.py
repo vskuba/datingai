@@ -331,7 +331,7 @@ class TestTheNumberSurvivesTheQuery:
         уйдёт никогда. В проекте это уже случалось с `reply_to`: ручка его
         передавала, запрос круга не выбирал, и всё ушедшее кругом шло не ответом.
         """
-        import src.dating.send_round as send_round_mod
+        from src.dating.send_queue import send_queue_next
 
         # ⚠ Задержка ответа по длине текста здесь ни при чём: вопрос теста — довёз
         # ли запрос круга номер обмена. Входящее письмо стоит временем `NOW()`, и
@@ -355,7 +355,7 @@ class TestTheNumberSurvivesTheQuery:
             await db.connection.commit()
 
         try:
-            letter = await send_round_mod._oldest(STAND_SITE, 'mail_reply')
+            letter = await send_queue_next(STAND_SITE, 'mail_reply')
 
             assert letter is not None, 'письмо из пула не нашлось'
             assert int(letter['message_id']) == 4242, \
@@ -373,7 +373,7 @@ class TestTheNumberSurvivesTheQuery:
         верни условие не к той таблице — и письма избранным молча перестанут
         отмечаться, пока ответы отмечаются исправно.
         """
-        import src.dating.send_round as send_round_mod
+        from src.dating.send_queue import send_queue_next
 
         async with mysql_get_db_async() as db:
             # ⚠ Письмо избранному круг берёт **только у анкеты в сети**: оно
@@ -391,7 +391,7 @@ class TestTheNumberSurvivesTheQuery:
             await db.connection.commit()
 
         try:
-            letter = await send_round_mod._oldest(STAND_SITE, 'favorite_mail')
+            letter = await send_queue_next(STAND_SITE, 'favorite_mail')
 
             assert letter is not None, 'письмо из пула не нашлось'
             assert int(letter['message_id']) == 4343, \

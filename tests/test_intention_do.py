@@ -451,9 +451,9 @@ class TestThePoolIsCounted:
     def test_the_send_round_knows_it(self):
         """⚠ Свой круг отправки ему не заводили: пауза между письмами одной
         учётки общая, и два круга дали бы `ERROR_TOO_MANY_REQUESTS`."""
-        from src.dating.send_round import _POOLS
+        from src.dating.send_queue import send_queue
 
-        assert 'intention_mail' in [one[1] for one in _POOLS]
+        assert send_queue('intention_mail').pool.flag == 'chat_intention_do_on'
 
 
 class TestTheHandles:

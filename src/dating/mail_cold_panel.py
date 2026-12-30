@@ -55,6 +55,7 @@ from logging_.logging_ import logger_info
 
 from mysql_.mysql_ import mysql_get_db_async
 
+from src.dating.mail_pool import mail_pool_tables
 from src.dating.panel_fetch import (DatingPanelFetchError, panel_fetch_post)
 
 # Драйверы сайтов, чья панель умеет **сочинять** письмо. Не «любая панель»:
@@ -64,7 +65,7 @@ MAIL_COLD_PANEL_DRIVERS = ('step2love',)
 
 # Пулы холодных писем: у всех адресат не писал нам первым. `mail_reply` —
 # исключение: у него входящее письмо есть, и ему дорога `mail_reply_panel.py`.
-MAIL_COLD_PANEL_TABLES = ('mailing', 'favorite_mail', 'intention_mail')
+MAIL_COLD_PANEL_TABLES = mail_pool_tables('cold_panel')
 
 # Страница сочинения и её команды — имена сняты с `mailbox.js` живые. Команда
 # едет **в строке запроса** (`?com=`), поля — телом: так делает сама страница.

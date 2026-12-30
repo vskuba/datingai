@@ -15,7 +15,9 @@ import uuid
 
 import pytest
 
+from src.dating import send_queue
 from src.dating import send_round as round_
+from src.dating.mail_pool import MAIL_POOLS
 from src.dating.send_round import send_round_run, send_why
 from src.dating.site_setting import SITE_KNOWN
 
@@ -35,6 +37,12 @@ LIVE_SITE = 343
 # `24:00` — законный конец суток и здесь, и на проде: правая граница смены
 # строгая (`from <= minutes < to`), так что 1440 включает и последнюю минуту.
 ALWAYS = [{'from': '00:00', 'to': '24:00'}]
+
+
+def _patch_uids(monkeypatch, value) -> None:
+    """Остывшие адресаты — и у очереди, и у карточек страницы: список спрашивают оба."""
+    for module in (round_, send_queue):
+        monkeypatch.setattr(module, 'mail_wait_uids', value)
 
 
 @pytest.fixture
@@ -136,7 +144,7 @@ def post(monkeypatch):
     # (`mail_wait_uids`), а живого Redis у сюиты с хоста нет — его адрес в `.env`
     # внутренний. Про саму остуду есть свой файл (`test_mail_wait.py`); здесь она
     # должна просто не мешать.
-    monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
+    _patch_uids(monkeypatch, lambda site_id, table='mailing': [])
 
     return sent
 
@@ -823,7 +831,7 @@ class TestThePauseBelongsToThePair:
         """
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
-        monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
+        monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
         await _letter(profile, 'favorite_mail', tried=True)
 
         await send_round_run(0)
@@ -837,7 +845,7 @@ class TestThePauseBelongsToThePair:
         контакту; «сайт не принимает» без своей попытки было бы неправдой."""
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
-        monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
+        monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
         await _letter(profile, 'favorite_mail', uid='tried-1', tried=True)
         fresh = await _letter(profile, 'favorite_mail', uid='fresh-1')
 
@@ -853,7 +861,7 @@ class TestThePauseBelongsToThePair:
         карточку не держит — она идёт к сайту сама; пробованная — ждёт."""
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
-        monkeypatch.setattr(round_, 'mail_wait_uids',
+        _patch_uids(monkeypatch,
                             lambda site_id, table='mailing': ['cool-tried', 'cool-fresh'])
         await _letter(profile, 'favorite_mail', uid='cool-tried', tried=True)
         fresh = await _letter(profile, 'favorite_mail', uid='cool-fresh')
@@ -866,8 +874,8 @@ class TestThePauseBelongsToThePair:
     async def test_the_mailing_still_respects_the_inbox_refusal(
             self, site, profile, post, monkeypatch):
         """Рассылка — холодное обращение: там остуда держит и непробованное."""
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': ['cool-m'])
-        monkeypatch.setattr(round_, 'mail_wait_fresh_uids', lambda site_id: [])
+        _patch_uids(monkeypatch, lambda site_id, table='mailing': ['cool-m'])
+        monkeypatch.setattr(send_queue, 'mail_wait_fresh_uids', lambda site_id: [])
         await self._online(profile)
         held = await _letter(profile, uid='cool-m')
         # Контроль: незаблокированному адресату рассылка уходит — значит, тест
@@ -887,7 +895,7 @@ class TestThePauseBelongsToThePair:
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
         monkeypatch.setattr(
-            round_, 'mail_wait_girls',
+            send_queue, 'mail_wait_girls',
             lambda site_id, table='mailing': [int(profile)] if table == 'mailing' else [])
         letter = await _letter(profile, 'favorite_mail')
 
@@ -905,8 +913,8 @@ class TestThePauseBelongsToThePair:
         """
         await self._favorites_on(0, monkeypatch)
         await self._online(profile)
-        monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
-        monkeypatch.setattr(round_, 'mail_wait_girls_left', lambda site_id, table='mailing': 5 * 3600)
+        monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
+        monkeypatch.setattr(send_queue, 'mail_wait_girls_left', lambda site_id, table='mailing': 5 * 3600)
         await _letter(profile, 'favorite_mail', tried=True)
 
         said = await send_why(SITE, 'favorite_mail', 0)
@@ -924,7 +932,7 @@ class TestThePauseBelongsToThePair:
         try:
             await self._online(profile)
             await self._online(other)
-            monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
+            monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
             await _letter(profile, 'favorite_mail', uid='lim-1')
             await _letter(other, 'favorite_mail', uid='lim-2')
 
@@ -992,11 +1000,11 @@ class TestTheFlagsAgree:
     def test_every_pool_switch_opens_a_site(self):
         import inspect
 
-        from src.dating.send_round import _POOLS, _sites
+        from src.dating.send_round import _sites
 
         said = set(re.findall(r"'([a-z_]+_on)'", inspect.getsource(_sites)))
 
-        assert said == {one[0] for one in _POOLS}, (
+        assert said == {one.flag for one in MAIL_POOLS}, (
             'списки выключателей разошлись: пул, которого нет в `_sites`, '
             'не получит ни одного сайта и промолчит без ошибки')
 
@@ -1027,45 +1035,59 @@ class TestTheQueryCarriesWhatMarksNeed:
     прогоном можно лишь через сутки и случайно — ровно так его и находили.
     """
 
-    def _query(self) -> str:
-        import inspect
+    @staticmethod
+    async def _query(monkeypatch, table: str) -> str:
+        """Запрос, который очередь пула и правда отдаёт базе."""
+        said = []
 
-        from src.dating import send_round
+        class _Db:
+            async def __aenter__(self):
+                return self
 
-        return inspect.getsource(send_round)
+            async def __aexit__(self, *args):
+                return False
 
-    def test_the_intention_columns_are_selected(self):
+            async def execute(self, sql, args=()):
+                said.append(sql)
+
+            async def fetchone(self):
+                return None
+
+        async def _none(*args, **kwargs):
+            return ''
+
+        monkeypatch.setattr(send_queue, 'mysql_get_db_async', _Db)
+        monkeypatch.setattr(send_queue, 'favorite_mail_pairs_busy_sql', _none)
+        monkeypatch.setattr(send_queue, 'reply_delay_hold_sql', _none)
+        await send_queue.send_queue_next(LIVE_SITE, table)
+
+        return said[-1]
+
+    async def test_the_intention_columns_are_selected(self, monkeypatch):
         """⚠⚠ `intention_id` закрывает обещание, `gallery_file_id` помнит
         снимок. Без них ушедшее письмо не делает ни того, ни другого — и
         следующее обещание отправит тот же кадр второй раз."""
-        code = self._query()
+        sql = await self._query(monkeypatch, 'intention_mail')
 
-        assert 'm.intention_id' in code and 'm.gallery_file_id' in code, (
+        assert 'm.intention_id' in sql and 'm.gallery_file_id' in sql, (
             'запрос круга не выбирает столбцы исполнения — отметки лягут на '
             'нули и молча ничего не сделают')
 
-    def test_they_ride_only_for_their_table(self):
+    async def test_the_columns_ride_only_for_their_table(self, monkeypatch):
         """⚠ У прочих пулов этих колонок нет вовсе: выбери их безусловно, и
         запрос упал бы на `mailing` с «Unknown column»."""
-        code = self._query()
-        spot = code.find('m.intention_id')
-        head = code.rfind('\n', 0, spot - 120)
+        for table, column in (('intention_mail', 'm.intention_id'),
+                              ('mail_reply', 'i.message_id AS reply_to'),
+                              ('favorite_mail', 'm.template_id')):
+            for pool in MAIL_POOLS:
+                sql = await self._query(monkeypatch, pool.table)
+                assert (column in sql) == (pool.table == table), (pool.table, column)
 
-        assert "table == 'intention_mail'" in code[head:spot + 160], (
-            'столбцы исполнения выбираются безусловно — другие пулы упадут')
+        for pool in MAIL_POOLS:
+            sql = await self._query(monkeypatch, pool.table)
+            assert ('m.message_id' in sql) == pool.talk, pool.table
 
-    def test_every_optional_column_is_in_the_select(self):
-        """⚠ Собранные куски обязаны попасть **в сам запрос**: объявить
-        переменную и забыть подставить — то же молчание, что и не объявить.
-        """
-        code = self._query()
-        spot = code.find('SELECT m.id, m.site_id')
-        query = code[spot:code.find('ORDER BY m.id LIMIT 1', spot)]
-
-        for piece in ('{reply_to}', '{message_id}', '{doing}'):
-            assert piece in query, f'кусок {piece} собран, но не подставлен'
-
-    def test_the_query_feeds_every_field_the_history_reads(self):
+    async def test_the_query_feeds_every_field_the_history_reads(self, monkeypatch):
         """⚠⚠⚠ Главная проверка класса: поля берутся **из самого читателя**.
 
         Прежние три проверки знают имена столбцов наперёд, и четвёртый случай
@@ -1092,16 +1114,9 @@ class TestTheQueryCarriesWhatMarksNeed:
         assert fields, ('сторож не нашёл в `_history_write` ни одного поля '
                         'строки — изменилась форма чтения, проверка ослепла')
 
-        code = self._query()
-        spot = code.find('SELECT m.id, m.site_id')
-        query = code[spot:code.find('ORDER BY m.id LIMIT 1', spot)]
-
-        # Кусками уезжают столбцы, которых у прочих пулов нет; для нашей сверки
-        # важно лишь то, что столбец в запрос попадает хоть каким способом.
-        optional = re.findall(r"',\s*m\.(\w+)'", code)
-
-        missing = sorted(f for f in fields
-                         if f'm.{f}' not in query and f not in optional)
+        # ⚠ Спрашиваем те пулы, чьё письмо кладёт в историю сам круг.
+        query = await self._query(monkeypatch, 'intention_mail')
+        missing = sorted(f for f in fields if f'm.{f}' not in query)
 
         assert not missing, (
             f'`_history_write` читает из строки {missing}, а запрос круга их '
@@ -1144,7 +1159,7 @@ class TestMailingTakesTurnsAndWaitsCheap:
 
         monkeypatch.setattr(round_, '_send', _wait)
         monkeypatch.setattr(round_, '_sent_at', {})
-        monkeypatch.setattr(round_, 'mail_wait_uids', lambda site_id, table='mailing': [])
+        _patch_uids(monkeypatch, lambda site_id, table='mailing': [])
         await _letter(profile)
 
         assert (await send_round_run(0))['waited'] == 1
@@ -1162,7 +1177,7 @@ class TestFreshDeliveryHoldsTheMailingAnHour:
 
     async def test_the_mailing_skips_a_fresh_recipient(self, site, profile, post,
                                                        monkeypatch):
-        monkeypatch.setattr(round_, 'mail_wait_fresh_uids', lambda site_id: ['fresh-1'])
+        monkeypatch.setattr(send_queue, 'mail_wait_fresh_uids', lambda site_id: ['fresh-1'])
         await _letter(profile, uid='fresh-1')
         other = await _letter(profile, uid='fresh-2')
 
@@ -1172,7 +1187,7 @@ class TestFreshDeliveryHoldsTheMailingAnHour:
             'рассылка написала тому, кому письмо дошло только что'
 
     async def test_a_reply_is_not_held(self, site, profile, post, monkeypatch):
-        monkeypatch.setattr(round_, 'mail_wait_fresh_uids', lambda site_id: ['fresh-r'])
+        monkeypatch.setattr(send_queue, 'mail_wait_fresh_uids', lambda site_id: ['fresh-r'])
         reply = await _letter(profile, 'mail_reply', uid='fresh-r')
 
         await send_round_run(0)
@@ -1201,7 +1216,7 @@ class TestAPausedGirlLeavesTheMailing:
             'site_id': LIVE_SITE, 'login': f'snd-{uuid.uuid4().hex[:8]}@example.com',
             'password': 'x'})).json()['result']
         try:
-            monkeypatch.setattr(round_, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
+            monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table='mailing': [int(profile)])
             # ⚠⚠ Непробованное тоже держится: рассылке пауза анкеты — приговор
             # (обход только у фаворитов и ответов, `SEND_COOL_OWN_TRY`).
             await _letter(profile, uid='girl-1')

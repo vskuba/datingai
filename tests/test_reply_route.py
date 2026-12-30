@@ -22,7 +22,7 @@ import pytest
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.mail_send import DatingMailSendError, mail_send_one
-from src.dating.send_round import _oldest
+from src.dating.send_queue import send_queue_next as _oldest
 from tests.panel_fake import (PANEL_FAKE_STATE, PANEL_FAKE_URL,
                               panel)  # noqa: F401 — фикстура
 from tests.site_api_fake import SITE_API_FAKE_BASE, SITE_API_FAKE_PASSWORD

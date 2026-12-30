@@ -53,6 +53,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.log import log_write
+from src.dating.mail_pool import DatingMailPool, mail_pool, mail_pool_tables
 from src.dating.mail_statistic import mail_statistic_note
 from src.dating.mail_wait import (mail_wait_fresh_mark, mail_wait_girl_mark,
                                   mail_wait_mark, mail_wait_words)
@@ -91,8 +92,7 @@ MAIL_ATTACH_MAX = 2 * 1024 * 1024
 # обязано смотреть в эти три таблицы и ни в какие другие: для получателя письма
 # приходят в одну почту, а для сайта уходят от одной девушки. Список один и
 # лежит здесь — там же, где отправка.
-MAIL_SEND_TABLES = ('mailing', 'mail_reply',
-                           'favorite_mail', 'intention_mail')
+MAIL_SEND_TABLES = mail_pool_tables()
 
 # Пулы, письма которых сочиняет `dating_talk`, — только их обмены лежат у соседа
 # в `companion_session`.
@@ -100,7 +100,7 @@ MAIL_SEND_TABLES = ('mailing', 'mail_reply',
 # ⚠⚠ `mailing` сюда не входит и входить не должен: рассылка идёт своим workflow
 # (`mail_agent.py`), обмена разговора у неё нет, и отметка ушла бы в пустоту либо,
 # хуже, в чужую строку с совпавшим номером.
-MAIL_SEND_TALK_TABLES = ('mail_reply', 'favorite_mail')
+MAIL_SEND_TALK_TABLES = mail_pool_tables('talk')
 
 # Пулы, письма которых **сочинены не прогоном**, — их обмен у соседа заводим
 # сами, после отправки (`_history_write`).
@@ -113,7 +113,7 @@ MAIL_SEND_TALK_TABLES = ('mail_reply', 'favorite_mail')
 # ⚠ `mailing` и инвайты сюда не входят намеренно: они идут своими workflow,
 # это холодное обращение к незнакомому, и разговора, который надо помнить,
 # там ещё нет.
-MAIL_SEND_HISTORY_TABLES = ('intention_mail',)
+MAIL_SEND_HISTORY_TABLES = mail_pool_tables('history')
 
 # Пулы, которые считает **пауза пары** (`favorite_mail_gap`).
 #
@@ -160,7 +160,7 @@ MAIL_SEND_HISTORY_TABLES = ('intention_mail',)
 # разговорным ритмом, и два её письма в одну минуту выдают автомат независимо от
 # того, чем второе вызвано. Обратное — «обещанное важнее, пусть идёт сразу» —
 # верно по смыслу, но видно со стороны ровно как частота.
-MAIL_SEND_GAP_TABLES = ('mail_reply', 'favorite_mail', 'intention_mail')
+MAIL_SEND_GAP_TABLES = mail_pool_tables('gap')
 
 # Примета «учётка анкеты спрашивает слишком часто». ⚠⚠ Временный отказ, и не про
 # получателя: сайт держит учётку несколько секунд. Прежде он ложился письму в
@@ -182,8 +182,7 @@ MAIL_SEND_TOO_FAST = 'ERROR_TOO_MANY_REQUESTS'
 # `intention_mail` о снимке **просили**, и без него письмо не уходит вовсе; у
 # ответа и приставания он выпал жребием (`mail_shot.py`), а у рассылки берётся
 # всегда, когда есть свободный, — обе потерю переживут, письмо уйдёт текстом.
-MAIL_SEND_SHOT_TABLES = ('intention_mail', 'mail_reply', 'favorite_mail',
-                         'mailing')
+MAIL_SEND_SHOT_TABLES = mail_pool_tables('shot')
 
 # Пулы, письмо которых ждёт **по длине своего текста** (`reply_delay.py`).
 #
@@ -194,7 +193,7 @@ MAIL_SEND_SHOT_TABLES = ('intention_mail', 'mail_reply', 'favorite_mail',
 # ⚠ Зато есть обещание: оно само сказало «напишу скоро», и рассказ в двести
 # слов через полторы минуты читается так же плохо, как мгновенный ответ. Точка
 # отсчёта у него своя — минута, когда обещание дано.
-MAIL_SEND_DELAY_TABLES = ('mail_reply', 'intention_mail')
+MAIL_SEND_DELAY_TABLES = mail_pool_tables('delay')
 
 
 def mail_sent_union(where: str, select: str = 'sent_at',
@@ -272,7 +271,7 @@ class DatingMailWaitError(DatingMailSendError):
     ⚠ **Наследник, а не отдельная ветка.** Пять дорог отправки ловят
     `DatingMailSendError` и показывают его текст человеку — это поведение верно и
     здесь. Различие ровно одно: причину **не пишем в `error`**, иначе круг к
-    письму не вернётся никогда (`send_round._oldest`). Решает это одна дверь —
+    письму не вернётся никогда (`send_queue.send_queue_next`). Решает это одна дверь —
     `mail_send_fail`, и переспрашивать её род ошибки вызывающим не нужно.
     """
 
@@ -343,32 +342,9 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
     # отправки, — и развилка у каждого разошлась бы: этой бедой уже обожглись на
     # `reply_to`, который кнопка передавала, а круг терял.
     #
-    # ⚠ Спрашиваем **до** `check-send`: между разрешением и отправкой не делаем
-    # ничего, `CheckId` живёт десять секунд.
-    if str(table) == 'mail_reply':
-        # ⚠⚠ **Сперва — живой взгляд на сайт: а не ответил ли уже человек.**
-        # Проверка круга была сочинением — между ним и этой секундой минуты
-        # генерации и часы `reply_delay`, и человек мог ответить на сайте
-        # посреди них. Здесь, а не у вызывающих: эта дверь — и круг, и кнопка.
-        from src.dating.mail_human import mail_human_answered
-
-        if await mail_human_answered(letter, profile, base, password):
-            raise DatingMailSendError(
-                'ответ не ушёл: на письмо уже ответил человек на сайте')
-
-        done = await _by_panel(letter, table, int(profile.get('id') or 0))
-        if done is not None:
-            return done
-    elif not str(base or '').strip():
-        # ⚠ **У сайта нет API-ручки.** Не «мы её не настроили»: у Step2Love ручки
-        # нет вовсе, и прежняя ошибка «у сайта не задан адрес API» звала человека
-        # в настройку, где настраивать нечего. Панель агентства умеет **сочинять**
-        # письмо — для холодных пулов это та же дорога, по которой оператор пишет
-        # руками. Умел — шлём ей; не умел — прежняя ошибка, она честна для сайта,
-        # у которого и панели сочинять нечем.
-        done = await _cold_by_panel(letter, profile, table)
-        if done is not None:
-            return done
+    done = await _side_road(letter, profile, base, password, table)
+    if done is not None:
+        return done
 
     if not str(base or '').strip():
         raise DatingMailSendError('у сайта не задан адрес API '
@@ -390,26 +366,8 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
         await mail_statistic_note(int(profile.get('site_id') or 0),
                                  int(profile.get('id') or 0), uid, table, str(e))
 
-        _too_fast_check(str(e), e.raw)
-
-        # ⚠⚠ **Сперва временная причина, и только потом вечная.** «У него
-        # переполнен ящик за этот час» — это 1392 отказа из 1463 на живом проде, и
-        # до появления остуды каждый такой отказ хоронил письмо навсегда: причина
-        # ложилась в `error`, а строки с причиной круг не берёт.
-        left = (mail_wait_girl_mark(int(profile.get('site_id') or 0),
-                                    int(profile.get('id') or 0), str(e),
-                                    table)
-                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e),
-                                  table))
-        if left:
-            raise DatingMailWaitError(mail_wait_words(str(e), left), e.raw)
-
-        # ⚠ Отказ приходит **и на этом шаге**: «можно ли писать этому человеку» —
-        # ровно тот вопрос, на который сайт отвечает «он вас закрыл».
-        await _deny_check(profile, letter, table, uid, str(e))
-
-        raise DatingMailSendError(f'сайт не дал разрешения на отправку: {e}',
-                                  e.raw)
+        await _refused(profile, letter, table, uid, e,
+                       'сайт не дал разрешения на отправку')
 
     check_id = str(check.get(MAIL_SEND_CHECK_FIELD) or '').strip()
     if not check_id:
@@ -425,22 +383,10 @@ async def mail_send_one(letter: dict, profile: dict, base: str,
             payload=_payload(check_id, uid, body, reply_to, attach),
             method='POST', door=REQUEST_SEND)
     except DatingSiteApiError as e:
-        _too_fast_check(str(e), e.raw)
-
         # ⚠ Та же развилка, что и у разрешения: ящик получателя мог переполниться
         # между двумя шагами — их разделяют доли секунды, но предел считает не
-        # только нас. Правило одно на оба отказа.
-        left = (mail_wait_girl_mark(int(profile.get('site_id') or 0),
-                                    int(profile.get('id') or 0), str(e),
-                                    table)
-                or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e),
-                                  table))
-        if left:
-            raise DatingMailWaitError(mail_wait_words(str(e), left), e.raw)
-
-        await _deny_check(profile, letter, table, uid, str(e))
-
-        raise DatingMailSendError(f'сайт не принял письмо: {e}', e.raw)
+        # только нас.
+        await _refused(profile, letter, table, uid, e, 'сайт не принял письмо')
 
     # ⚠ Ответ сайта храним **как есть**, и у удачи тоже: «доставлено» — это наш
     # вывод из его слов, а не его слова. У инвайтов этот же разрыв уже стоил
@@ -472,7 +418,7 @@ async def mail_send_try(letter: dict, table: str = 'mailing') -> None:
     """Ставит строке пула время попытки — `try_at = NOW()`.
 
     ⚠⚠ **Единственное место, где это число записывается.** Очередь
-    (`send_round._oldest`) ставит непробованные вперёд, а между пробованными
+    (`send_queue.send_queue_next`) ставит непробованные вперёд, а между пробованными
     берёт того, кто ждёт дольше, — иначе карточка, у которой временная беда,
     оставалась бы первой по `id` и круг бился бы в неё каждые несколько секунд
     (замер прода 26.11.2026: `favorite_mail` #2276 — повтор каждые 6 с).
@@ -483,7 +429,7 @@ async def mail_send_try(letter: dict, table: str = 'mailing') -> None:
     (`except Exception`) в дверь не идёт, а греться на одном письме нельзя.
 
     ⚠ Отметка не решает, вернётся ли круг: у неудачи с причиной (`error`) его не
-    будет и с `try_at` — это правило `_oldest` не меняет.
+    будет и с `try_at` — это правило `send_queue_next` не меняет.
     """
     letter_id = int(letter.get('id') or 0)
 
@@ -522,7 +468,7 @@ async def mail_send_fail(letter: dict, error, table: str = 'mailing') -> None:
 
     ⚠ **Молчание здесь — это решение, а не пропуск.** Временная причина не ложится
     в `error` намеренно: там она запрещает кругу вернуться к письму
-    (`send_round._oldest`). Человеку же она видна — её несёт текст исключения в
+    (`send_queue.send_queue_next`). Человеку же она видна — её несёт текст исключения в
     ответе кнопки и в журнале анкеты.
 
     ⚠⚠ **Отметка попытки — здесь, до разбора исхода: и `wait`, и `fail` —
@@ -592,27 +538,21 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
     # ⚠ Ответ сайта пишем, только когда он есть: пустая строка затёрла бы то, что
     # записала сама отправка, — исход отмечают дважды (здесь и у вызывающего).
     said = str(answer or '')[:MAIL_SEND_ERROR_MAX]
-    tail = ', answer = %s' if said else ''
+    why = '' if sent else str(error or '')[:MAIL_SEND_ERROR_MAX]
+    status = "status = 'sent', sent_at = NOW(), " if sent \
+        else "status = 'failed', " if final else ''
 
     if sent:
         # ⚠ Дошло — час рассылка ему не пишет: удача выбирает его часовую норму
         # (`mail_wait.MAIL_WAIT_FRESH_KEY`). Здесь, а не в круге: через эту дверь
         # идут и круг, и кнопки, и все пулы.
         mail_wait_fresh_mark(int(letter.get('site_id') or 0), letter.get('uid'))
-        sql = (f"UPDATE {table} SET status = 'sent', sent_at = NOW(), error = ''"
-               f'{tail} WHERE id = %s')
-        args = ((said, letter_id) if said else (letter_id,))
-    elif final:
-        sql = f"UPDATE {table} SET status = 'failed', error = %s{tail} WHERE id = %s"
-        args = ((str(error or '')[:MAIL_SEND_ERROR_MAX], said, letter_id)
-                if said else (str(error or '')[:MAIL_SEND_ERROR_MAX], letter_id))
-    else:
-        sql = f'UPDATE {table} SET error = %s{tail} WHERE id = %s'
-        args = ((str(error or '')[:MAIL_SEND_ERROR_MAX], said, letter_id)
-                if said else (str(error or '')[:MAIL_SEND_ERROR_MAX], letter_id))
 
     async with mysql_get_db_async() as db:
-        await db.execute(sql, args)
+        await db.execute(
+            f'UPDATE {table} SET {status}error = %s'
+            f'{", answer = %s" if said else ""} WHERE id = %s',
+            (why, said, letter_id) if said else (why, letter_id))
         await db.connection.commit()
 
     # ⚠ Журнал — **после** записи в письмо, а не до: строка «письмо ушло» при
@@ -625,6 +565,75 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
         f'письмо ушло: {addressee}' if sent
         else f'письмо не ушло: {addressee} — {str(error or "причина неизвестна")}')
 
+    if sent:
+        await _sent_after(letter, mail_pool(table))
+
+
+# ── Приватное ────────────────────────────────────────────────────────────────
+
+
+async def _side_road(letter: dict, profile: dict, base: str, password: str,
+                     table: str) -> dict | None:
+    """Дорога мимо API сайта — панелью. `None` — её нет, письмо идёт ручкой."""
+    # ⚠ Спрашиваем **до** `check-send`: между разрешением и отправкой не делаем
+    # ничего, `CheckId` живёт десять секунд.
+    pool = mail_pool(table)
+    if pool and pool.reply:
+        # ⚠⚠ **Сперва — живой взгляд на сайт: а не ответил ли уже человек.**
+        # Проверка круга была сочинением — между ним и этой секундой минуты
+        # генерации и часы `reply_delay`, и человек мог ответить на сайте
+        # посреди них. Здесь, а не у вызывающих: эта дверь — и круг, и кнопка.
+        from src.dating.mail_human import mail_human_answered
+
+        if await mail_human_answered(letter, profile, base, password):
+            raise DatingMailSendError(
+                'ответ не ушёл: на письмо уже ответил человек на сайте')
+
+        return await _by_panel(letter, table, int(profile.get('id') or 0))
+
+    if not str(base or '').strip():
+        # ⚠ **У сайта нет API-ручки.** Не «мы её не настроили»: у Step2Love ручки
+        # нет вовсе, и прежняя ошибка «у сайта не задан адрес API» звала человека
+        # в настройку, где настраивать нечего. Панель агентства умеет **сочинять**
+        # письмо — для холодных пулов это та же дорога, по которой оператор пишет
+        # руками. Умел — шлём ей; не умел — прежняя ошибка, она честна для сайта,
+        # у которого и панели сочинять нечем.
+        return await _cold_by_panel(letter, profile, table)
+
+    return None
+
+
+async def _refused(profile: dict, letter: dict, table: str, uid: str,
+                   e: DatingSiteApiError, said: str) -> None:
+    """Сайт отказал на одном из двух шагов: разобрать, временно ли это. Бросает всегда.
+
+    Raises:
+        DatingMailWaitError: отказ временный — письмо остаётся чистым и ждёт.
+        DatingMailSendError: отказ настоящий; `said` — на каком шаге.
+    """
+    _too_fast_check(str(e), e.raw)
+
+    # ⚠⚠ **Сперва временная причина, и только потом вечная.** «У него
+    # переполнен ящик за этот час» — это 1392 отказа из 1463 на живом проде, и
+    # до появления остуды каждый такой отказ хоронил письмо навсегда: причина
+    # ложилась в `error`, а строки с причиной круг не берёт.
+    left = (mail_wait_girl_mark(int(profile.get('site_id') or 0),
+                                int(profile.get('id') or 0), str(e),
+                                table)
+            or mail_wait_mark(int(profile.get('site_id') or 0), uid, str(e),
+                              table))
+    if left:
+        raise DatingMailWaitError(mail_wait_words(str(e), left), e.raw)
+
+    # ⚠ Отказ приходит **и на этом шаге**: «можно ли писать этому человеку» —
+    # ровно тот вопрос, на который сайт отвечает «он вас закрыл».
+    await _deny_check(profile, letter, table, uid, str(e))
+
+    raise DatingMailSendError(f'{said}: {e}', e.raw)
+
+
+async def _sent_after(letter: dict, pool: DatingMailPool) -> None:
+    """Что сделать после ушедшего письма: доставка, снимок, обещание, история."""
     # ⚠⚠ **Доставка отмечается здесь, а не в круге отправки.** Через эту точку
     # проходят обе дороги письма — круг и путь через панель
     # (`mail_reply_panel.py`), — и она уже знает таблицу доводом `table`. Две
@@ -633,7 +642,7 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
     #
     # ⚠ Отметка **после** записи исхода: сосед может не ответить, а исход письма
     # обязан лечь в любом случае.
-    if sent and table in MAIL_SEND_TALK_TABLES:
+    if pool.talk:
         said = int(letter.get('message_id') or 0)
         await rhapsody_api_chat_delivered(said)
         # ⚠⚠ Письмо дошло — обещание из него становится настоящим. У писем
@@ -659,7 +668,7 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
     #
     # ⚠ Ставится **после** отправки, а не при выборе: первая же неудача иначе
     # сожгла бы кадр, и повторная попытка взяла бы другой.
-    if sent and int(letter.get('gallery_file_id') or 0):
+    if int(letter.get('gallery_file_id') or 0):
         from src.dating.companion_gallery import companion_gallery_sent
 
         try:
@@ -670,10 +679,10 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
         except Exception as e:
             # ⚠ Письмо **уже ушло**: исключение отсюда заставило бы вызывающего
             # считать отправку несостоявшейся. Молча, впрочем, не проходит.
-            logger_info(f"[dating] {table} #{letter.get('id')} ушло, а снимок "
+            logger_info(f"[dating] {pool.table} #{letter.get('id')} ушло, а снимок "
                         f'не отметился показанным: {e}')
 
-    if sent and table == 'intention_mail':
+    if pool.promise:
         from src.dating.intention_do import intention_mail_done
 
         await intention_mail_done(letter)
@@ -691,14 +700,10 @@ async def mail_send_mark(letter: dict, sent: bool, error: str = '',
     #
     # ⚠ Третий случай — пересказ из библиотеки (`dating_mail_remix`): пул
     # избранных, но обмена прогон не пишет. Узнаётся по шаблону без номера обмена.
-    if sent and (table in MAIL_SEND_HISTORY_TABLES
-                 or (table == 'favorite_mail' and letter.get('template_id')
-                     and letter.get('author') == 'agent'
-                     and not int(letter.get('message_id') or 0))):
-        await _history_write(letter, table)
-
-
-# ── Приватное ────────────────────────────────────────────────────────────────
+    retold = (letter.get('template_id') and letter.get('author') == 'agent'
+              and not int(letter.get('message_id') or 0))
+    if pool.history or (pool.library and retold):
+        await _history_write(letter, pool.table)
 
 
 async def mail_send_history(letter: dict, table: str) -> None:

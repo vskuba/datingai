@@ -401,25 +401,28 @@ class TestThePromiseWaitsToo:
             'обещание ушло, пока ответ с ним лежит неотправленным — рассказ '
             'придёт раньше обещания его написать')
 
-    async def test_the_sending_asks_for_both_pools(self):
+    async def test_the_sending_asks_for_both_pools(self, monkeypatch):
         """⚠ Условие обязано доехать до круга отправки: правило, которое
         считает, но никого не держит, — это отсутствие правила."""
-        import inspect
-
-        from src.dating import send_round
+        from src.dating import send_queue
         from src.dating.mail_send import MAIL_SEND_DELAY_TABLES
 
         assert set(MAIL_SEND_DELAY_TABLES) == {'mail_reply', 'intention_mail'}
         assert 'mailing' not in MAIL_SEND_DELAY_TABLES, (
             'рассылку задержали ни за что: входящего у неё нет')
 
-        code = inspect.getsource(send_round._send if hasattr(send_round, '_send')
-                                 else send_round)
+        asked = []
 
-        assert 'MAIL_SEND_DELAY_TABLES' in inspect.getsource(send_round), (
-            'круг отправки спрашивает задержку не у всех пулов')
-        assert 'table=table' in inspect.getsource(send_round), (
-            'пул не передаётся — задержка посчитается по чужому запросу')
+        async def _hold(site_id, table):
+            asked.append(table)
+            return ''
+
+        monkeypatch.setattr(send_queue, 'reply_delay_hold_sql', _hold)
+        for table in MAIL_SEND_DELAY_TABLES:
+            await send_queue.send_queue(table).where(SITE)
+
+        assert asked == list(MAIL_SEND_DELAY_TABLES), (
+            'круг отправки спрашивает задержку не у всех пулов либо по чужому запросу')
 
     async def test_the_idle_is_explained_for_promises_too(self, girl,
                                                           monkeypatch):
@@ -433,7 +436,7 @@ class TestThePromiseWaitsToo:
         ⚠ Спрашиваем **само объяснение**, а не весь разбор простоя: у того
         своя очередь причин (выключатель, расписание, пауза), и они про другое.
         """
-        from src.dating.send_round import _replies_wait
+        from src.dating.send_queue import _replies_wait
 
         _coefficient(monkeypatch, 30)
         await self._promise(girl, words=300, ago_min=1)
@@ -444,19 +447,16 @@ class TestThePromiseWaitsToo:
             f'молчание пула обещаний не объяснено: {why!r}')
         assert 'через' in why, 'срок не назван — читается как зависший круг'
 
-    def test_the_explanation_covers_both_pools(self):
+    async def test_the_explanation_covers_both_pools(self, monkeypatch):
         """⚠ Разбор простоя обязан спрашивать объяснение **у обоих** пулов,
         которым задержка положена: своё условие для каждого разошлось бы со
         списком при первой же правке."""
-        import inspect
+        from src.dating import send_queue
+        from src.dating.mail_send import MAIL_SEND_DELAY_TABLES
 
-        from src.dating import send_round
+        async def _why(site_id, table='mail_reply'):
+            return f'пишется {table}'
 
-        # ⚠ Разбор идёт в `_nothing_to_send` — `send_why` зовёт её
-        # после выключателей и расписания.
-        code = inspect.getsource(send_round._nothing_to_send)
-
-        assert 'MAIL_SEND_DELAY_TABLES' in code, (
-            'разбор простоя знает про задержку только у ответов')
-        assert '_replies_wait(site_id, table)' in code, (
-            'пул не передаётся — объяснение посчитается по чужому запросу')
+        monkeypatch.setattr(send_queue, '_replies_wait', _why)
+        for table in MAIL_SEND_DELAY_TABLES:
+            assert await send_queue.send_queue(table).idle(SITE) == f'пишется {table}'

@@ -396,20 +396,40 @@ class TestTheOneDoor:
 class TestTheQueueSkipsThem:
     """⚠ Очередь отправки обходит остывших — **условием в запросе**."""
 
-    def test_the_selection_asks_the_list(self):
+    async def test_the_selection_asks_the_list(self, monkeypatch):
         """Круг берёт из пула одно письмо за заход. Отсей он остывшего после
         выборки — заход кончился бы ничем при сорока девяти письмах другим."""
-        from src.dating.send_round import _oldest
+        from src.dating import send_queue
 
-        code = inspect.getsource(_oldest)
+        said = []
 
-        assert 'mail_wait_uids' in code, 'очередь снова не смотрит на остуду'
-        assert 'NOT IN' in code, 'остывшие отсеиваются после выборки, а не в ней'
+        class _Db:
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *args):
+                return False
+
+            async def execute(self, sql, args=()):
+                said.append((sql, args))
+
+            async def fetchone(self):
+                return None
+
+        monkeypatch.setattr(send_queue, 'mysql_get_db_async', _Db)
+        monkeypatch.setattr(send_queue, 'mail_wait_uids', lambda site_id, table: ['cool-1'])
+        monkeypatch.setattr(send_queue, 'mail_wait_fresh_uids', lambda site_id: [])
+        monkeypatch.setattr(send_queue, 'mail_wait_girls', lambda site_id, table: [])
+        await send_queue.send_queue_next(SITE, 'mailing')
+
+        sql, args = said[-1]
+        assert 'm.uid NOT IN (%s)' in sql, 'остывшие отсеиваются после выборки, а не в ней'
+        assert args[-1] == 'cool-1', 'очередь снова не смотрит на остуду'
 
     def test_the_idle_reason_names_the_cooldown(self):
         """⚠ «Пул полон, а ничего не уходит» — состояние, которое без объяснения
         читается как поломка (`send_why`)."""
-        from src.dating.send_round import _cooling_wait
+        from src.dating.send_queue import _cooling_wait
 
         code = inspect.getsource(_cooling_wait)
 
