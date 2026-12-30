@@ -16,6 +16,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 import src.dating.send as send_mod
 from src.dating.send import _her_side_newer
+from src.dating.send_way_registry import SEND_WAYS
 
 pytestmark = pytest.mark.chat
 
@@ -71,7 +72,7 @@ class TestTheSendObeysIt:
         code = inspect.getsource(send_mod.send_message)
 
         assert '_her_side_newer(' in code
-        assert code.index('_her_side_newer(') < code.index('_send_http('), \
+        assert code.index('_her_side_newer(') < code.index('way.run('), \
             'проверка стоит после отправки — ответ уйдёт поверх оператора'
 
     def test_the_socket_keeps_its_own_check(self):
@@ -79,7 +80,8 @@ class TestTheSendObeysIt:
         code = inspect.getsource(send_mod.send_message)
         at = code.index('_her_side_newer(')
 
-        assert "transport != 'panel_socket'" in code[at - 200:at]
+        assert 'not way.sees_dialog' in code[at - 200:at]
+        assert [one.name for one in SEND_WAYS.values() if one.sees_dialog] == ['panel_socket']
 
     def test_the_skip_speaks_the_socket_shape(self):
         """⚠ Ответ тот же, что у сокета: `skipped` и `theirs` — их читает `answer.py`."""

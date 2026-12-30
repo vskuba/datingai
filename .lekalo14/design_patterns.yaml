@@ -59,6 +59,8 @@ sending:
   kind: strategy
   patterns:
     - send_door: Context
+    - send_way_registry: Context
+    - send_way_contract: Strategy
     - send_way+: ConcreteStrategy
 
 # --- Template Method: the order is fixed, a round fills in its steps ---------

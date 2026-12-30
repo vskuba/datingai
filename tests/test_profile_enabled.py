@@ -106,7 +106,7 @@ class TestSendRefusesWhenDisabled:
 
             return {'status': 'ok'}
 
-        monkeypatch.setattr(send, 'scenario_run', _run)
+        monkeypatch.setattr('src.dating.send_scenario.scenario_run', _run)
 
         result = await send.send_message(
             {'id': PROFILE_ID, 'site_id': SITE, 'login': 'x', 'enabled': 0},
@@ -157,10 +157,11 @@ class TestSendRefusesWhenDisabled:
         async def _setting(site_id, key):
             return 'пароль' if key == 'api_password' else ''
 
-        monkeypatch.setattr(send, 'scenario_run', _run)
-        monkeypatch.setattr(send, 'rhapsody_api_site_variable', _var)
-        monkeypatch.setattr(send, 'rhapsody_api_scenario_find', _find)
+        monkeypatch.setattr('src.dating.send_scenario.scenario_run', _run)
+        monkeypatch.setattr('src.dating.send_scenario.rhapsody_api_site_variable', _var)
+        monkeypatch.setattr('src.dating.send_scenario.rhapsody_api_scenario_find', _find)
         monkeypatch.setattr(send, 'site_setting', _setting)
+        monkeypatch.setattr('src.dating.send_scenario.site_setting', _setting)
 
         # Ключа `enabled` в словаре нет вовсе — как в строке до миграции.
         result = await send.send_message(
@@ -234,10 +235,9 @@ class TestNoDoubleSend:
             {'send': {'transport': 'scenario'}}, UID, text)
 
     async def test_same_text_twice_is_refused(self, dialogue, online, monkeypatch):
-        from src.dating import send
 
         runs = []
-        monkeypatch.setattr(send, 'scenario_run',
+        monkeypatch.setattr('src.dating.send_scenario.scenario_run',
                             lambda *a, **k: runs.append(a))
         dialogue['put']('привет')
 
@@ -396,10 +396,11 @@ def _scenario_ok(monkeypatch):
     async def _setting(site_id, key):
         return 'пароль' if key == 'api_password' else ''
 
-    monkeypatch.setattr(send, 'scenario_run', _run)
-    monkeypatch.setattr(send, 'rhapsody_api_site_variable', _var)
-    monkeypatch.setattr(send, 'rhapsody_api_scenario_find', _find)
+    monkeypatch.setattr('src.dating.send_scenario.scenario_run', _run)
+    monkeypatch.setattr('src.dating.send_scenario.rhapsody_api_site_variable', _var)
+    monkeypatch.setattr('src.dating.send_scenario.rhapsody_api_scenario_find', _find)
     monkeypatch.setattr(send, 'site_setting', _setting)
+    monkeypatch.setattr('src.dating.send_scenario.site_setting', _setting)
 
 
 class TestAutoRoundSkipsDisabled:

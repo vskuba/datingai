@@ -140,13 +140,28 @@ send_door:
   files: "src/dating/send.py"
   code:
     contain: "async def send_message(*"
+send_way_contract:
+  description: What every way to carry a line to the site must answer
+  files: "src/dating/send_way.py"
+  code:
+    contain: "class DatingSendWay:*"
+send_way_registry:
+  description: The ways by the word of the setting
+  files: "src/dating/send_way_registry.py"
+  code:
+    contain: "def send_way(*"
 send_way:
   description: One way to carry a line to the site
   files:
     - "src/dating/send_connection.py"
+    - "src/dating/send_http.py"
     - "src/dating/send_panel_socket.py"
+    - "src/dating/send_scenario.py"
+    - "src/dating/send_socket.py"
   code:
-    contain: "async def send_*_run(*"
+    contain:
+      - "async def send_*_run(*"
+      - "class DatingSend*(DatingSendWay):*"
 
 mail_pools:
   description: The letter pools described as data - the switch, the pace, what follows a sent letter

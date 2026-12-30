@@ -13,7 +13,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 import src.dating.answer as answer_mod
 import src.dating.photo_intim as intim_mod
-import src.dating.send as send_mod
+import src.dating.send_http as send_http
 from src.dating.photo_intim import (PHOTO_INTIM_PERCENT_SETTING, photo_intim_roll,
                                     photo_intim_send)
 from tests.conftest import TEST_STAND_SITE
@@ -130,7 +130,7 @@ class TestTheSend:
         assert "'paid': True" in code, 'интимное фото обязано уходить платным'
 
     def test_the_http_path_obeys_the_paid_flag(self):
-        code = inspect.getsource(send_mod._photo_paid)
+        code = inspect.getsource(send_http._photo_paid)
 
         assert "photo.get('paid')" in code
 

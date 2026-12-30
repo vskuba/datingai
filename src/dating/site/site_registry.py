@@ -46,7 +46,7 @@ DATING_SITE_DRIVERS = {
     # Мессенджер: реплика ждёт собеседника и не в сети (`reaches_offline`).
     DatingSiteChatLuxee.name: DatingSiteChatLuxee,
     # Сеть Goldenbride: кадры те же, что у умолчания, — но снимок в чат умеет
-    # (`POST /chat-photo`, `_send_http` в `send.py`). Умолчание снимка не знает,
+    # (`POST /chat-photo`, `send_http_run` в `send.py`). Умолчание снимка не знает,
     # поэтому фото-подарку нужен именно этот драйвер: `presence.driver = 'ladadate'`.
     DatingSiteChatLadadate.name: DatingSiteChatLadadate,
     DatingSiteChat.name: DatingSiteChat,

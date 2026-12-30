@@ -51,6 +51,8 @@
 from src.dating.chat_socket import (ChatSocketError, chat_socket_frame,
                                     chat_socket_hello, chat_socket_open,
                                     chat_socket_send)
+from src.dating.proxy import proxy_url
+from src.dating.send_way import (DatingSendLine, DatingSendWay, send_way_fail)
 
 # Имя приложения и метода у этого движка. В настройке сайта их можно
 # переопределить (`presence.send.app` / `.method`), но своего значения они не
@@ -60,6 +62,24 @@ SEND_CONNECTION_METHOD = 'sendMessage'
 
 # Где в кадре авторизации лежат живые чаты анкеты.
 SEND_CONNECTION_CHATS = 'chatObjectList'
+
+
+class DatingSendConnection(DatingSendWay):
+    """Кадр чат-сервера через HTTP (Step2Love)."""
+
+    # ⚠ Пишется как `socket`, и это не небрежность: кадры там те же, что у вебсокета, и
+    # чинить такую отправку идут туда же, куда с сокетом. Своё слово в столбце обещало
+    # бы третье место.
+    name = 'connection'
+
+    async def run(self, line: DatingSendLine) -> dict:
+        # ⚠ Cookie здесь берёт **сам транспорт**, а не `send_http._cookies`: чат живёт
+        # на поддомене (`chat.сайт`), а та отбирает по домену из `presence.base` простым
+        # вхождением — поддомен ей не подходит, и отправка получила бы пустую сессию при
+        # живом входе.
+        return await send_connection_run(line.profile, line.presence, line.send,
+                                         line.to_uid, line.text, line.message_uid,
+                                         await proxy_url(line.profile), line.may_invite)
 
 
 async def send_connection_run(profile: dict, presence: dict, send: dict,
@@ -89,15 +109,15 @@ async def send_connection_run(profile: dict, presence: dict, send: dict,
     """
     base = str(send.get('base') or '').rstrip('/')
     if not base:
-        return _fail('у сайта не задан адрес чата (presence.send.base)',
+        return send_way_fail('у сайта не задан адрес чата (presence.send.base)',
                      message_uid)
 
     try:
         opened = await chat_socket_open(profile, presence, send, base, proxy)
     except ChatSocketError as e:
-        return _fail(str(e), message_uid)
+        return send_way_fail(str(e), message_uid)
     except Exception as e:
-        return _fail(f'{type(e).__name__}: {e}', message_uid)
+        return send_way_fail(f'{type(e).__name__}: {e}', message_uid)
 
     chat_id = _chat_of(opened['frames'], to_uid)
 
@@ -124,7 +144,7 @@ async def send_connection_run(profile: dict, presence: dict, send: dict,
     try:
         said = await chat_socket_send(opened, base, presence, send, frame)
     except Exception as e:
-        return _fail(f'{type(e).__name__}: {e}', message_uid)
+        return send_way_fail(f'{type(e).__name__}: {e}', message_uid)
 
     return {**said, 'message_uid': message_uid, 'offline': False}
 
@@ -178,9 +198,3 @@ def _chat_of(frames: list, to_uid: str) -> int:
             return int(chat.get('chatID') or 0)
 
     return 0
-
-
-def _fail(error: str, message_uid: str, response: str = '') -> dict:
-    """Неудача в той же форме, что у прочих путей отправки."""
-    return {'ok': False, 'offline': False, 'response': response,
-            'message_uid': message_uid, 'status': 0, 'error': error}

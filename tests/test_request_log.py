@@ -249,9 +249,9 @@ class TestNotEveryFailureIsARequest:
 
     @pytest.mark.asyncio
     async def test_a_profile_without_a_socket_is_not_a_request(self, written):
-        from src.dating.send import _send_ws
+        from src.dating.send_socket import send_socket_run
 
-        got = await _send_ws({'id': 1, 'site_id': SITE, 'ws_url': ''}, None,
+        got = await send_socket_run({'id': 1, 'site_id': SITE, 'ws_url': ''}, None,
                              '40317', 'привет', 'uid-1')
 
         assert got['ok'] is False

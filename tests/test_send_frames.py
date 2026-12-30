@@ -16,7 +16,7 @@
 подтверждения.
 
 Сеть подменена фейковым сокетом: он копит отправленное и отдаёт заготовленные
-ответы. Базы здесь нет вовсе — `_send_ws` в неё не ходит, запись отправленного
+ответы. Базы здесь нет вовсе — `send_socket_run` в неё не ходит, запись отправленного
 живёт уровнем выше, в `send_message`.
 """
 
@@ -25,8 +25,8 @@ from pathlib import Path
 
 import pytest
 
-from src.dating import send as send_module
-from src.dating.send import _ack_wait, _hello_wait, _open_dialog, _send_ws
+from src.dating import send_socket as send_module
+from src.dating.send_socket import _ack_wait, _hello_wait, _open_dialog, send_socket_run
 from src.dating.site.site_base import site_base_render
 from src.dating.site.site_registry import site_registry_chat
 
@@ -213,7 +213,7 @@ class TestSendOutcome:
     """Чем кончилась отправка — и это главный вопрос ко всему модулю."""
 
     async def test_accepted(self, no_pause, fake_ws):
-        result = await _send_ws(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
+        result = await send_socket_run(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
 
         assert result['ok'] is True
         assert result['error'] == ''
@@ -226,13 +226,13 @@ class TestSendOutcome:
         сервер игнорирует молча — ни ответа, ни ошибки. Из-за одного этого
         заголовка все отправки уходили в никуда.
         """
-        await _send_ws(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
+        await send_socket_run(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
 
         assert fake_ws.kwargs['subprotocols'] == [SUBPROTOCOL]
 
     async def test_message_goes_after_prelude(self, no_pause, fake_ws):
         """Сообщение уходит последним — после приветствия и прелюдии."""
-        await _send_ws(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
+        await send_socket_run(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
 
         methods = [json.loads(raw)['method'] for raw in fake_ws.socket.sent]
         assert methods == list(PRELUDE) + [METHOD_SEND]
@@ -318,7 +318,7 @@ class TestSendOutcome:
 
     async def test_missing_socket_url_is_told_plainly(self):
         """Адрес сокета не снят — говорим, что делать, а не «ошибка соединения»."""
-        result = await _send_ws({**PROFILE, 'ws_url': ''}, SITE, TO_UID, 'x', MESSAGE_UID)
+        result = await send_socket_run({**PROFILE, 'ws_url': ''}, SITE, TO_UID, 'x', MESSAGE_UID)
 
         assert result['ok'] is False
         assert 'Залогиниться' in result['error']
@@ -401,7 +401,7 @@ def fake_ws_with(monkeypatch):
     async def run(frames):
         _ws_install(monkeypatch, frames)
 
-        return await _send_ws(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
+        return await send_socket_run(PROFILE, SITE, TO_UID, 'привет', MESSAGE_UID)
 
     return run
 
@@ -506,16 +506,23 @@ class TestSourceOfSend:
     """
 
     def test_every_transport_has_its_own_source(self):
-        from src.dating.send import SEND_SOURCE
+        from src.dating.send_way_registry import SEND_WAYS
 
-        assert SEND_SOURCE['http'] == 'http'
-        assert SEND_SOURCE['scenario'] == 'scenario'
-        assert SEND_SOURCE['ws'] == 'socket'
+        assert {name: way.source for name, way in SEND_WAYS.items()} == {
+            'http': 'http', 'scenario': 'scenario', 'ws': 'socket',
+            'connection': 'socket', 'panel_socket': 'socket'}
 
-    def test_unknown_transport_falls_back_to_socket(self):
-        """Незнакомый транспорт — `socket`: умолчание столбца, а не отказ записи.
-        Потерять отправленное сообщение из переписки хуже, чем ошибиться в
-        подписи, чем оно ушло."""
-        from src.dating.send import SEND_SOURCE
+    def test_unknown_transport_goes_by_the_handle(self):
+        """Незнакомое слово — обычная ручка сайта, и подписано тем же, чем ушло."""
+        from src.dating.send_way_registry import send_way
 
-        assert SEND_SOURCE.get('чего-то новое', 'socket') == 'socket'
+        assert send_way('чего-то новое').name == 'http'
+
+    def test_every_word_of_the_setting_has_a_way(self):
+        """⚠ Слово в настройке без пути молча ушло бы ручкой сайта."""
+        from src.dating.site_setting import SITE_KNOWN
+        from src.dating.send_way_registry import SEND_WAYS
+
+        words = {one[0] for one in SITE_KNOWN['send_transport']['options']}
+
+        assert words - {'presence'} <= set(SEND_WAYS)

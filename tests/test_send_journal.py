@@ -22,6 +22,8 @@ import inspect
 import pytest
 
 import src.dating.send as send_mod
+from src.dating import send_http
+from src.dating.send_way_registry import send_way
 
 pytestmark = pytest.mark.chat
 
@@ -39,9 +41,8 @@ class TestEverySendIsLogged:
         code = inspect.getsource(send_mod.send_message)
 
         at_note = code.index('_note_send(')
-        for path in ('_send_scenario(', '_send_ws(', '_send_http('):
-            assert code.index(path) < at_note, \
-                f'{path} идёт после записи — его отправка в журнал не попадёт'
+        assert code.index('way.run(') < at_note, \
+            'запись стоит до отправки — исхода в журнале не будет'
 
     def test_the_door_is_the_send_one(self):
         code = inspect.getsource(send_mod._note_send)
@@ -74,7 +75,7 @@ class TestWhatTheLineSays:
         code = inspect.getsource(send_mod._note_send)
 
         assert 'len(str(text' in code, 'длина реплики не пишется'
-        assert 'path=f\'{where} → {to_uid}' in code
+        assert 'path=f\'{way.where(profile, send)} → {to_uid}' in code
 
     def test_it_takes_ok_from_the_answer_not_the_code(self):
         """⚠ У LadaDate признак удачи — поле `IsSuccess` в теле: `200` с отказом
@@ -86,13 +87,13 @@ class TestWhatTheLineSays:
     def test_the_http_path_returns_the_code(self):
         """Иначе во вкладке стоял бы ноль, и «сайт лёг» не отличалось бы от
         «сайт ответил отказом»."""
-        code = inspect.getsource(send_mod._send_http)
+        code = inspect.getsource(send_http.send_http_run)
 
         assert "'status': response.status_code" in code
 
     def test_the_socket_url_is_cut_before_the_query(self):
         """⚠ В строке сокета у некоторых сайтов едет токен сессии, а журнал
         читают глазами и копируют в переписку."""
-        code = inspect.getsource(send_mod._note_send)
+        where = send_way('ws').where({'ws_url': 'wss://x.test/chat?token=secret'}, {})
 
-        assert "split('?')[0]" in code, 'в журнал уедет токен сессии'
+        assert where == 'wss://x.test/chat', 'в журнал уедет токен сессии'

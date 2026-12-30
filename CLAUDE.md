@@ -313,7 +313,8 @@
 | `src/dating/site/site_feed_step2love.py` | Ленты Step2Love: `/online/` с подкачкой `ladies/online/pageN` (не дальше `men10`), `/guests/`, сетка ячеек `p.gal_id` (⚠ каждый человек лежит в сетке **дважды** — ячейка с фото и ячейка со значком статуса; даты гостей едут из текста той же страницы, общий разбор `site_guests_step2love`) |
 | `src/dating/site/site_registry.py` | Выбор драйвера по `presence.driver` (⚠ восемь таблиц: чат, анкета девушки, разбор страницы собеседника, панель, импорт, гости, звезда, лента) |
 | `src/dating/chat_hold.py` | Держатель сокетов: присутствие и автоответ |
-| `src/dating/send.py` | Отправка сообщения кадром сокета |
+| `src/dating/send.py` | Отправка реплики: **единая дверь** — проверки до, журнал и запись в переписку после |
+| `src/dating/send_way.py` | Договор пути отправки `DatingSendWay` (⚠ новый путь — наследник в своём файле `send_*.py` и строка в `send_way_registry.py`; пути: `send_http`, `send_socket`, `send_connection`, `send_panel_socket`, `send_scenario`) |
 | `src/dating/answer.py` | Ответ агента: кого спросить и что отправить |
 | `src/dating/agent.py` | Агент анкеты: **один универсальный на всех** (`dating_girl_universal`), имя и ключ фактов уходят переменными вызова (⚠ без `girl_id` факты всех девушек сольются в один документ) |
 | `src/dating/check.py` | Полная проверка учётки |

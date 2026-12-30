@@ -146,7 +146,7 @@ class TestGuardStandsInBothPaths:
 
             return {'status': 'ok'}
 
-        monkeypatch.setattr(send, 'scenario_run', _run)
+        monkeypatch.setattr('src.dating.send_scenario.scenario_run', _run)
 
         result = await send.send_message(
             {'id': PROFILE_ID, 'site_id': SITE, 'login': 'x'},

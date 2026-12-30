@@ -638,28 +638,14 @@ class TestTheOtherSitesAreUntouched:
         ⚠⚠ Смотрим **разобранный код**, а не текст построчно: вызов переносят,
         и проверка по строке краснела бы от переноса, а не от правки.
         """
-        import ast
         import inspect
-        import textwrap
 
-        from src.dating import send
+        from src.dating.send_way_registry import SEND_WAYS
 
-        tree = ast.parse(textwrap.dedent(inspect.getsource(send.send_message)))
+        took = [name for name, way in SEND_WAYS.items()
+                if 'line.may_invite' in inspect.getsource(type(way))]
 
-        took = []
-        for node in ast.walk(tree):
-            if not isinstance(node, ast.Call):
-                continue
-
-            names = [one.id for one in list(node.args)
-                     + [kw.value for kw in node.keywords]
-                     if isinstance(one, ast.Name)]
-
-            if 'may_invite' in names:
-                took.append(getattr(node.func, 'id', '')
-                            or getattr(node.func, 'attr', ''))
-
-        assert took == ['send_connection_run'], (
+        assert took == ['connection'], (
             f'флаг ушёл не только в сокетный транспорт: {took} — приглашения '
             f'появились бы там, где их не бывает')
 
@@ -671,9 +657,9 @@ class TestTheOtherSitesAreUntouched:
         """
         import inspect
 
-        from src.dating import send
+        from src.dating import send_http
 
-        body = inspect.getsource(send._send_http)
+        body = inspect.getsource(send_http.send_http_run)
 
         assert "'offline': False" in body, (
             'http-дорога научилась отвечать `offline` — проверьте, не стала '

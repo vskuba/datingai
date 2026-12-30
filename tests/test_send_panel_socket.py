@@ -186,11 +186,10 @@ class TestTheRulesAround:
 
     def test_send_routes_the_transport(self):
         import inspect
-        from src.dating import send
+        from src.dating.send_way_registry import send_way
 
-        assert send.SEND_SOURCE['panel_socket'] == 'socket'
-        assert 'send_panel_socket_run' in inspect.getsource(send.send_message)
-        assert send_panel_socket.send_panel_socket_run is send.send_panel_socket_run
+        assert send_way('panel_socket').source == 'socket'
+        assert 'send_panel_socket_run' in inspect.getsource(type(send_way('panel_socket')))
 
 
 class _Server:

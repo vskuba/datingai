@@ -1,7 +1,7 @@
 """LadaDate: снимок в чат — два вопроса драйверу и один к `http`-ручке.
 
 Драйвер (`site_chat_ladadate.py`) отвечает на «умеет ли» и «открыто ли»; ручка
-`_send_http` — на «как именно»: текст уходит первым (`/chat-send`), снимок едет
+`send_http_run` — на «как именно»: текст уходит первым (`/chat-send`), снимок едет
 вторым POST-ом (`/chat-photo`) multipart-ом под той же сессией, и **отказ
 снимка не топит текст**: реплика принята, подарок закрывается с причиной, файл
 галереи не помечается отправленным — следующий круг вправе попробовать другой.
@@ -30,6 +30,7 @@ from google_drive_.google_drive_bytes import GOOGLE_DRIVE_THUMB_SIZES
 from src.dating import answer as answer_mod
 from src.dating import photo_gift as gift_mod
 from src.dating import send as send_mod
+from src.dating import send_http
 from src.dating import site_session as session_mod
 from src.dating.site.site_base import DatingSiteChat, site_base_encode, site_base_render
 from src.dating.site.site_chat_ladadate import DatingSiteChatLadadate
@@ -45,7 +46,7 @@ LADA = {'base': 'https://ladadate.com', 'driver': 'ladadate',
                  'ok_mark': '"IsSuccess":true', 'encode': 'js_escape_form',
                  'body': 'id={{to}}&body={{text}}', 'photo_path': '/chat-photo'}}
 
-# Анкета без базы: `_send_http` берёт из неё только сессию и номер сайта.
+# Анкета без базы: `send_http_run` берёт из неё только сессию и номер сайта.
 LADA_PROFILE = {'id': 5, 'site_id': 343,
                 'storage_state': json.dumps({'cookies': [
                     {'name': 'sess', 'value': 'v-1', 'domain': '.ladadate.com'}]})}
@@ -58,7 +59,7 @@ SHOT = {'raw': b'\xff\xd8\xff\xe0jpeg bytes\xff\xd9', 'kind': 'image/jpeg',
 
 @pytest.fixture
 def http_ride(monkeypatch):
-    """Транспорт и выход — заглушки: `_send_http` ходит в MockTransport, а не на сайт.
+    """Транспорт и выход — заглушки: `send_http_run` ходит в MockTransport, а не на сайт.
 
     `ride` — то, чем тест управляет и чем читает: `seen` — все запросы по порядку,
     `paid` — что вернёт настройка `chat_photo_paid`, `json`/`code` — чем сайт
@@ -83,15 +84,15 @@ def http_ride(monkeypatch):
     async def _no_proxy(profile, claim=True):
         return ''
 
-    monkeypatch.setattr(send_mod, 'site_setting', _setting)
-    monkeypatch.setattr(send_mod, 'proxy_url', _no_proxy)
-    monkeypatch.setattr(send_mod, 'http_pool_transport', _transport)
+    monkeypatch.setattr(send_http, 'site_setting', _setting)
+    monkeypatch.setattr(send_http, 'proxy_url', _no_proxy)
+    monkeypatch.setattr(send_http, 'http_pool_transport', _transport)
     return ride
 
 
 async def _send(http_ride, send=None, photo=None):
-    """Одна отправка через настоящий `_send_http` — с снимком или без."""
-    return await send_mod._send_http(LADA_PROFILE, LADA, send or LADA['send'],
+    """Одна отправка через настоящий `send_http_run` — с снимком или без."""
+    return await send_http.send_http_run(LADA_PROFILE, LADA, send or LADA['send'],
                                      'u-g', 'hello there', 'uid-1', photo)
 
 
@@ -419,16 +420,16 @@ class TestTheGiftPreviewIsTheGalleryProxy:
     """
 
     def test_the_url_is_the_proxy_route_of_the_sent_file(self):
-        item = send_mod._http_photo_media(LADA_PROFILE, SHOT)[0]
+        item = send_http._http_photo_media(LADA_PROFILE, SHOT)[0]
 
         assert item['thumb'] == '/api/dating/gallery/5/img/gf-99?w=200'
         assert item['src'] == '/api/dating/gallery/5/img/gf-99?w=1600'
-        assert send_mod.GALLERY_PREVIEW_THUMB_W in GOOGLE_DRIVE_THUMB_SIZES
-        assert send_mod.GALLERY_PREVIEW_SRC_W in GOOGLE_DRIVE_THUMB_SIZES
+        assert send_http.GALLERY_PREVIEW_THUMB_W in GOOGLE_DRIVE_THUMB_SIZES
+        assert send_http.GALLERY_PREVIEW_SRC_W in GOOGLE_DRIVE_THUMB_SIZES
 
     def test_the_saved_row_carries_the_preview_and_the_caption(self):
         """Запись в переписке — превью плюс подпись из описания файла галереи."""
-        media = send_mod._media_about(send_mod._http_photo_media(LADA_PROFILE, SHOT),
+        media = send_mod._media_about(send_http._http_photo_media(LADA_PROFILE, SHOT),
                                       SHOT)
 
         assert media == [{'thumb': '/api/dating/gallery/5/img/gf-99?w=200',
@@ -438,7 +439,7 @@ class TestTheGiftPreviewIsTheGalleryProxy:
     def test_the_photo_without_a_gallery_file_keeps_the_bare_item(self):
         """⚠ Снимка галереи нет — превью не обещаем: элемент голый, подпись
         (`about`) всё равно доложится `_media_about` как раньше."""
-        assert send_mod._http_photo_media({'id': 5}, {'raw': b'x'}) == [{}]
+        assert send_http._http_photo_media({'id': 5}, {'raw': b'x'}) == [{}]
         assert send_mod._media_about([{}], {'about': 'a girl by the sea'}) == \
             [{'about': 'a girl by the sea'}]
 

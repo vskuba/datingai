@@ -285,7 +285,7 @@ class TestPhotoNeedsAPathToRide:
             raise AssertionError('текстом молча уйти не должно')
 
         monkeypatch.setattr(send_mod, 'site_setting', _transport)
-        monkeypatch.setattr(send_mod, '_send_http', _never)
+        monkeypatch.setattr('src.dating.send_http.send_http_run', _never)
         monkeypatch.setattr(send_mod, 'online_check', lambda s, u: {'online': True})
 
         got = await send_mod.send_message(await _profile(girl), {'send': {}}, 'u-x', 'hi',

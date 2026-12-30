@@ -29,6 +29,7 @@ import asyncio
 from datetime import datetime, timezone
 
 from src.dating.panel_fetch import DatingPanelFetchError
+from src.dating.send_way import DatingSendLine, DatingSendWay
 from src.dating.site.site_import_luxee import site_import_luxee_line
 from src.dating.site.site_socket_luxee import (site_socket_luxee_channels,
                                                site_socket_luxee_open,
@@ -36,6 +37,25 @@ from src.dating.site.site_socket_luxee import (site_socket_luxee_channels,
                                                site_socket_luxee_send)
 from mysql_.mysql_ import mysql_get_db_async
 from logging_.logging_ import logger_info
+
+
+class DatingSendPanelSocket(DatingSendWay):
+    """Сокет чата панели агентства — у сайта без кабинета девушки (Luxee)."""
+
+    name = 'panel_socket'
+    sees_dialog = True
+    method = 'WS'
+
+    def takes_photo(self, send: dict) -> bool:
+        return True
+
+    def where(self, profile: dict, send: dict) -> str:
+        return 'сокет чата панели'
+
+    async def run(self, line: DatingSendLine) -> dict:
+        return await send_panel_socket_run(line.profile, line.presence, line.to_uid,
+                                           line.text, line.message_uid, line.since,
+                                           line.photo)
 
 
 async def send_panel_socket_run(profile: dict, presence: dict, to_uid: str,
@@ -192,4 +212,3 @@ async def _quick_texts(profile_id: int, to_uid: str, since) -> list:
         logger_info(f'[dating] быстрые тексты пары не прочитались: {e}')
 
         return []
-
