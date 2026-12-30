@@ -218,6 +218,7 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
     # и молчать в них судье нельзя (решение владельца 19.11.2026).
     required = await _required(profile, presence)
     required = await _required_trim(profile, presence, required)
+    queued = set(required)
     # ⚠ Пропущенные чаты сайта («No reply», `chat_missed.py`) — тоже обязательные,
     # но **после** обрезки повторов: та про очередь Catch Up и пары, где
     # последней сказала она; должный ответ — только где последним остаётся он.
@@ -366,6 +367,8 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
                 await _silent_mark(profile_id, uid)
                 await log_write(profile_id, 'info',
                                 f'{me} → {who}: агент решил не отвечать')
+                if uid in queued:
+                    await _required_release(profile, presence, uid, 'агент промолчал')
                 continue
 
             # ⚠⚠ **Сторож чужого имени, и стоит он до укладки в пул.**
@@ -599,6 +602,8 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             await log_write(profile_id, 'info',
                             f'{me} → {who}: диалога нет — ждём, пока он откроет '
                             f'диалог ({result["error"]})')
+            if uid in queued:
+                await _required_release(profile, presence, uid, 'диалога нет')
         elif await block_deny(int(profile.get('site_id') or 0),
                               f"{result['error']} {result.get('response') or ''}"):
             # ⚠⚠ **«Он закрылся от неё» — навсегда, а не до следующего круга.**
@@ -618,6 +623,8 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
             await log_write(profile_id, 'fail',
                             f"{me} → {who}: закрылся от анкеты — больше не пишем "
                             f"({result['error']})")
+            if uid in queued:
+                await _required_release(profile, presence, uid, 'он закрылся от анкеты')
         else:
             errors.append(f"{who}: {result['error']}")
             # ⚠ Черновик остаётся в пуле с причиной, а не хоронится: повод написать
@@ -1340,6 +1347,32 @@ async def _required_trim(profile: dict, presence: dict, required: set) -> set:
                         f'Catch Up {uid}: задание пропущено — он молчит, {why}')
 
     return keep
+
+
+async def _required_release(profile: dict, presence: dict, uid: str, why: str) -> None:
+    """Реплики по заданию Catch Up не будет — задание пропускается, чтобы снять замок.
+
+    ⚠⚠ Молчание агента законно на «напиши повторно», но задание от него не уходит,
+    а запирает кодом 485 **все** анкеты учётки: 30.12.2026 агент промолчал за
+    Kateryna, и ответы Irina и Yekaterina три минуты стояли готовыми.
+
+    ⚠ Очередь переспрашивается: пока агент думал, её снимок могли сбросить.
+    ⚠ Не снялось — строка в журнал; пара осталась в очереди, следующий заход
+    возьмёт её снова.
+    """
+    site_id = int(profile.get('site_id') or 0)
+    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
+    driver = site_registry_chat(presence)
+    try:
+        if (girl, str(uid)) not in await driver.required_pairs(site_id, presence, girl):
+            return
+        error = await driver.required_skip(site_id, presence, girl, uid)
+    except Exception as e:
+        error = str(e)
+
+    await log_write(int(profile['id']), 'fail' if error else 'info',
+                    f'Catch Up {uid}: пропуск не удался ({error})' if error
+                    else f'Catch Up {uid}: задание пропущено — {why}')
 
 
 async def _followup_limits(site_id: int) -> tuple[int, int]:

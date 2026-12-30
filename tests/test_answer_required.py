@@ -218,6 +218,29 @@ class TestFollowUpsHaveALimit:
 
         assert await self._trim(girl, ['u-x']) == {'u-x'}
 
+    async def test_silence_on_the_task_skips_it(self, monkeypatch, girl):
+        """⚠⚠ 30.12.2026: агент промолчал на «напиши повторно», задание осталось,
+        и замок 485 держал ответы всех анкет учётки."""
+        queue = {('622231', 'u-s')}
+        skipped = self._wire(monkeypatch)
+
+        async def _pairs(self, site_id, presence, owner):
+            return set(queue)
+
+        async def _silent(*args, **kwargs):
+            return '', '', 0, {}
+
+        monkeypatch.setattr(site_chat_luxee.DatingSiteChatLuxee, 'required_pairs', _pairs)
+        monkeypatch.setattr(answer_mod, '_agent_ask', _silent)
+        await _said(girl, 'u-s', ago_min=130, direction='in')
+        await _said(girl, 'u-s', ago_min=120, direction='out')
+
+        profile = {'id': girl, 'site_id': 999_344, 'profile_id': '622231', 'role': 'lady'}
+        result = await answer_mod.answer_run(profile, {'driver': 'luxee'}, 0)
+
+        assert result['silent'] == 1, result
+        assert skipped == ['u-s'], 'задание висит — вся учётка заперта'
+
     async def test_luxee_skips_by_the_task_number(self, monkeypatch):
         sent = []
 
