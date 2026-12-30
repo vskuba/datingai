@@ -146,6 +146,13 @@ MAIL_REMIX_TRIES = 2
 # 29.12.2026: годные пересказы не поднимались выше 0,11, списанные начинались от 0,5.
 MAIL_REMIX_SHARE_MAX = 0.25
 
+# ⚠⚠⚠ Модель однажды выдала вместо письма **свои указания**, судья у соседа их
+# пропустил, и они ушли мужчине (анкета 41 → Angel, 30.12.2026: 1990 знаков при
+# шаблоне в 214). Живые пересказы длиннее шаблона не больше чем в 1,4 раза.
+MAIL_REMIX_LONGER_MAX = 2
+MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)',
+                             re.IGNORECASE)
+
 MAIL_REMIX_EMOJI = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')
 
 INVITE_WORKFLOW = 'dating_invite_write'
@@ -772,10 +779,20 @@ async def mail_remix(site_id: int, template: str, profile: dict,
             raise DatingMailAgentError(f'агент не ответил: {e}') from e
 
         letter = str(answer or '').strip()
+        if letter and mail_remix_leaked(letter, int(ask['mail_words_max'])):
+            logger_info('[dating] пересказ письма отброшен: вместо письма указания модели')
+            continue
+
         if letter and mail_remix_share(letter, template) <= MAIL_REMIX_SHARE_MAX:
             return letter
 
     return ''
+
+
+def mail_remix_leaked(letter: str, words_max: int) -> bool:
+    """Это не письмо, а указания модели: слишком длинно либо их слова."""
+    return (len(letter.split()) > words_max * MAIL_REMIX_LONGER_MAX
+            or bool(MAIL_REMIX_LEAK.search(letter)))
 
 
 def mail_remix_share(letter: str, template: str) -> float:

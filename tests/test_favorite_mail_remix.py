@@ -59,6 +59,20 @@ class TestTheRetelling:
         neighbor[1].extend([TEMPLATE] * 5)
         assert await mail_remix(TEST_STAND_SITE, TEMPLATE, {'profile': {}}) == ''
 
+    @pytest.mark.parametrize('leak', [
+        'She says the same thing to him again; she does not answer the old letter.',
+        'Length: 31 to 46 words. One or two emoji.',
+        'honey ' * 60,
+    ])
+    async def test_the_instructions_are_not_a_letter(self, neighbor, leak):
+        """⚠⚠⚠ 30.12.2026, анкета 41 → Angel: мужчине ушёл текст нашего промпта."""
+        from src.dating.mail_agent import mail_remix
+
+        asked, answers = neighbor
+        answers += [leak, 'Mind if I borrow your comfy flannel tomorrow morning?']
+        got = await mail_remix(TEST_STAND_SITE, TEMPLATE, {'profile': {}})
+        assert got.startswith('Mind if') and len(asked) == 2
+
     async def test_only_declared_names_travel(self, neighbor):
         """Необъявленное имя у соседа отвечает 400 на весь прогон."""
         from src.dating.mail_agent import mail_remix
