@@ -33,6 +33,8 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 from redis_.redis_ import redis_conn_get, redis_text
 
+from src.dating.people_cache import people_api_ready
+
 PAYERS_KEY = 'dating:payers:{site_id}'
 
 # Страница платежей админ-панели агентства.
@@ -79,15 +81,13 @@ async def payers_sync(site_id: int) -> int:
     ⚠ Ни одна дорога не ответила — множество **не трогаем**: пустой ответ от
     упавшего сайта стёр бы порядок, который был верен час назад.
     """
-    from src.uvicorn.routers.dating.people import _api_ready
-
     site_id = int(site_id)
     _synced_at[site_id] = time.time()
 
     # ⚠ Только сайты на движке Ladadate: страница «Payments» и `/users/payers`
     # есть у него, а панель Luxee или Step2Love получала бы раз в час чужой путь.
     # Признак движка — его API в настройках сайта (`people_source: api`).
-    if not await _api_ready(site_id):
+    if not await people_api_ready(site_id):
         return 0
 
     found, how = await _from_panel(site_id), 'панель'

@@ -46,7 +46,7 @@ from src.dating.agent import agent_bio
 from src.dating.profile_card import (PROFILE_CARD_FIELDS, profile_card_forget,
                                      profile_card_save)
 from src.dating.profile_param import profile_param_max
-from src.dating.site_snapshot import site_rows
+from src.dating.site_snapshot import site_brief
 from src.mysql_.repository.profile_repository import DatingProfileRepository
 from src.dating.json_column import json_column_load
 from src.dating.gallery import gallery_intim_counts
@@ -569,20 +569,11 @@ async def profile_site(site_id: int) -> dict:
             «анкета привязана к сайту, которого не существует», то есть ошибка
             запроса, а не сбой шлюза — код прежний.
     """
-    from src.dating.site_presence import site_presence
-    presence = await site_presence(int(site_id))
-    row = next((one for one in await site_rows()
-                if int(one['id']) == int(site_id)), None)
-
-    if not row and not presence:
+    found = await site_brief(int(site_id))
+    if not found:
         raise HTTPException(status_code=422, detail=f'нет сайта с номером {site_id}')
 
-    return {'id': int(site_id),
-            'name': str((row or {}).get('name') or ''),
-            # ⚠ Адрес из снимка, а пусто — из описания: `base` говорит то же
-            # самое, и сайт, который ещё не сверяли, иначе остался бы без адреса.
-            'url': str((row or {}).get('url') or presence.get('base') or ''),
-            'presence': presence}
+    return found
 
 
 async def profile_site_known(site_id: int) -> dict:

@@ -237,7 +237,6 @@ class TestCoverageCountsOnlyWriters:
     async def test_the_only_fitting_girl_without_templates_is_named(self,
                                                                     monkeypatch):
         from src.dating import mailing
-        from src.uvicorn.routers.dating import mail_var
 
         # Диане 45, она под окно 40–70 — но шаблонов нет. Виктории 31, шаблон
         # есть — но она мимо окна. Прежний код видел покрытие в Диане и молчал.
@@ -250,7 +249,7 @@ class TestCoverageCountsOnlyWriters:
         monkeypatch.setattr(mailing, '_mail_answered', self._stub(set()))
         monkeypatch.setattr(mailing, 'block_pairs', self._stub(set()))
         monkeypatch.setattr(mailing, 'mail_wait_uids', lambda site_id, table='mailing': [])
-        monkeypatch.setattr(mail_var, 'mail_var_rows', self._stub([]))
+        monkeypatch.setattr(mailing, 'mail_var_rows', self._stub([]))
 
         done = await mailing.mailing_make(
             999_777, [{'id': 7, 'profile_id': 2}], 50)

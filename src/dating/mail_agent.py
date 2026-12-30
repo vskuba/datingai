@@ -69,6 +69,7 @@ from text_.text_trim_lines import text_trim_lines
 
 from src.dating.agent import (AGENT_NODE, agent_bio, agent_site, agent_vars)
 from src.dating.mail import (MAIL_VAR_RE, MAILING_AVOID_MAX)
+from src.dating.mail_var import mail_var_used
 from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_agent_create,
                                        rhapsody_api_agent_find, rhapsody_api_chat_ask)
 
@@ -416,11 +417,6 @@ async def mail_write(site_id: int, variables: list[dict],
     # проде 44 из 99), а письмо с незаполненной переменной не уходит. Шаблон
     # поправили руками — и агент вернул бы её в следующий же черновик, потому что
     # получает реестр целиком.
-    #
-    # Ленивый импорт: `mail_var` импортирует этот модуль сверху, и обратная
-    # ссылка на уровне модуля была бы циклом.
-    from src.uvicorn.routers.dating.mail_var import mail_var_used
-
     known = [row for row in (variables or [])
              if mail_var_used(row, MAIL_VAR_USE_WRITE)]
 

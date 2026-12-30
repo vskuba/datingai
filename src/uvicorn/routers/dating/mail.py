@@ -56,8 +56,7 @@ from src.dating.mail import (MAIL_BODY_MAX, MAIL_NAME_MAX,
 from src.dating.mail_agent import DatingMailAgentError, mail_write
 from src.dating.mail_shot import (DatingMailShotError, mail_shot_for_template,
                                   mail_shot_join, mail_shot_choose)
-from src.uvicorn.routers.dating.mail_var import (mail_var_names,
-                                                        mail_var_rows)
+from src.dating.mail_var import mail_var_names, mail_var_rows
 
 router = APIRouter(prefix='/api/dating/mail', tags=['dating'])
 

@@ -28,7 +28,7 @@ from src.dating.site import site_feed
 from src.dating.site.site_feed import DatingSiteFeedError
 from src.dating.site.site_feed_step2love import DatingSiteFeedStep2Love
 from src.dating.site.site_registry import site_registry_feed
-from src.uvicorn.routers.dating import people
+from src.dating import people_snap
 
 pytestmark = pytest.mark.profile
 
@@ -267,12 +267,12 @@ class TestTheRoadsNeverCallTheScenario:
         calls = _stub_http(monkeypatch,
                            lambda url: (PAGE if url.endswith('/online/')
                                         else EMPTY, url))
-        _no_scenario(monkeypatch, people)
-        monkeypatch.setattr(people, 'site_presence', _value(PRESENCE))
-        monkeypatch.setattr(people, 'panel_online_on', _value(False))
-        monkeypatch.setattr(people, '_api_for', _boom)
+        _no_scenario(monkeypatch, people_snap)
+        monkeypatch.setattr(people_snap, 'site_presence', _value(PRESENCE))
+        monkeypatch.setattr(people_snap, 'panel_online_on', _value(False))
+        monkeypatch.setattr(people_snap, '_api_for', _boom)
 
-        cards = await people._snapshot(PROFILE, 'online')
+        cards = await people_snap._snapshot(PROFILE, 'online')
 
         assert len(cards) == 3
         assert urlparse(calls[0][1]).path == '/online/'
@@ -280,16 +280,16 @@ class TestTheRoadsNeverCallTheScenario:
     async def test_the_site_feed_without_online_girls_waits(self, monkeypatch):
         """⚠ Спящая анкета — не дверь: вместо прогона — прежний снимок с пометкой."""
         marked = []
-        _no_scenario(monkeypatch, people)
-        monkeypatch.setattr(people, 'site_presence', _value(PRESENCE))
-        monkeypatch.setattr(people, '_panel_door', _value({}))
-        monkeypatch.setattr(people, '_site_profile', _value({}))
-        monkeypatch.setattr(people, '_site_sleeper', _boom)
-        monkeypatch.setattr(people, '_api_for', _boom)
-        monkeypatch.setattr(people, '_error_mark',
+        _no_scenario(monkeypatch, people_snap)
+        monkeypatch.setattr(people_snap, 'site_presence', _value(PRESENCE))
+        monkeypatch.setattr(people_snap, '_panel_door', _value({}))
+        monkeypatch.setattr(people_snap, '_site_profile', _value({}))
+        monkeypatch.setattr(people_snap, '_site_sleeper', _boom)
+        monkeypatch.setattr(people_snap, '_api_for', _boom)
+        monkeypatch.setattr(people_snap, '_error_mark',
                             lambda key, why: marked.append((key, why)))
 
-        assert await people.people_snap_start(999345) is False
+        assert await people_snap.people_snap_start(999345) is False
 
         assert marked and 'ни одна анкета не в сети' in marked[0][1]
 

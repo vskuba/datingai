@@ -964,7 +964,7 @@ class TestProfileFieldsRoute:
     async def test_route_shows_registry_labels(self, auth_client, companion):
         import json
 
-        from src.uvicorn.routers.dating.companion import companion_touch
+        from src.dating.companion_row import companion_touch
 
         # ⚠ Не PUT'ом: он пишет почту и описание, а поля сайта правит только
         # снятие анкеты — своей дверью, в процессе.

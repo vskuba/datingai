@@ -243,8 +243,8 @@ class TestTheRoadIsChosen:
 
     async def test_the_feed_needs_no_girl(self, panel):
         """⚠ Дверь ленты — агентство: «никто не в сети» здесь не бывает."""
-        import src.uvicorn.routers.dating.people as people
+        from src.dating import people_snap
 
-        assert await people._panel_door(7, 'online') == {
+        assert await people_snap._panel_door(7, 'online') == {
             'id': 0, 'site_id': 7, 'login': ''}
-        assert await people._panel_door(7, 'favorite') == {}
+        assert await people_snap._panel_door(7, 'favorite') == {}

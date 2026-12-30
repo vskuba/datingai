@@ -354,7 +354,7 @@ class TestCardGetsTheFeed:
         import uuid
 
         from src.dating.mailing import _from_feed
-        from src.uvicorn.routers.dating.companion import companion_get
+        from src.dating.companion_row import companion_get
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
         try:
@@ -381,7 +381,7 @@ class TestCardGetsTheFeed:
         import uuid
 
         from src.dating.mailing import _from_feed
-        from src.uvicorn.routers.dating.companion import (
+        from src.dating.companion_row import (
             companion_get, companion_touch)
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
@@ -580,7 +580,7 @@ class TestCardForEveryone:
         from mysql_.mysql_ import mysql_get_db_async
 
         from src.dating.mailing import _from_feed
-        from src.uvicorn.routers.dating.companion import companion_get
+        from src.dating.companion_row import companion_get
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
         try:
@@ -597,7 +597,7 @@ class TestCardForEveryone:
         from mysql_.mysql_ import mysql_get_db_async
 
         from src.dating.mailing import _from_feed
-        from src.uvicorn.routers.dating.companion import companion_get
+        from src.dating.companion_row import companion_get
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
         try:
@@ -620,7 +620,7 @@ class TestCardForEveryone:
         from mysql_.mysql_ import mysql_get_db_async
 
         from src.dating.mailing import _from_feed
-        from src.uvicorn.routers.dating.companion import companion_get
+        from src.dating.companion_row import companion_get
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
         try:

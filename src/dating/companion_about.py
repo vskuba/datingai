@@ -56,6 +56,9 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.companion_param import companion_param_values
+from src.dating.companion_row import (COMPANION_ABOUT_EVERY_DEFAULT,
+                                      COMPANION_ABOUT_EVERY_SETTING, companion_get,
+                                      companion_touch)
 from src.dating.json_column import json_column_load
 from src.dating.ready import password_pick
 from src.dating.scenario import scenario_run
@@ -99,10 +102,6 @@ COMPANION_HTTP_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                      'AppleWebKit/537.36 (KHTML, like Gecko) '
                      'Chrome/125.0.0.0 Safari/537.36')
 
-# Как часто освежать анкету собеседника. Настройка сайта; ноль — снять один раз и
-# больше не возвращаться.
-COMPANION_ABOUT_EVERY_SETTING = 'companion_about_every'
-COMPANION_ABOUT_EVERY_DEFAULT = 1209600
 
 # Имя сценария у соседа. ⚠ Чужое имя: так он записан в его базе, и переименование
 # здесь ничего не изменит — менять надо вместе с ним.
@@ -615,7 +614,6 @@ async def companion_about_collect(profile: dict, uid: str) -> dict:
     нечего: описание останется пустым, а состояние станет `empty`. Без этого
     различия круг ходил бы за одним и тем же молчуном каждый раз.
     """
-    from src.uvicorn.routers.dating.companion import companion_touch
 
     # ⚠⚠ **Сперва GET, сценарий — запасным.** Страница отдаётся обычным запросом
     # под cookie анкеты: доли секунды против 12,4 секунды у браузера, и без
@@ -673,7 +671,6 @@ async def companion_about_new(site_id: int, profile_id: int, uid: str) -> None:
     импорт — значит потерять и карточку. Причина ляжет в состояние самой
     карточки (`companion_about_collect`), а здесь — только строка в журнал.
     """
-    from src.uvicorn.routers.dating.companion import companion_get
 
     uid = str(uid or '').strip()
     if not uid:

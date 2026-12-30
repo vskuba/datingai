@@ -22,9 +22,9 @@ import pytest
 from fastapi import HTTPException
 
 from src.uvicorn.routers.dating import people
-from src.uvicorn.routers.dating.people import (PEOPLE_FLOOR_SEC,
-                                                      PEOPLE_FRESH_SEC,
-                                                      _PeopleFailure, people_list)
+from src.dating import people_cache, people_snap
+from src.dating.people_snap import PEOPLE_FLOOR_SEC, PEOPLE_FRESH_SEC, _PeopleFailure
+from src.uvicorn.routers.dating.people import people_list
 from tests.site_api_fake import SITE_API_FAKE_BASE, SITE_API_FAKE_PASSWORD
 
 pytestmark = pytest.mark.profile
@@ -36,11 +36,17 @@ SITE = {'id': 343, 'name': 'Ladadate'}
 PEOPLE = [{'uid': '812886', 'name': 'Vincent', 'age': 49, 'photo': '', 'photo_uid': '',
            'online': False, 'is_new': False, 'link': ''}]
 
+def _patch_both(monkeypatch, name: str, value) -> None:
+    """Подмена и у съёма, и у кэша: одно имя зовут оба модуля."""
+    for module in (people_snap, people_cache):
+        monkeypatch.setattr(module, name, value)
+
+
 # Ключи снимков — те же, что считает сама ручка. Через `_key`, а не строкой:
 # ключ служит и именем снимка в Redis, и именем сторожа фонового обновления, и
 # второе его написание разошлось бы с первым.
-KEY = people._key('favorite', profile_id=PROFILE['id'])
-SITE_KEY = people._key('online', site_id=SITE['id'])
+KEY = people_snap.people_cache_key('favorite', profile_id=PROFILE['id'])
+SITE_KEY = people_snap.people_cache_key('online', site_id=SITE['id'])
 
 
 class _FakeRedis:
@@ -77,9 +83,9 @@ class _Door:
         # чаще чего к сайту не ходить вовсе. Отдай мы неделю на все три, пол стал
         # бы неделей, и проверки «кнопка не пробивает пол» зеленели бы впустую.
         self.seconds = {
-            'favorites_keep': people.PEOPLE_KEEP_SEC,
-            'online_check_every': people.PEOPLE_FRESH_SEC,
-            'cache_floor': people.PEOPLE_FLOOR_SEC,
+            'favorites_keep': people_snap.PEOPLE_KEEP_SEC,
+            'online_check_every': people_snap.PEOPLE_FRESH_SEC,
+            'cache_floor': people_snap.PEOPLE_FLOOR_SEC,
         }
 
     @property
@@ -123,10 +129,10 @@ async def door(monkeypatch):
         return int(fake.seconds.get(key, 0))
 
     monkeypatch.setattr(people, 'profile_row', _profile)
-    monkeypatch.setattr(people, 'profile_site', _site)
-    monkeypatch.setattr(people, 'log_write', _log)
-    monkeypatch.setattr(people, 'redis_conn_get', lambda: fake.redis)
-    monkeypatch.setattr(people, 'site_seconds', _seconds)
+    monkeypatch.setattr(people_snap, 'site_brief', _site)
+    monkeypatch.setattr(people_snap, 'log_write', _log)
+    _patch_both(monkeypatch, 'redis_conn_get', lambda: fake.redis)
+    monkeypatch.setattr(people_snap, 'site_seconds', _seconds)
 
     _state_clear()
 
@@ -144,7 +150,7 @@ async def _state_stop() -> None:
     `asyncio` ругается «Task was destroyed but it is pending» уже после того,
     как тест прошёл.
     """
-    tasks = [t for t in people._refreshing.values() if not t.done()]
+    tasks = [t for t in people_snap._refreshing.values() if not t.done()]
     for task in tasks:
         task.cancel()
     if tasks:
@@ -158,10 +164,10 @@ def _state_clear() -> None:
     Она переживает запросы намеренно (в этом и смысл), а значит переживёт и тест —
     и следующий получил бы чужой отказ, закрытого сторожа или снимок из подпорки.
     """
-    people._refreshing.clear()
-    people._refresh_at.clear()
-    people._refresh_error.clear()
-    people._CACHE_FALLBACK.clear()
+    people_snap._refreshing.clear()
+    people_snap._refresh_at.clear()
+    people_snap._refresh_error.clear()
+    people_cache._CACHE_FALLBACK.clear()
 
 
 def _settings(values: dict):
@@ -210,10 +216,10 @@ class TestFailureKeepsCache:
         пустого места с красной надписью — он про людей на сайте, а не про
         состояние чужого пула.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
-        monkeypatch.setattr(people, '_snapshot',
+        monkeypatch.setattr(people_snap, '_snapshot',
                             _snapshot(fails='браузер соседа занят: предел сессий исчерпан: 25'))
         answer = (await _retry(door))['result']
 
@@ -227,10 +233,10 @@ class TestFailureKeepsCache:
         конца. Без памяти об ошибке колонка показывала бы недельный список
         бесконечно, ни словом не обмолвившись, что новый не снимается.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='браузер соседа занят'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='браузер соседа занят'))
         answer = (await _retry(door))['result']
 
         assert 'браузер соседа занят' in answer['error']
@@ -239,14 +245,14 @@ class TestFailureKeepsCache:
     async def test_reason_clears_after_success(self, door, monkeypatch):
         """Удачное обновление стирает прежнюю жалобу: держать её значило бы пугать
         человека ошибкой, которой больше нет."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='браузер соседа занят'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='браузер соседа занят'))
         await people_list(849, 'favorite', fresh=False, user=None)
         await _refreshed(KEY)
 
         # Выдержку между попытками сбрасываем: тест проверяет не её, а то, что
         # удачное обновление стирает прежнюю жалобу.
         _attempt_forget(door, KEY)
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         answer = await _fill()
 
         assert answer['error'] == ''
@@ -259,13 +265,13 @@ class TestFailureKeepsCache:
         уносил бы готовый снимок вместе с собой, хотя показать его ничто не
         мешает. Так и было; поймано сверкой кода с документацией.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         async def _no_site(site_id):
             raise HTTPException(status_code=502, detail='RhapsodyAi недоступен')
 
-        monkeypatch.setattr(people, 'profile_site', _no_site)
+        monkeypatch.setattr(people_snap, 'site_brief', _no_site)
         _stale(door, KEY)
 
         answer = (await people_list(849, 'favorite', fresh=False, user=None))['result']
@@ -279,7 +285,7 @@ class TestFailureKeepsCache:
         Код ответа говорит про запрос, а не про то, что вышло на живом сайте.
         Страница должна показать причину, а не «шлюз не отвечает».
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сосед не отвечает'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сосед не отвечает'))
 
         # Первый ответ — пустой и без причины: прогон только начался. Причина
         # появляется в следующем, когда фон уже упал.
@@ -290,7 +296,7 @@ class TestFailureKeepsCache:
         assert first['age_sec'] == -1, 'возраст 0 у несуществующего снимка соврал бы свежестью'
         assert first['taken_at'] == ''
 
-        await _refreshed(people._key('online', profile_id=849))
+        await _refreshed(people_snap.people_cache_key('online', profile_id=849))
         second = (await people_list(849, 'online', fresh=False, user=None))['result']
 
         assert 'сосед не отвечает' in second['error']
@@ -298,7 +304,7 @@ class TestFailureKeepsCache:
     async def test_failure_goes_to_the_log(self, door, monkeypatch):
         """Отказ пишется в журнал анкеты: там его и ищут, разбирая, почему список
         не обновляется."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='браузер соседа занят'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='браузер соседа занят'))
         await people_list(849, 'favorite', fresh=False, user=None)
         await _refreshed(KEY)
 
@@ -308,7 +314,7 @@ class TestFailureKeepsCache:
     async def test_success_goes_to_the_log_too(self, door, monkeypatch):
         """Удачный прогон — тоже строка: по ней видно, когда список снимали и
         сколько тогда было народу."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         assert door.log[-1][0] == 'ok'
@@ -321,14 +327,14 @@ class TestStaleAnswersAtOnce:
     async def test_stale_returns_without_waiting(self, door, monkeypatch):
         """Ждать прогон, имея на руках список, — значит держать человека сорок
         секунд на слове «гружу…» вместо ответа, который у нас уже есть."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         # Прогон, который никогда не кончится: дождись его ручка — тест бы завис.
         async def _never(profile, kind):
             await asyncio.sleep(3600)
 
-        monkeypatch.setattr(people, '_snapshot', _never)
+        monkeypatch.setattr(people_snap, '_snapshot', _never)
         _stale(door, KEY)
 
         answer = await asyncio.wait_for(
@@ -343,7 +349,7 @@ class TestStaleAnswersAtOnce:
         Страница спрашивает список, ожидая результата, и без сторожа каждый опрос
         плодил бы ещё один вход на сайт под той же анкетой.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         runs = []
@@ -352,7 +358,7 @@ class TestStaleAnswersAtOnce:
             runs.append(kind)
             await asyncio.sleep(3600)
 
-        monkeypatch.setattr(people, '_snapshot', _slow)
+        monkeypatch.setattr(people_snap, '_snapshot', _slow)
         _stale(door, KEY)
 
         for _ in range(5):
@@ -368,7 +374,7 @@ class TestStaleAnswersAtOnce:
         Без второго страница гоняла бы вход на сайт раз в несколько секунд —
         ровно то, от чего бережёт кэш.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         runs = []
@@ -377,7 +383,7 @@ class TestStaleAnswersAtOnce:
             runs.append(kind)
             raise _PeopleFailure('браузер соседа занят')
 
-        monkeypatch.setattr(people, '_snapshot', _fails)
+        monkeypatch.setattr(people_snap, '_snapshot', _fails)
         _stale(door, KEY)
 
         for _ in range(5):
@@ -398,14 +404,14 @@ class TestSiteScope:
         каждой анкеты значило бы снимать одно и то же по разу на анкету — десять
         входов на сайт вместо одного, ради одинакового ответа.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
 
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
         assert SITE_KEY in door.redis.store
-        assert people._key('online', profile_id=849) not in door.redis.store
+        assert people_snap.people_cache_key('online', profile_id=849) not in door.redis.store
 
     async def test_second_profile_does_not_run_it_again(self, door, monkeypatch):
         """Щелчок по другой анкете не гонит сценарий заново.
@@ -420,8 +426,8 @@ class TestSiteScope:
 
             return list(PEOPLE)
 
-        monkeypatch.setattr(people, '_snapshot', _count)
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _count)
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
 
         for _ in range(3):
             await people.people_site_list(343, 'online', fresh=False, user=None)
@@ -435,10 +441,10 @@ class TestSiteScope:
         Нет ни одной включённой — говорим прямо, а не отдаём пустой список:
         пустота читалась бы как «на сайте никого нет».
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
-        monkeypatch.setattr(people, '_site_profile', _site_profile(found=False))
-        monkeypatch.setattr(people, '_site_sleeper', _site_sleeper(found=False))
-        monkeypatch.setattr(people, 'site_setting', _settings({}))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile(found=False))
+        monkeypatch.setattr(people_snap, '_site_sleeper', _site_sleeper(found=False))
+        _patch_both(monkeypatch, 'site_setting', _settings({}))
 
         with pytest.raises(HTTPException) as refusal:
             await people.people_site_list(343, 'online', fresh=False, user=None)
@@ -455,8 +461,8 @@ class TestSiteScope:
         этом остаётся в журнале прогонов — там он честно за той учёткой, под
         которой заходили.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
 
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
@@ -474,10 +480,10 @@ class TestSleepersServeScenarioSites:
 
     async def test_sleeping_site_still_runs_the_feed(self, door, monkeypatch):
         """В сети никто не остался — лента всё равно снимается первой включённой."""
-        monkeypatch.setattr(people, 'site_setting', _settings({}))
-        monkeypatch.setattr(people, '_site_profile', _site_profile(found=False))
-        monkeypatch.setattr(people, '_site_sleeper', _site_sleeper())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        _patch_both(monkeypatch, 'site_setting', _settings({}))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile(found=False))
+        monkeypatch.setattr(people_snap, '_site_sleeper', _site_sleeper())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
@@ -492,15 +498,15 @@ class TestSleepersServeScenarioSites:
     async def test_api_site_does_not_wake_the_sleeping(self, door, monkeypatch):
         """Сайт с своим API держит прежнее правило: спящая анкета там — это вход
         паролем, а входом паролем и был сентябрьский бан (`_site_profile`)."""
-        monkeypatch.setattr(people, 'site_setting',
+        _patch_both(monkeypatch, 'site_setting',
                             _settings({'people_source': 'api',
                                        'api_base': SITE_API_FAKE_BASE}))
 
         async def _wakes(site_id):
             raise AssertionError('api-сайт разбудил спящую анкету')
 
-        monkeypatch.setattr(people, '_site_profile', _site_profile(found=False))
-        monkeypatch.setattr(people, '_site_sleeper', _wakes)
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile(found=False))
+        monkeypatch.setattr(people_snap, '_site_sleeper', _wakes)
 
         with pytest.raises(HTTPException) as refusal:
             await people.people_site_list(343, 'online', fresh=False, user=None)
@@ -518,15 +524,15 @@ class TestSource:
         Ради этого всё и делалось. Проверяем не «быстрее» (быстроту тестом не
         поймать), а то, за что платили: к соседу не ходим вовсе.
         """
-        monkeypatch.setattr(people, 'site_setting', _settings(
+        _patch_both(monkeypatch, 'site_setting', _settings(
             {'people_source': 'api', 'api_base': SITE_API_FAKE_BASE,
              'api_password': SITE_API_FAKE_PASSWORD}))
 
         async def _forbidden(*args, **kwargs):
             raise AssertionError('сценарий у соседа всё-таки прогнали')
 
-        monkeypatch.setattr(people, 'scenario_run', _forbidden)
-        monkeypatch.setattr(people, 'profile_site', _forbidden)
+        monkeypatch.setattr(people_snap, 'scenario_run', _forbidden)
+        monkeypatch.setattr(people_snap, 'site_brief', _forbidden)
 
         answer = await _fill()
 
@@ -539,7 +545,7 @@ class TestSource:
         Общий заводят агентству оптом; окажись он сильнее явного выбора, анкета со
         своей парой логин-пароль молча ходила бы под чужим и получала 400.
         """
-        monkeypatch.setattr(people, 'site_setting', _settings(
+        _patch_both(monkeypatch, 'site_setting', _settings(
             {'people_source': 'api', 'api_base': SITE_API_FAKE_BASE,
              'api_password': 'общий-неверный'}))
 
@@ -565,7 +571,7 @@ class TestSource:
 
         Правило теперь одно на все двери сайта — `password_pick`.
         """
-        monkeypatch.setattr(people, 'site_setting', _settings(
+        _patch_both(monkeypatch, 'site_setting', _settings(
             {'people_source': 'api', 'api_base': SITE_API_FAKE_BASE,
              'api_password': SITE_API_FAKE_PASSWORD}))
 
@@ -579,24 +585,24 @@ class TestSource:
 
     async def test_site_without_api_still_runs_the_scenario(self, door, monkeypatch):
         """Сайт без API работает как работал: новая настройка ничего не ломает."""
-        monkeypatch.setattr(people, 'site_setting', _settings({}))
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        _patch_both(monkeypatch, 'site_setting', _settings({}))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         assert (await _fill())['people'] == PEOPLE
 
     async def test_chosen_api_without_address_is_not_api(self, door, monkeypatch):
         """Источник выбран, а адреса нет — это опечатка в настройке, а не повод
         молча ходить не туда. Работаем сценарием."""
-        monkeypatch.setattr(people, 'site_setting', _settings(
+        _patch_both(monkeypatch, 'site_setting', _settings(
             {'people_source': 'api'}))
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         assert (await _fill())['people'] == PEOPLE
 
     async def test_api_refusal_keeps_the_cache(self, door, monkeypatch, site_api):
         """Отказ сайта ведёт себя как отказ соседа: прежний список остаётся,
         причина едет рядом. Кэш об источнике не знает, и это правильно."""
-        monkeypatch.setattr(people, 'site_setting', _settings(
+        _patch_both(monkeypatch, 'site_setting', _settings(
             {'people_source': 'api', 'api_base': SITE_API_FAKE_BASE,
              'api_password': SITE_API_FAKE_PASSWORD}))
         await _fill()
@@ -616,13 +622,13 @@ class TestFreshness:
 
     async def test_fresh_snapshot_does_not_touch_the_site(self, door, monkeypatch):
         """Свежий снимок отдаётся не спрашивая сайт — ради этого кэш и существует."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         # Выдержку между попытками снимаем: держать сайт должна свежесть снимка, а
         # не сторож повторных попыток. Иначе тест прошёл бы и без кэша вовсе.
         _attempt_forget(door, KEY)
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сюда ходить не должны'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сюда ходить не должны'))
         answer = (await people_list(849, 'favorite', fresh=False, user=None))['result']
 
         assert answer['cached'] is True and answer['error'] == ''
@@ -636,8 +642,8 @@ class TestFreshness:
         разъехалась бы с ним на первой правке. Проверяем обе стороны числа: что
         оно считается от возраста снимка, а не от жёсткого пола.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
 
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
@@ -661,14 +667,14 @@ class TestFreshness:
         тем же сроком, каким сторож держит следующую: две цифры на один вопрос
         разъезжаются молча.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
 
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
         # Панель закрылась: снятие больше не удаётся, попытки — по выдержке.
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='панель не пускает'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='панель не пускает'))
         _stale(door, SITE_KEY)
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
@@ -691,12 +697,12 @@ class TestFreshness:
         и ловит подмену: часовой снимок, попытка минуту назад — ждём выдержку минус
         минута, а не ноль.
         """
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='панель не пускает'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='панель не пускает'))
         _stale(door, SITE_KEY)
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
@@ -722,8 +728,8 @@ class TestFreshness:
         она и встала 28.10.2026. Тест делает вид, что процесс только что перезапустили
         (память пуста, Redis помнит), — и заход повторяться не должен.
         """
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
@@ -733,8 +739,8 @@ class TestFreshness:
 
         # Тот же процесс сначала (или другой — для Redis разницы нет): память чиста,
         # штамп попытки остался в Redis.
-        people._refresh_at.clear()
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сюда повторно не идут'))
+        people_snap._refresh_at.clear()
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сюда повторно не идут'))
 
         answer = (await people.people_site_list(343, 'online', fresh=False,
                                                 user=None))['result']
@@ -751,17 +757,17 @@ class TestFreshness:
         Тест делает вид, что причину помнит только другой процесс (своя память
         пуста, Redis помнит), — и колонка обязана сказать правду.
         """
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='панель не пускает'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='панель не пускает'))
         _stale(door, SITE_KEY)
         await people.people_site_list(343, 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
-        people._refresh_error.clear()
+        people_snap._refresh_error.clear()
 
         answer = (await people.people_site_list(343, 'online', fresh=False,
                                                 user=None))['result']
@@ -776,7 +782,7 @@ class TestFreshness:
         «через 5 мин» рядом с их ⟳ было бы обещанием, которое никто не
         собирается исполнять.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         answer = await _fill()
 
         assert answer['next_in_sec'] == -1
@@ -784,7 +790,7 @@ class TestFreshness:
         # На сломанной дороге — тоже `-1`: у списка без своего круга таймера нет
         # ни в каком состоянии, иначе ⟳ рядом с ним обещала бы срок, который
         # некому держать.
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='браузер соседа занят'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='браузер соседа занят'))
         _stale(door, KEY)
         await people_list(849, 'favorite', fresh=False, user=None)
         await _refreshed(KEY)
@@ -801,10 +807,10 @@ class TestFreshness:
         входов в кабинет за минуту: сайт считает такое подозрением и отвечает
         блокировкой, а блокировка стоит анкеты, а не запроса.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сюда ходить не должны'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сюда ходить не должны'))
         _stale(door, KEY, PEOPLE_FLOOR_SEC - 2)
         answer = (await people_list(849, 'favorite', fresh=True, user=None))['result']
 
@@ -818,10 +824,10 @@ class TestFreshness:
         считает подозрением и заход в минуту. Проверяем обе стороны одним снимком
         одного возраста — меняется только настройка, и от неё зависит исход.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сюда ходить не должны'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сюда ходить не должны'))
         door.seconds['cache_floor'] = 60
         _stale(door, KEY, 30)
 
@@ -835,7 +841,7 @@ class TestFreshness:
         Без этой проверки пол мог бы оказаться бесконечным, и кнопка «обновить»
         молча перестала бы работать вовсе.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         door.seconds['cache_floor'] = 15
@@ -852,15 +858,15 @@ class TestFreshness:
         сети меняется на глазах: её просят освежать чаще прочих списков. Пол при
         этом общий — он про предел сайта, а не про вид списка.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         # Лента онлайна лежит по ключу **сайта**, а не анкеты (`_fill` кладёт по
         # анкете), поэтому первый заход делаем ручкой сайта.
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
         await people.people_site_list(
             SITE['id'], 'online', fresh=False, user=None)
         await _refreshed(SITE_KEY)
 
-        monkeypatch.setattr(people, '_snapshot', _snapshot(fails='сюда ходить не должны'))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(fails='сюда ходить не должны'))
         # Снимку три минуты: при выдержке 10 минут он свежий, при 2 — уже нет.
         door.seconds['online_check_every'] = 600
         _stale(door, SITE_KEY, 180)
@@ -895,7 +901,7 @@ class TestFreshness:
 
         Выдержку кнопка обходит по своему смыслу, пол — нет: он про предел сайта.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         runs = []
@@ -905,7 +911,7 @@ class TestFreshness:
 
             return list(PEOPLE)
 
-        monkeypatch.setattr(people, '_snapshot', _count)
+        monkeypatch.setattr(people_snap, '_snapshot', _count)
         # Минута с прошлой попытки: выдержка (пять минут) не кончилась, пол
         # (пятнадцать секунд) — давно. Отодвигаем и снимок, и время попытки: с
         # точки зрения ручки это одно событие — прогон, который минуту назад лёг
@@ -928,20 +934,20 @@ class TestCacheKeeps:
     async def test_snapshot_kept_for_a_week(self, door, monkeypatch):
         """Срок годности — неделя. Не «сколько он годен», а «сколько его есть чем
         заменить»: пока сценарий не принёс новый, старый — всё, что мы знаем."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         assert door.redis.ttl[KEY] == 7 * 24 * 3600
 
     async def test_week_old_snapshot_is_still_shown(self, door, monkeypatch):
         """Недельный снимок показывается, а не заменяется словом «гружу…»."""
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         async def _never(profile, kind):
             await asyncio.sleep(3600)
 
-        monkeypatch.setattr(people, '_snapshot', _never)
+        monkeypatch.setattr(people_snap, '_snapshot', _never)
         _stale(door, KEY, 6 * 24 * 3600)
 
         answer = (await people_list(849, 'favorite', fresh=False, user=None))['result']
@@ -958,7 +964,7 @@ class TestCacheKeeps:
         укоротили: Redis о правке не знает и додержит его до своего конца. Показать
         в таком случае старое значило бы не выполнить то, о чём попросили.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         await _fill()
 
         door.keep = 24 * 3600
@@ -993,8 +999,8 @@ class TestCacheKeeps:
             def delete(self, key):
                 raise RuntimeError('redis лёг')
 
-        monkeypatch.setattr(people, 'redis_conn_get', lambda: _Broken())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        _patch_both(monkeypatch, 'redis_conn_get', lambda: _Broken())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         answer = await _fill()
 
@@ -1027,13 +1033,13 @@ class TestOfflineIsNotAsked:
 
         monkeypatch.setattr(people, 'profile_row', _profile)
         # Токена нет: он — единственное, что делает поход бесплатным.
-        monkeypatch.setattr(people, 'site_api_has_token', lambda one: False)
+        monkeypatch.setattr(people_snap, 'site_api_has_token', lambda one: False)
 
         return door
 
     async def test_offline_profile_is_not_snapped(self, offline, monkeypatch):
         """Снимка нет, анкета спит — на сайт не идём и говорим почему."""
-        monkeypatch.setattr(people, '_snapshot',
+        monkeypatch.setattr(people_snap, '_snapshot',
                             _snapshot(fails='сюда ходить не должны'))
 
         answer = (await people_list(849, 'favorite', user=None))['result']
@@ -1047,7 +1053,7 @@ class TestOfflineIsNotAsked:
         Человек смотрит, кого девушка набрала за смену, — список позавчерашний, но
         это тот самый список, и пометка рядом объясняет, почему он не свежий.
         """
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
         monkeypatch.setattr(people, 'profile_row',
                             lambda one: _answer_profile(PROFILE))
         await _fill()
@@ -1055,7 +1061,7 @@ class TestOfflineIsNotAsked:
         monkeypatch.setattr(people, 'profile_row',
                             lambda one: _answer_profile({**PROFILE, 'status': 'offline'}))
         _stale(offline, KEY)
-        monkeypatch.setattr(people, '_snapshot',
+        monkeypatch.setattr(people_snap, '_snapshot',
                             _snapshot(fails='сюда ходить не должны'))
 
         answer = (await people_list(849, 'favorite', user=None))['result']
@@ -1069,7 +1075,7 @@ class TestOfflineIsNotAsked:
         Выдержка про нашу бережливость, а здесь про цену для сайта: щелчок её не
         отменяет.
         """
-        monkeypatch.setattr(people, '_snapshot',
+        monkeypatch.setattr(people_snap, '_snapshot',
                             _snapshot(fails='сюда ходить не должны'))
 
         answer = (await people_list(849, 'favorite', fresh=True,
@@ -1090,9 +1096,9 @@ class TestOfflineIsNotAsked:
             return True
 
         monkeypatch.setattr(people, 'profile_row', _profile)
-        monkeypatch.setattr(people, '_api_ready', _api_ready)
-        monkeypatch.setattr(people, 'site_api_has_token', lambda one: True)
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, 'people_api_ready', _api_ready)
+        monkeypatch.setattr(people_snap, 'site_api_has_token', lambda one: True)
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         answer = (await people_list(849, 'favorite', user=None))['result']
 
@@ -1105,8 +1111,8 @@ class TestOfflineIsNotAsked:
         (`_site_profile`); второе условие здесь всё сломало бы, потому что строка
         оттуда приходит без поля `status`.
         """
-        monkeypatch.setattr(people, '_site_profile', _site_profile())
-        monkeypatch.setattr(people, '_snapshot', _snapshot(PEOPLE))
+        monkeypatch.setattr(people_snap, '_site_profile', _site_profile())
+        monkeypatch.setattr(people_snap, '_snapshot', _snapshot(PEOPLE))
 
         answer = (await people.people_site_list(
             343, 'online', user=None))['result']
@@ -1130,7 +1136,7 @@ async def _fill(profile_id: int = PROFILE['id'], kind: str = 'favorite') -> dict
     список» — это два запроса и ожидание между ними, и тест повторяет ровно то, что
     делает страница.
     """
-    key = people._key(kind, profile_id=profile_id)
+    key = people_snap.people_cache_key(kind, profile_id=profile_id)
 
     await people_list(profile_id, kind, fresh=False, user=None)
     await _refreshed(key)
@@ -1146,7 +1152,7 @@ async def _retry(door, profile_id: int = PROFILE['id'], kind: str = 'favorite') 
     ним, а увидеть итог обновления (новый список или жалобу) можно только в
     следующем — том, за которым страница вернётся по кругу опроса.
     """
-    key = people._key(kind, profile_id=profile_id)
+    key = people_snap.people_cache_key(kind, profile_id=profile_id)
 
     _stale(door, key)
     await people_list(profile_id, kind, fresh=False, user=None)
@@ -1161,7 +1167,7 @@ async def _refreshed(key: str) -> None:
     Ключ сторожа — та же строка, что и ключ снимка в Redis: списки бывают по анкете
     и по сайту, и два вида ключей разошлись бы (`_key` в `people.py`).
     """
-    task = people._refreshing.get(key)
+    task = people_snap._refreshing.get(key)
     if task:
         await task
 
@@ -1188,7 +1194,7 @@ def _attempt_forget(door, key: str = '') -> None:
     """
     if key:
         door.redis.store.pop(key + ':att', None)
-    people._refresh_at.clear()
+    people_snap._refresh_at.clear()
 
 
 def _attempt_shift(door, key: str, seconds: float) -> None:
@@ -1201,7 +1207,7 @@ def _attempt_shift(door, key: str, seconds: float) -> None:
     if stamp is not None:
         door.redis.store[key + ':att'] = repr(float(stamp) - seconds)
     else:
-        people._refresh_at[key] = people._refresh_at.get(key, 0.0) - seconds
+        people_snap._refresh_at[key] = people_snap._refresh_at.get(key, 0.0) - seconds
 
 
 def _age(door, key: str, seconds: float) -> None:

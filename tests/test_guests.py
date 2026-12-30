@@ -29,6 +29,7 @@ from src.dating.site.site_guests_step2love import (
 from src.dating.site.site_registry import site_registry_guests
 from datetime_.datetime_ import datetime_utc_now
 from src.uvicorn.routers.dating import people
+from src.dating import people_snap
 
 pytestmark = pytest.mark.core
 
@@ -443,9 +444,9 @@ class TestFeedCountdown:
         async def _every(site_id):
             return 4 * 3600                      # настройка сайта: 4 часа
 
-        monkeypatch.setattr(people, 'guests_feed', _feed)
-        monkeypatch.setattr(people, 'guests_slot_every_sec', _every)
-        monkeypatch.setattr(people, '_online_now', lambda rows, site, kind: rows)
+        monkeypatch.setattr(people_snap, 'guests_feed', _feed)
+        monkeypatch.setattr(people_snap, 'guests_slot_every_sec', _every)
+        monkeypatch.setattr(people_snap, '_online_now', lambda rows, site, kind: rows)
 
         answer = (await people.people_guests_list(778))['result']
 
@@ -461,9 +462,9 @@ class TestFeedCountdown:
         async def _every(site_id):
             return 4 * 3600
 
-        monkeypatch.setattr(people, 'guests_feed', _feed)
-        monkeypatch.setattr(people, 'guests_slot_every_sec', _every)
-        monkeypatch.setattr(people, '_online_now', lambda rows, site, kind: rows)
+        monkeypatch.setattr(people_snap, 'guests_feed', _feed)
+        monkeypatch.setattr(people_snap, 'guests_slot_every_sec', _every)
+        monkeypatch.setattr(people_snap, '_online_now', lambda rows, site, kind: rows)
 
         answer = (await people.people_guests_list(778))['result']
 

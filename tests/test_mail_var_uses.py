@@ -22,7 +22,7 @@ import json
 import pytest
 
 from src.dating.mail_agent import MAIL_VAR_USE_WRITE
-from src.uvicorn.routers.dating.mail_var import (MAIL_VAR_USES,
+from src.dating.mail_var import (MAIL_VAR_USES,
                                                         mail_var_used)
 
 pytestmark = pytest.mark.mail

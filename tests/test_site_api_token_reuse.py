@@ -23,7 +23,7 @@ from src.dating import site_api
 from src.dating.site_api import (SITE_API_TOKEN_KEY,
                                         site_api_call,
                                         site_api_has_token)
-from src.uvicorn.routers.dating import people
+from src.dating import people_snap
 
 pytestmark = pytest.mark.profile
 
@@ -57,7 +57,7 @@ def rows(monkeypatch):
         async def __aexit__(self, *a):
             return False
 
-    monkeypatch.setattr(people, 'mysql_get_db_async', lambda: _Conn())
+    monkeypatch.setattr(people_snap, 'mysql_get_db_async', lambda: _Conn())
 
     return state
 
@@ -235,15 +235,15 @@ class TestPickProfile:
         """
         rows['out'] = []
 
-        assert await people._site_profile(SITE) == {}
+        assert await people_snap._site_profile(SITE) == {}
 
     @pytest.mark.asyncio
     async def test_only_online_asked_of_the_base(self, rows, monkeypatch):
         """В запрос уходит условие «в сети» — а не отбор в питоне после."""
         rows['out'] = [{'id': 1, 'site_id': SITE, 'login': 'a'}]
-        monkeypatch.setattr(people, 'site_api_has_token', lambda one: False)
+        monkeypatch.setattr(people_snap, 'site_api_has_token', lambda one: False)
 
-        await people._site_profile(SITE)
+        await people_snap._site_profile(SITE)
 
         assert "status = 'online'" in rows['sql']
         assert 'enabled = 1' in rows['sql']
@@ -254,10 +254,10 @@ class TestPickProfile:
         rows['out'] = [{'id': 11, 'site_id': SITE, 'login': 'a'},
                        {'id': 22, 'site_id': SITE, 'login': 'b'},
                        {'id': 33, 'site_id': SITE, 'login': 'c'}]
-        monkeypatch.setattr(people, 'site_api_has_token',
+        monkeypatch.setattr(people_snap, 'site_api_has_token',
                             lambda one: one == 22)
 
-        got = await people._site_profile(SITE)
+        got = await people_snap._site_profile(SITE)
 
         assert got['id'] == 22
 
@@ -266,9 +266,9 @@ class TestPickProfile:
         """Токена нет ни у кого — берём первую: один вход на двенадцать часов."""
         rows['out'] = [{'id': 11, 'site_id': SITE, 'login': 'a'},
                        {'id': 22, 'site_id': SITE, 'login': 'b'}]
-        monkeypatch.setattr(people, 'site_api_has_token', lambda one: False)
+        monkeypatch.setattr(people_snap, 'site_api_has_token', lambda one: False)
 
-        got = await people._site_profile(SITE)
+        got = await people_snap._site_profile(SITE)
 
         assert got['id'] == 11
 
@@ -285,7 +285,7 @@ class TestPickSleeper:
         """Запрос знает про `enabled`, но не про статус: спящая тоже годится."""
         rows['out'] = [{'id': 11, 'site_id': SITE, 'login': 'a'}]
 
-        got = await people._site_sleeper(SITE)
+        got = await people_snap._site_sleeper(SITE)
 
         assert got['id'] == 11
         assert 'enabled = 1' in rows['sql']
@@ -295,7 +295,7 @@ class TestPickSleeper:
     async def test_no_profile_at_all_is_no_one_to_log_in(self, rows):
         rows['out'] = []
 
-        assert await people._site_sleeper(SITE) == {}
+        assert await people_snap._site_sleeper(SITE) == {}
 
 
 class TestRedisGivesBytes:

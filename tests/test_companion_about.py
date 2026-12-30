@@ -369,7 +369,7 @@ class TestOnceOnly:
         свежо описание, и её же показывает карточка на «Анкетах»."""
         import uuid
 
-        from src.uvicorn.routers.dating.companion import (
+        from src.dating.companion_row import (
             companion_get, companion_touch)
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'
@@ -394,7 +394,7 @@ class TestOnceOnly:
         бы чужое своими пустотами."""
         import uuid
 
-        from src.uvicorn.routers.dating.companion import (
+        from src.dating.companion_row import (
             companion_get, companion_touch)
 
         uid = f'tst-{uuid.uuid4().hex[:10]}'

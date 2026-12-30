@@ -17,7 +17,7 @@ Step2Love три звёздочки на три анкеты, в ленте но
 Отбор заводили ровно затем, чтобы не завести **второй список онлайна**: два
 снимка разъезжаются во времени, и человек видел бы в одном виджете зелёного, а
 в другом того же серым. Этого не случилось и теперь — точку ставит тот же
-снимок ленты (`people._online_now`), изменилось лишь то, что принадлежность
+снимок ленты (`people_snap._online_now`), изменилось лишь то, что принадлежность
 ленте больше не значит «в сети». Теперь это говорит точка, и потому лента
 **ушла** из `ONLINE_STRIPS`: её карточки обязан красить `stripDotsPaint`.
 
@@ -155,7 +155,7 @@ class TestThePageTakesItsOwnFeed:
     def test_the_dot_still_comes_from_one_snapshot(self):
         """⚠ Второго источника «кто в сети» не завелось: сервер ставит точку
         тем же снимком ленты, что и везде."""
-        import src.uvicorn.routers.dating.people as mod
+        import src.dating.people_snap as mod
 
         code = inspect.getsource(mod._favorite_site_feed)
 
@@ -164,7 +164,7 @@ class TestThePageTakesItsOwnFeed:
     def test_the_knowledge_is_asked_once(self):
         """⚠ Кто избранный — знает одна функция, и зовут её одним запросом на
         ответ, а не на карточку: избранных бывает полторы сотни."""
-        import src.uvicorn.routers.dating.people as mod
+        import src.dating.people_snap as mod
 
         code = inspect.getsource(mod._favorite_site_feed)
 

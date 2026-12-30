@@ -46,6 +46,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating.block import block_pairs
 from src.dating.companion_gallery import (companion_gallery_repeat,
                                           companion_gallery_shown)
+from src.dating.companion_row import companion_get, companion_touch
 from src.dating.json_column import json_column_load
 from src.dating.mail_shot import MAIL_SHOT_GROUP, mail_shot_for_template
 from src.dating.mail import (MAILING_QUESTION_CHANCE,
@@ -54,10 +55,12 @@ from src.dating.mail import (MAILING_QUESTION_CHANCE,
                                    mail_render, mail_vars_found)
 from src.dating.mail_age import mail_age_fits, mail_age_nobody
 from src.dating.mail_agent import DatingMailAgentError, mail_question
+from src.dating.mail_var import mail_var_rows, profile_var_values
 from src.dating.mail_wait import mail_wait_fresh_uids, mail_wait_uids
 from src.dating.people import (PEOPLE_NAME_ALIEN,
                                       people_name_parts,
                                       people_name_usable)
+from src.dating.people_cache import people_cache_get, people_cache_key
 
 # Сколько готовит одно нажатие кнопки, если страница не назвала числа (старая
 # вкладка, другой клиент). ⚠ Настройки сайта под это больше нет: круг добирает пул
@@ -123,12 +126,6 @@ async def mailing_make(site_id: int, templates: list, limit: int,
 
     if not girls or not people or not templates:
         return {'made': 0, 'skipped': 0, 'reasons': [], 'left': 0, 'stopped': ''}
-
-    # ⚠ Реестр и значения берём **у роутера переменных, лениво**. Импорт наверху
-    # завёл бы предметный модуль в зависимость от ручек: обход сайтов в воркере
-    # тянул бы за собой FastAPI и всю обвязку прав, которой в круге нет.
-    from src.uvicorn.routers.dating.mail_var import (
-        mail_var_rows, profile_var_values)
 
     known = await mail_var_rows(site_id)
     taken = await _taken(site_id)
@@ -316,9 +313,6 @@ async def mailing_gaps(site_id: int) -> dict[int, list[str]]:
     templates = await mailing_templates(site_id)
     if not girls or not templates:
         return {}
-
-    from src.uvicorn.routers.dating.mail_var import (
-        mail_var_rows, profile_var_values)
 
     known = await mail_var_rows(site_id)
 
@@ -868,7 +862,6 @@ async def _about_fresh(site_id: int, person: dict, girl: dict) -> None:
     """
     from src.dating.companion_about import (companion_about_collect,
                                             companion_about_due)
-    from src.uvicorn.routers.dating.companion import companion_get
 
     uid = str((person or {}).get('uid') or '')
     if not uid:
@@ -916,8 +909,6 @@ async def _card(site_id: int, person: dict) -> dict:
     делается для каждого адресата выше, до жребия. Два дела здесь уже путали
     дважды, и оба раза кончалось одним: карточка была у одного адресата из пяти.
     """
-    from src.uvicorn.routers.dating.companion import companion_get
-
     card = await companion_get(site_id, str(person.get('uid') or ''))
 
     # ⚠ Лента старше карточки в том, что знает обе: имя и фото она снимает каждые
@@ -940,8 +931,6 @@ async def _from_feed(site_id: int, person: dict) -> None:
     Тем же занимается щелчок по ленте на «Профилях» — но он бывает не всегда:
     адресата берут из пула, а не из ленты под рукой.
     """
-    from src.uvicorn.routers.dating.companion import companion_touch
-
     extra = {name: value for name, value in
              (('name', person.get('name')), ('photo', person.get('photo')),
               ('age', person.get('age')))
@@ -1050,9 +1039,7 @@ async def _people(site_id: int) -> list[dict]:
     полпути по списку, так что «кому досталось письмо» решал случай. Отметка
     (`companion.priority`) — способ сказать «этим в первую очередь».
     """
-    from src.uvicorn.routers.dating.people import _cache_get, _key
-
-    cached = _cache_get(_key('online', site_id=site_id))
+    cached = people_cache_get(people_cache_key('online', site_id=site_id))
     people = [row for row in ((cached or {}).get('people') or []) if row.get('uid')]
 
     return await _by_priority(site_id, people) if people else people

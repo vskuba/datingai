@@ -452,7 +452,7 @@ class TestTheFeedShowsOnlyOurs:
 
     async def test_gone_and_unknown_are_hidden(self, monkeypatch):
         from src.dating import favorite
-        from src.uvicorn.routers.dating import people
+        from src.dating import people_snap
 
         async def settled(profile_id):
             return {'ours': {'state': FAVORITE_ALREADY, 'tries': 0},
@@ -462,7 +462,7 @@ class TestTheFeedShowsOnlyOurs:
         got = {'result': {'people': [{'uid': 'ours'}, {'uid': 'gone'},
                                      {'uid': 'stranger'}]}}
 
-        out = await people._favorite_ours_only(1, got)
+        out = await people_snap._favorite_ours_only(1, got)
 
         assert [one['uid'] for one in out['result']['people']] == ['ours'], \
             'в ленте избранных звезда, которой у нас нет'
@@ -470,7 +470,7 @@ class TestTheFeedShowsOnlyOurs:
     async def test_an_unread_table_leaves_the_feed_as_is(self, monkeypatch):
         """Таблица не спросилась — лента не пустеет: «избранных нет» было бы ложью."""
         from src.dating import favorite
-        from src.uvicorn.routers.dating import people
+        from src.dating import people_snap
 
         async def settled(profile_id):
             return {}
@@ -478,4 +478,4 @@ class TestTheFeedShowsOnlyOurs:
         monkeypatch.setattr(favorite, 'favorite_settled', settled)
         got = {'result': {'people': [{'uid': 'a'}, {'uid': 'b'}]}}
 
-        assert len((await people._favorite_ours_only(1, got))['result']['people']) == 2
+        assert len((await people_snap._favorite_ours_only(1, got))['result']['people']) == 2

@@ -47,7 +47,7 @@ def _site(monkeypatch, offline):
         return 'https://api'
 
     monkeypatch.setattr('src.dating.people_api.people_api_offline', offline)
-    monkeypatch.setattr('src.uvicorn.routers.dating.people._api_ready', _ready)
+    monkeypatch.setattr('src.dating.people_cache.people_api_ready', _ready)
     monkeypatch.setattr('src.dating.site_setting.site_setting', _setting)
 
 

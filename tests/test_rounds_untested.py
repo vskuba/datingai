@@ -258,10 +258,10 @@ class TestTheOnlineRoundHasNoTermOfItsOwn:
 
         monkeypatch.setattr(online_round, '_sites', _sites)
 
-        import src.uvicorn.routers.dating.people as people
+        from src.dating import people_snap
 
-        monkeypatch.setattr(people, 'people_snap_due', _due)
-        monkeypatch.setattr(people, 'people_snap_start', _start)
+        monkeypatch.setattr(people_snap, 'people_snap_due', _due)
+        monkeypatch.setattr(people_snap, 'people_snap_start', _start)
 
         got = await online_round.online_round_run()
 

@@ -17,7 +17,7 @@
 import pytest
 
 from src.dating import online
-from src.uvicorn.routers.dating.people import _online_now
+from src.dating.people_snap import _online_now
 
 pytestmark = pytest.mark.core
 
@@ -219,9 +219,9 @@ class TestTheOtherListsUseTheShowWindow:
         вызов, потому что разница видна лишь на снимке старше пяти минут."""
         import inspect
 
-        from src.uvicorn.routers.dating import people
+        from src.dating import people_snap
 
-        code = inspect.getsource(people._online_now)
+        code = inspect.getsource(people_snap._online_now)
 
         assert 'online_show' in code and 'online_check(' not in code, \
             'списки снова сверяются отправочным порогом — точка погаснет ' \

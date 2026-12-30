@@ -72,12 +72,12 @@ async def people_offline_sync(site_id: int) -> int:
     from src.dating.people_api import people_api_offline
     from src.dating.ready import password_pick
     from src.dating.site_setting import site_setting
-    from src.uvicorn.routers.dating.people import _api_ready
+    from src.dating.people_cache import people_api_ready
 
     site_id = int(site_id)
     _synced_at[site_id] = time.time()
 
-    if not await _api_ready(site_id):
+    if not await people_api_ready(site_id):
         return 0
 
     base = str(await site_setting(site_id, 'api_base')).strip()

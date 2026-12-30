@@ -120,6 +120,7 @@ from src.dating.round import (round_day_count, round_sites, round_sites_run,
 from src.dating.mail import mail_check
 from src.dating.mail_agent import DatingMailAgentError, mail_write
 from src.dating.mail_shot import mail_shot_for_template
+from src.dating.mail_var import mail_var_rows
 from src.dating.schedule import schedule_now
 from src.dating.site_setting import site_seconds
 
@@ -450,7 +451,6 @@ async def _write(site_id: int, offset_hours: int) -> int:
     берёт только включённые шаблоны своей анкеты. Безопасно это потому, что круга
     отправки нет: текст доходит до пула, а из пула письма уходят по одному, кнопкой.
     """
-    from src.uvicorn.routers.dating.mail_var import mail_var_rows
     per_day = await _per_day(site_id)
     girls = await _profiles(site_id)
 

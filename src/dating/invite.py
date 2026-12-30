@@ -140,6 +140,7 @@ from src.dating.mail_agent import (INVITE_LANGUAGE,
                                           invite_template)
 from src.dating.people import (PEOPLE_NAME_MAX, PEOPLE_UID_MAX,
                                       people_name_usable)
+from src.dating.people_cache import people_cache_get, people_cache_key
 from src.dating.site_setting import site_seconds
 
 # Сколько карточек делаем за заход, если размер пула не задан. ⚠ Это больше **не**
@@ -1100,9 +1101,7 @@ async def _people(site_id: int) -> list[dict]:
     «в сети никого не знаем» — честный ответ, а не повод лезть на сайт.
     """
     from src.dating.mailing import _by_priority
-    from src.uvicorn.routers.dating.people import _cache_get, _key
-
-    cached = _cache_get(_key('online', site_id=site_id))
+    cached = people_cache_get(people_cache_key('online', site_id=site_id))
     people = [row for row in ((cached or {}).get('people') or []) if row.get('uid')]
 
     return await _by_priority(site_id, people) if people else people

@@ -398,7 +398,7 @@ class TestKeyMatchesTheSnapshot:
         ключа — единственное, чем эти два модуля связаны, и молчаливое расхождение
         выключило бы проверку целиком: снимка «не нашлось» значит «не знаем», то
         есть разрешено всегда."""
-        from src.uvicorn.routers.dating.people import PEOPLE_SITE_KEY
+        from src.dating.people_cache import PEOPLE_SITE_KEY
 
         assert online.ONLINE_KEY == \
             PEOPLE_SITE_KEY.format(site_id='{site_id}', kind='online')

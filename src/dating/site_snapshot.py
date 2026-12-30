@@ -39,3 +39,25 @@ async def site_rows() -> list[dict]:
              'url': row['url'],
              'tags': row['tags'],
              'synced_at': row['synced_at']} for row in rows]
+
+
+async def site_brief(site_id: int) -> dict:
+    """Сайт анкеты: `id`, `name`, `url`, `presence` — всё из нашей базы.
+
+    Returns:
+        dict: пусто, если сайта нет ни в снимке списка, ни в настройках.
+    """
+    from src.dating.site_presence import site_presence
+    presence = await site_presence(int(site_id))
+    row = next((one for one in await site_rows()
+                if int(one['id']) == int(site_id)), None)
+
+    if not row and not presence:
+        return {}
+
+    return {'id': int(site_id),
+            'name': str((row or {}).get('name') or ''),
+            # ⚠ Адрес из снимка, а пусто — из описания: `base` говорит то же
+            # самое, и сайт, который ещё не сверяли, иначе остался бы без адреса.
+            'url': str((row or {}).get('url') or presence.get('base') or ''),
+            'presence': presence}

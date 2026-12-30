@@ -90,7 +90,7 @@ def api_site(monkeypatch):
     async def _no_panel(site_id):
         return None
 
-    monkeypatch.setattr('src.uvicorn.routers.dating.people._api_ready', _ready)
+    monkeypatch.setattr('src.dating.payers.people_api_ready', _ready)
     monkeypatch.setattr(payers_mod, '_from_panel', _no_panel)
 
 
@@ -124,7 +124,7 @@ class TestTheSync:
         monkeypatch.setattr('src.dating.panel_fetch.panel_fetch_html', _fetch)
         monkeypatch.setattr('src.dating.panel_fetch.panel_fetch_table', lambda h: rows)
         monkeypatch.setattr('src.dating.panel._url', _url)
-        monkeypatch.setattr('src.uvicorn.routers.dating.people._api_ready', _ready)
+        monkeypatch.setattr('src.dating.payers.people_api_ready', _ready)
 
         got = await payers_mod._from_panel(SITE)
 
@@ -139,7 +139,7 @@ class TestTheSync:
         async def _panel(site_id):
             raise AssertionError('панель спрошена у чужого движка')
 
-        monkeypatch.setattr('src.uvicorn.routers.dating.people._api_ready', _ready)
+        monkeypatch.setattr('src.dating.payers.people_api_ready', _ready)
         monkeypatch.setattr(payers_mod, '_from_panel', _panel)
 
         assert await payers_mod.payers_sync(SITE) == 0
@@ -190,7 +190,7 @@ class TestTheSync:
             return False
 
         monkeypatch.setattr(payers_mod, '_every', _every)
-        monkeypatch.setattr('src.uvicorn.routers.dating.people._api_ready', _ready)
+        monkeypatch.setattr('src.dating.payers.people_api_ready', _ready)
 
         assert await payers_mod.payers_due(STAND)
         await payers_mod.payers_sync(STAND)

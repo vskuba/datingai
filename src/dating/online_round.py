@@ -68,8 +68,7 @@ async def online_round_run() -> dict:
         dict: `checked` — сколько сайтов посмотрели, `started` — скольким завели
         съём. Съём идёт в фоне: круг его заводит и не ждёт — ровно как страница.
     """
-    from src.uvicorn.routers.dating.people import (people_snap_due,
-                                                          people_snap_start)
+    from src.dating.people_snap import people_snap_due, people_snap_start
 
     sites = await _sites()
 

@@ -1,5 +1,1 @@
-# The same old error as in debt.yaml, but debt holds only one line for a file, and these two have several.
-src/dating/companion_about.py:
-  "*from src.uvicorn*": waits until companion_touch and companion_get move from the router to src/dating
-src/dating/mailing.py:
-  "*from src.uvicorn*": waits until the companion card, mail variables and the people cache move from the routers to src/dating
+# Files that may break one rule, each with the reason.

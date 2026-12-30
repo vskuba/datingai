@@ -355,7 +355,7 @@ async def _asked(profile: dict) -> str:
     Зовём `_api_rows` с подменённым транспортом: проверяется **выбор пароля**, а не
     разбор ответа — тем и заняты остальные тесты файла.
     """
-    from src.uvicorn.routers.dating import people as router
+    from src.dating import people_snap
 
     got = {}
 
@@ -367,14 +367,14 @@ async def _asked(profile: dict) -> str:
 
         return []
 
-    real_setting = router.site_setting
-    real_rows = router.people_api_rows
-    router.site_setting = _setting
-    router.people_api_rows = _rows_spy
+    real_setting = people_snap.site_setting
+    real_rows = people_snap.people_api_rows
+    people_snap.site_setting = _setting
+    people_snap.people_api_rows = _rows_spy
     try:
-        await router._api_rows(profile, 'favorite', 343)
+        await people_snap._api_rows(profile, 'favorite', 343)
     finally:
-        router.site_setting = real_setting
-        router.people_api_rows = real_rows
+        people_snap.site_setting = real_setting
+        people_snap.people_api_rows = real_rows
 
     return got.get('password')

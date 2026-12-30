@@ -150,7 +150,7 @@ class TestTheOnlineAnswerStaysOne:
     def test_the_dot_comes_from_the_online_snapshot(self):
         import inspect
 
-        import src.uvicorn.routers.dating.people as mod
+        import src.dating.people_snap as mod
 
         code = inspect.getsource(mod._favorite_site_feed)
 
@@ -161,7 +161,7 @@ class TestTheOnlineAnswerStaysOne:
         """⚠ Кто в сети — в начало: лента прокручивается, и работать человек
         будет с теми, кому можно написать прямо сейчас.
         """
-        import src.uvicorn.routers.dating.people as mod
+        import src.dating.people_snap as mod
 
         def _lit(rows, site_id, kind):
             for one in rows:

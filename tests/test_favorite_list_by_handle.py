@@ -158,7 +158,7 @@ class TestTheListTakesTheHandleRoad:
     """Сайт со своей ручкой идёт мимо сценария — иначе всё это незачем."""
 
     async def test_the_snapshot_asks_the_driver(self, girl_make, monkeypatch):
-        from src.uvicorn.routers.dating import people as people_router
+        from src.dating import people_snap
 
         profile_id = await girl_make('favlist', online=True)
         uid = f'fv-{uuid.uuid4().hex[:8]}'
@@ -173,7 +173,7 @@ class TestTheListTakesTheHandleRoad:
             await db.execute('SELECT * FROM profile WHERE id = %s', (profile_id,))
             profile = await db.fetchone()
 
-        got = await people_router._snapshot(dict(profile), 'favorite')
+        got = await people_snap._snapshot(dict(profile), 'favorite')
 
         assert driver.asked == [profile_id], \
             'список избранных спросили не у драйвера этой анкеты'
@@ -185,7 +185,7 @@ class TestTheListTakesTheHandleRoad:
         «Кто в сети» и «Диалоги» она не знает, и подмени мы им дорогу, лента
         онлайна опустела бы молча.
         """
-        from src.uvicorn.routers.dating import people as people_router
+        from src.dating import people_snap
 
         profile_id = await girl_make('favlist', online=True)
         driver = _FakeDriver({'u-1'})
@@ -198,7 +198,7 @@ class TestTheListTakesTheHandleRoad:
             profile = await db.fetchone()
 
         with pytest.raises(Exception):
-            await people_router._snapshot(dict(profile), 'online')
+            await people_snap._snapshot(dict(profile), 'online')
 
         assert driver.asked == [], 'ручку позвали за чужим списком'
 

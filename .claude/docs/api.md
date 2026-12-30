@@ -361,8 +361,8 @@ Python после `LIMIT` нельзя: собеседница с давним �
 а не один на каждые две минуты.
 
 Видов три: `favorite` — избранные, `online` — кто сейчас в сети, `dialog` — с кем
-уже есть переписка. Таблица видов и разбор карточек —
-`src/uvicorn/routers/dating/people.py`.
+уже есть переписка. Таблица видов и съём —
+`src/dating/people_snap.py`, снимки в Redis — `src/dating/people_cache.py`.
 
 ### ⚠ Гости — четвёртый список, и он не снимок: `GET /site/{site_id}/guests?fresh=…&profile_id=…`
 
