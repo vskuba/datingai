@@ -65,10 +65,13 @@
 """
 
 import re
+from datetime import timedelta
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
+from datetime_.datetime_ import datetime_utc_now
 from logging_.logging_ import logger_info
+from src.dating.chat_attach import chat_attach_media
 from src.dating.panel_fetch import DatingPanelFetchError, panel_fetch_html
 from src.dating.site.site_import import DatingSiteImport
 
@@ -102,6 +105,9 @@ CHAT_FILTERS = (('Активные', '1'), ('Завершенные', '2'))
 # ⚠ Потолок **не молчит**: упёршись, пишем в журнал, сколько сессий осталось за
 # бортом. Молчаливое обрезание читается как «привезли всё».
 CHAT_SESSIONS_MAX = 40
+
+# Сколько минут снимок чата считается свежим: столько за ним стоит идти в сокет.
+CHAT_SHOT_FRESH_MIN = 15
 
 # Ссылка на сессию в сводке. По ней и собирается список: что панель считает
 # разговором, решает она, а не наш разбор столбцов.
@@ -228,10 +234,34 @@ class DatingSiteImportStep2Love(DatingSiteImport):
         for chat_id in found:
             html = await panel_fetch_html(site_id, CHAT_PATH, {'chatid': chat_id})
             lines = self._chat_log(chat_id, html)
+            await self._shots(site_id, profiles, lines)
             total += len(lines)
             rows.extend(lines)
 
         return total, rows
+
+    @staticmethod
+    async def _shots(site_id: int, profiles: dict, lines: list[dict]) -> None:
+        """Свежим снимкам сессии — ссылка на файл: журнал знает только номер.
+
+        ⚠ Только свежим: ссылку отдаёт сокет живого чата (`chat_attach.py`), а журнал
+        каждый заход приносит разговор целиком, со вчерашними снимками.
+        """
+        since = f'{datetime_utc_now() - timedelta(minutes=CHAT_SHOT_FRESH_MIN):%Y-%m-%d %H:%M:%S}'
+        shots = [line for line in lines
+                 if line.get('attach') and str(line['when']) >= since]
+        if not shots:
+            return
+
+        girl = next((uid for uid in (shots[0]['from_uid'], shots[0]['to_uid'])
+                     if str(uid) in {str(x) for x in profiles}), '')
+        if not girl:
+            return
+
+        media = await chat_attach_media(site_id, girl, [line['attach'] for line in shots])
+        for line in shots:
+            if line['attach'] in media:
+                line['media'] = [dict(media[line['attach']])]
 
     @staticmethod
     async def _chat_sessions(site_id: int, profiles: dict, date_from: str,
@@ -316,7 +346,8 @@ class DatingSiteImportStep2Love(DatingSiteImport):
                         'when': line['when'],
                         'from': sides[said]['name'], 'from_uid': sides[said]['uid'],
                         'to': sides[heard]['name'], 'to_uid': sides[heard]['uid'],
-                        'text': line['text']})
+                        'text': line['text'],
+                        'attach': line.get('attach') or ''})
 
         return out
 
@@ -576,6 +607,9 @@ class _ChatLog(HTMLParser):
     def handle_endtag(self, tag: str) -> None:
         if tag == 'span' and self._span:
             if self._span.startswith('attach:'):
+                number = _DIGITS_RE.search(self._buf)
+                if number and self._span == 'attach:[photo]' and self._line is not None:
+                    self._line['attach'] = number.group(0)
                 self._buf = f"{self._said} {self._span.removeprefix('attach:')} "
                 self._span = self._said = ''
 
