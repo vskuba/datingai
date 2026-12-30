@@ -54,6 +54,22 @@ site_small:
     - site_panel_contract: Strategy
     - site_favorite_contract: Strategy
 
+site_panel:
+  description: Reading the agency panel, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_panel_contract: Strategy
+    - site_panel_driver+: ConcreteStrategy
+
+site_favorite:
+  description: The favourite star, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_favorite_contract: Strategy
+    - site_favorite_driver+: ConcreteStrategy
+
 sending:
   description: A chat line leaves by one door; the way is chosen by the settings of the site
   kind: strategy

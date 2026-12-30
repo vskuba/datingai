@@ -34,6 +34,9 @@ BUILD=1
 ARCHIVE="$(mktemp -t datingai-XXXX.tar.gz)"
 trap 'rm -f "$ARCHIVE" .clacoto/core.list' EXIT
 
+# Тот же замок архитектуры, что в GitHub Actions: вторая дорога без него была бы обходом.
+LEKALO14=.venv/bin/lekalo14 bash .github/lekalo14_lock.sh "$0"
+
 echo "[1/4] Собираю архив…"
 # Опись общего слоя: по ней сервер убирает его прежние папки (scripts/deploy_core_clean.sh).
 git -C .clacoto/core ls-tree --name-only HEAD > .clacoto/core.list

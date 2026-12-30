@@ -17,6 +17,10 @@ on:
   push:
     branches: [ master ]
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -55,6 +59,18 @@ jobs:
       - uses: actions/checkout@v4
         with:
           submodules: recursive
+
+      # ⚠⚠ До всего, что трогает код, и до удаления истории git: сравнивать нечем будет.
+      # Правила архитектуры — `.lekalo14/`, что и с чем сравнивается — в самом скрипте.
+      - name: Замок архитектуры lekalo14
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEKALO14_CONSENT: ${{ vars.LEKALO14_CONSENT }}
+          LEKALO14: /tmp/lekalo14/bin/lekalo14
+        run: |
+          python3 -m venv /tmp/lekalo14
+          /tmp/lekalo14/bin/pip -q install "lekalo14==1.5.6"
+          bash .github/lekalo14_lock.sh "gh workflow deploy"
 
       # Без этого шага **вторая и все следующие выкладки падают**. `scp-action`
       # архивирует рабочий каталог целиком, вместе с `.git`, а файлы пачек git

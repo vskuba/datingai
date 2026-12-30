@@ -303,6 +303,7 @@ deploy:
   description: Deploy, containers and settings of the project
   files:
     - ".github/workflows/deploy.yml"
+    - ".github/lekalo14_lock.sh"
     - ".githooks/pre-push"
     - "deploy.sh"
     - "docker-compose*"
@@ -313,6 +314,19 @@ deploy:
     - ".spell-allow"
     - "pyproject.toml"
     - "requirements-dev.txt"
+# Nobody takes the lock out of the deploy unnoticed.
+deploy_lock:
+  description: The check that stops a deploy with broken or softened rules
+  files: ".github/lekalo14_lock.sh"
+  code:
+    contain: "*check --base *"
+deploy_road:
+  description: A way to production; it goes through the lock first
+  files:
+    - ".github/workflows/deploy.yml"
+    - "deploy.sh"
+  anywhere:
+    contain: "*bash .github/lekalo14_lock.sh *"
 script:
   description: A tool started by hand
   files: ["scripts/**", "probe_branch.py", "flow_mailing.*"]
