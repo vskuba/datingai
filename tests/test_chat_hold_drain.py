@@ -202,7 +202,7 @@ class TestTheDrainWaitsForInflightWork:
         assert '_wake_tasks' in code, 'слив не получает побудки импорта'
         assert '_answers_quiet_from = None' in code, \
             'врата не сбрасываются — следующая смена унаследует окно прежней'
-        assert code.index('_answers_drain(') < code.index('answer.cancel()'), \
+        assert code.index('_answers_drain(') < code.index('for task in tasks:'), \
             'слив зовётся после отмены — идущий ответ погибнет впустую'
 
     def test_the_drain_fits_in_the_job_headroom(self):

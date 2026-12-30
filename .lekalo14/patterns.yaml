@@ -163,6 +163,14 @@ send_way:
       - "async def send_*_run(*"
       - "class DatingSend*(DatingSendWay):*"
 
+shift_rounds:
+  description: The rounds of a shift in one list - the holder starts and stops them all
+  files: "src/dating/shift_rounds.py"
+  code:
+    contain:
+      - "class DatingShiftRound:*"
+      - "SHIFT_ROUNDS = (*"
+
 answer_pipeline:
   description: One reason to answer goes through the steps - the text, the reach, the shot, the carry, the outcome
   files: "src/dating/answer.py"

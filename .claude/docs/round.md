@@ -255,8 +255,9 @@
 4. Какие сайты обходим — `round_sites` из `src/dating/round.py`, не своим
    запросом: выключатель занятия доводом `flags`, расписание — `schedule`.
    Сам обход — `round_sites_run` оттуда же, не своим `for`.
-5. Строка в `chat_hold.py`: своя `_<занятие>_loop(deadline)` и `create_task`
-   рядом с прочими. `round_offset_loop` — если круг смотрит на часы.
+5. Строка `DatingShiftRound(...)` в `SHIFT_ROUNDS` (`src/dating/shift_rounds.py`):
+   запуск, отмену и ожидание держатель берёт оттуда. `local=True` — если круг
+   смотрит на часы.
 6. Строка в таблице §2 этого файла.
 7. Выключатель сайта — через `site_flag_put` и `SITE_FLAGS` (`api.md`, §3.5),
    расписание — через `site_schedule_put` и `SITE_SCHEDULE_COLUMNS`.
