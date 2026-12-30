@@ -30,11 +30,12 @@ from src.dating.companion_gallery import companion_gallery_seen
 from src.dating.gallery_index import GALLERY_INTIM_FOLDERS_KEY
 from src.dating.intention_do import (INTENTION_DO_PAGE, INTENTION_DO_PHOTO,
                                      INTENTION_DO_STORY, DatingIntentionError,
-                                     intention_chat_send, intention_mail_attach,
-                                     intention_mail_done, intention_mail_draft,
+                                     intention_chat_send, intention_mail_done,
+                                     intention_mail_draft,
                                      intention_mail_make, intention_photo_intim,
                                      intention_photo_pick,
                                      )
+from src.dating.mail_attach import DatingMailAttachError, mail_attach_photo
 from src.dating.mail_shot import DatingMailShotError, mail_shot_ready
 from tests.conftest import intention_said, TEST_STAND_SITE
 from tests.site_api_fake import SITE_API_FAKE_BASE, SITE_API_FAKE_PASSWORD
@@ -266,7 +267,7 @@ class TestTheAttachment:
                              (ready['files']['evening'],))
             file = dict(await db.fetchone())
 
-        got = await intention_mail_attach(file['file_id'], file['name'])
+        got = await mail_attach_photo(file['file_id'], file['name'])
 
         assert got['data'][:3] == b'\xff\xd8\xff', 'это не JPEG'
         assert got['name'].endswith('.jpg')
@@ -274,14 +275,14 @@ class TestTheAttachment:
     async def test_the_name_loses_the_png_extension(self, ready, drive):
         """⚠ Содержимое после приведения — JPEG, и `evening.png` в имени
         соврал бы почтовому клиенту собеседника."""
-        got = await intention_mail_attach(
+        got = await mail_attach_photo(
             (await _file(ready['files']['evening']))['file_id'], 'evening.png')
 
         assert got['name'] == 'evening.jpg'
 
     async def test_a_missing_photo_is_told_in_words(self, ready, drive):
-        with pytest.raises(DatingIntentionError, match='нет номера файла'):
-            await intention_mail_attach('', 'a.png')
+        with pytest.raises(DatingMailAttachError, match='нет номера файла'):
+            await mail_attach_photo('', 'a.png')
 
 
 class TestTheLetterIsReady:

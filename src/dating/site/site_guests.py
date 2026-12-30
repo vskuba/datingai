@@ -35,7 +35,7 @@ JSON, панель и переписка — про чужой кабинет, �
 (та же грабля, что уже стоила потерянных строк в `message_twin`).
 """
 
-from src.dating.guests import GUESTS_FIELD, GUESTS_SCENARIO, guests_rows
+from src.dating.guests_row import GUESTS_FIELD, GUESTS_SCENARIO, guests_rows
 
 
 class DatingSiteGuests:

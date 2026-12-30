@@ -109,7 +109,7 @@ class TestOnlyIncoming:
 
     async def test_a_transferred_invite_is_not_work(self, girl):
         """⚠⚠ И перенесённый инвайт тоже: он ложится в переписку исходящим
-        (`chat.chat_invites_to_history`), и без проверки направления звёздочка
+        (`invite_history.invite_history_carry`), и без проверки направления звёздочка
         уходила бы всякому, кого мы просто позвали."""
         await _said(girl, 'invited', direction='out')
         await _said(girl, 'answered', direction='in')

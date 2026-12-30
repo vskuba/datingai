@@ -22,7 +22,7 @@ import httpx
 import pytest
 
 from src.dating import guests_round
-from src.dating.guests import guests_visit_day
+from src.dating.guests_row import guests_visit_day
 from src.dating.people import PEOPLE_ROWS_PAGE_MAX
 from src.dating.site import site_feed
 from src.dating.site.site_feed import DatingSiteFeedError

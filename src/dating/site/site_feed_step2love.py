@@ -35,7 +35,7 @@ import re
 from html import unescape
 from html.parser import HTMLParser
 
-from src.dating.guests import GUESTS_FIELD
+from src.dating.guests_row import GUESTS_FIELD
 from src.dating.site.site_feed import DatingSiteFeed, DatingSiteFeedError
 from src.dating.site.site_guests_step2love import (GUESTS_TEXT_FIELD,
                                                    DatingSiteGuestsStep2Love)

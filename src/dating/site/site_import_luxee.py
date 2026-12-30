@@ -45,6 +45,7 @@ from src.dating.panel_fetch import DatingPanelFetchError
 from src.dating.site.site_import import DatingSiteImport
 from src.dating.site.site_socket_luxee import (site_socket_luxee_channels,
                                                site_socket_luxee_listen,
+                                               site_socket_luxee_media,
                                                site_socket_luxee_messages,
                                                site_socket_luxee_open,
                                                site_socket_luxee_outer,
@@ -64,9 +65,6 @@ LUXEE_CHAT_KINDS = {3: '[wink]', 4: '[gift]', 5: '[gift]', 6: '[gift request]',
                     7: '[postcard]', 8: '[sticker]', 9: '[photo]', 10: '[video]',
                     11: '[letter]'}
 
-# Откуда раздаются снимки чата: в сообщении лежат пути (`/thumb/…`, `/src/…`),
-# а хост страница чата берёт из своей разметки — `img.luxee.date`.
-LUXEE_MEDIA_HOST = 'https://img.luxee.date'
 
 # Состояние стороны «удалено» (`MESSAGE_STATUS_DELETED` в `chat.v2.js`): кнопка
 # удаления панели сообщение не стирает, а метит им сторону автора.
@@ -130,9 +128,9 @@ class DatingSiteImportLuxee(DatingSiteImport):
             DatingPanelFetchError: сокет не открылся или закрылся — переоткрывает
                 вызывающий (`chat_live.py`) со своей паузой.
         """
-        from src.dating.chat_panel import chat_panel_profiles
+        from src.dating.profile_uid import profile_uid_map
 
-        girls = sorted(int(uid) for uid in await chat_panel_profiles(site_id)
+        girls = sorted(int(uid) for uid in await profile_uid_map(site_id)
                        if str(uid).isdigit())
         if not girls:
             return
@@ -220,7 +218,7 @@ def site_import_luxee_text(message: dict) -> str:
     body = str(message.get('bodyOrigin') or message.get('body') or '').strip()
     extra = []
     # ⚠ Слово «[photo]» — только у снимка без подписи: снимок теперь едет
-    # своим полем (`site_import_luxee_media`), а слово в тексте развело бы
+    # своим полем (`site_socket_luxee_media`), а слово в тексте развело бы
     # подпись с нашей строкой той же реплики.
     if message.get('media') and not body:
         extra.append('[photo]')
@@ -232,23 +230,6 @@ def site_import_luxee_text(message: dict) -> str:
         extra.append(kind)
 
     return ' '.join([body, *extra]).strip()
-
-
-def site_import_luxee_media(message: dict) -> list[dict]:
-    """Снимки сообщения — `[{thumb, src}]` полными адресами; нет — пусто."""
-    media = message.get('media') or []
-    items = media.values() if isinstance(media, dict) else media
-    found = []
-    for item in items:
-        if not isinstance(item, dict):
-            continue
-        thumb = str(item.get('thumbnail') or item.get('preview') or '')
-        src = str(item.get('src') or thumb)
-        if src:
-            found.append({'thumb': LUXEE_MEDIA_HOST + thumb if thumb.startswith('/') else thumb,
-                          'src': LUXEE_MEDIA_HOST + src if src.startswith('/') else src})
-
-    return found
 
 
 def site_import_luxee_deleted(message: dict) -> bool:
@@ -296,7 +277,7 @@ def _row(message: dict, inner: dict) -> dict | None:
 
     return {'uid': str(message.get('sid') or ''), **side,
             'text': site_import_luxee_text(message),
-            'media': site_import_luxee_media(message),
+            'media': site_socket_luxee_media(message),
             'when': _when(message.get('created'))}
 
 

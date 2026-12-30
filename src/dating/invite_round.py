@@ -283,7 +283,7 @@ async def _clean(site_id: int) -> int:
 
     `invite_keep` осталась, но отвечает теперь на другой вопрос — сколько
     приглашений **показать в диалоге**, когда собеседник ответил
-    (`chat.chat_invites_to_history`).
+    (`invite_history.invite_history_carry`).
 
     ## ⚠⚠ Срок короче суток укорачивает паузу повтора и дневной потолок
 

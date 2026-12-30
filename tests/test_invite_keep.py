@@ -105,13 +105,13 @@ class TestItStillFeedsTheDialog:
     """Показ работает: ответил — увидел столько, сколько просит настройка."""
 
     async def test_the_last_ones_go_to_the_dialog(self, girl):
-        from src.dating.chat import chat_invites_to_history
+        from src.dating.invite_history import invite_history_carry
 
         for n in range(5):
             await _invite(girl, 'u-1', f'реплика {n}', hours_ago=5 - n)
 
         async with mysql_get_db_async() as db:
-            got = await chat_invites_to_history(db, girl, 'u-1')
+            got = await invite_history_carry(db, girl, 'u-1')
             await db.connection.commit()
 
         # Настройки у стенда нет — берём умолчание реестра, два приглашения.
@@ -128,16 +128,16 @@ class TestItStillFeedsTheDialog:
 
     async def test_an_empty_history_shows_nothing(self, girl):
         """⚠ Ноль строк — ноль показа, и это обычный случай: он сам начал разговор."""
-        from src.dating.chat import chat_invites_to_history
+        from src.dating.invite_history import invite_history_carry
 
         async with mysql_get_db_async() as db:
-            got = await chat_invites_to_history(db, girl, 'u-new')
+            got = await invite_history_carry(db, girl, 'u-new')
 
         assert got == 0
 
     async def test_drafts_are_not_shown(self, girl):
         """⚠ Черновик человеку не уходил — в переписке ему места нет."""
-        from src.dating.chat import chat_invites_to_history
+        from src.dating.invite_history import invite_history_carry
 
         async with mysql_get_db_async() as db:
             await db.execute(
@@ -146,7 +146,7 @@ class TestItStillFeedsTheDialog:
                 (STAND_SITE, girl))
             await db.connection.commit()
 
-            got = await chat_invites_to_history(db, girl, 'u-1')
+            got = await invite_history_carry(db, girl, 'u-1')
 
         assert got == 0
 

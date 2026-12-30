@@ -296,7 +296,7 @@ class TestHandler:
         вкладка в общем пуле соседа — платить их за ответ, который некуда
         положить, незачем.
         """
-        monkeypatch.setattr(chat_panel, 'chat_panel_profiles', _profiles({}))
+        monkeypatch.setattr(chat_panel, 'profile_uid_map', _profiles({}))
 
         with pytest.raises(HTTPException) as refusal:
             await chat_import(343, user=None)
@@ -312,7 +312,7 @@ class TestHandler:
         вышло у него.
         """
         _by_scenario(monkeypatch)
-        monkeypatch.setattr(chat_panel, 'chat_panel_profiles', _profiles(PROFILES))
+        monkeypatch.setattr(chat_panel, 'profile_uid_map', _profiles(PROFILES))
         monkeypatch.setattr(chat_panel, 'scenario_run',
                             _run({'status': 'error', 'step_no': 7, 'error': 'нет таблицы'}))
 
@@ -325,7 +325,7 @@ class TestHandler:
         """Диапазон уезжает подстановками в том формате, который принимает панель."""
         seen = {}
         _by_scenario(monkeypatch)
-        monkeypatch.setattr(chat_panel, 'chat_panel_profiles', _profiles(PROFILES))
+        monkeypatch.setattr(chat_panel, 'profile_uid_map', _profiles(PROFILES))
         monkeypatch.setattr(chat_panel, 'scenario_run', _run({'status': 'ok'}, seen))
         monkeypatch.setattr(chat_panel, 'chat_panel_save',
                             _saved({'added': 0, 'same': 0, 'contacts': 0}))

@@ -61,6 +61,9 @@ from src.dating.proxy import DatingProxyError, proxy_panel, proxy_panel_ip
 
 
 
+# Отметка «эту панель только что спрашивали». В Redis — переживает смену держателя.
+PANEL_ROUND_KEY = 'dating:panel:round:{id}'
+
 # Слот круга панели дольше этого — ручная заслонка от входов, а не обычный срок
 # `admin_every`: увод на вход его не снимает (`_panel_recheck`).
 PANEL_RECHECK_KEEP_SEC = 3600
@@ -615,11 +618,7 @@ def _panel_recheck(site_id: int) -> None:
     03.12.2026 14:20–14:24, сорок отказов подряд. Снятый слот круга значит
     проверку на следующем тике (раз в минуту); придержку после неудачных
     входов `panel_keep` спрашивает сам, так что лишних входов не будет.
-
-    ⚠ Импорт внутри: круг панели сам читает панель через этот модуль, и
-    импорт сверху замкнул бы их друг на друга.
     """
-    from src.dating.panel_round import PANEL_ROUND_KEY
     from src.dating.round import round_slot_left, round_slot_release
 
     # ⚠⚠ Долгую ручную заслонку не трогаем: у Step2Love слот круга ставят на

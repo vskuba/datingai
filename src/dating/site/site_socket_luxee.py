@@ -449,7 +449,7 @@ async def site_socket_luxee_send(sock, girl: int, identity: str, text: str,
     return {'ok': True, 'skipped': False, 'code': 0, 'error': '',
             'sid': str(sent.get('sid') or ''),
             # Снимки, как их запомнил сервер, — полными адресами для окна разговора.
-            'media': _media_urls(sent) if media else []}
+            'media': site_socket_luxee_media(sent) if media else []}
 
 
 async def site_socket_luxee_listen(sock, on_change, stop_at: float) -> None:
@@ -517,13 +517,6 @@ async def _wait(sock, match) -> dict:
             return data
 
 
-def _media_urls(message: dict) -> list[dict]:
-    """Снимки сообщения полными адресами — та же форма, что у импорта."""
-    from src.dating.site.site_import_luxee import site_import_luxee_media
-
-    return site_import_luxee_media(message)
-
-
 def _key(kind: str) -> str:
     """Ключ запроса в форме страницы: тип, микровремя, случайное число."""
     return f'{kind}{time.time()}-{random.randint(1, 500)}'
@@ -558,3 +551,25 @@ def _skeleton(text) -> str:
     """
 
     return ''.join(c for c in str(text or '') if c.isalnum()).casefold()
+
+
+# Откуда раздаются снимки чата: в сообщении лежат пути (`/thumb/…`, `/src/…`),
+# а хост страница чата берёт из своей разметки — `img.luxee.date`.
+LUXEE_MEDIA_HOST = 'https://img.luxee.date'
+
+
+def site_socket_luxee_media(message: dict) -> list[dict]:
+    """Снимки сообщения — `[{thumb, src}]` полными адресами; нет — пусто."""
+    media = message.get('media') or []
+    items = media.values() if isinstance(media, dict) else media
+    found = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        thumb = str(item.get('thumbnail') or item.get('preview') or '')
+        src = str(item.get('src') or thumb)
+        if src:
+            found.append({'thumb': LUXEE_MEDIA_HOST + thumb if thumb.startswith('/') else thumb,
+                          'src': LUXEE_MEDIA_HOST + src if src.startswith('/') else src})
+
+    return found

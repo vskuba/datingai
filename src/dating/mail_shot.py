@@ -43,6 +43,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating.companion_gallery import (companion_gallery_fresh,
                                           companion_gallery_shown)
 from src.dating.gallery import gallery_group_of
+from src.dating.mail_attach import DatingMailAttachError, mail_attach_photo
 
 # Ключ в `extra` прогона, которым сосед говорит «приложи снимок».
 #
@@ -408,12 +409,7 @@ async def mail_shot_ready(letter: dict) -> dict:
     ⚠ Зовётся **до** `mail_send_one`, а не внутри: между `check-send` и `send`
     нельзя ходить в сеть, а Диск отвечает секунды.
     """
-    # ⚠ Импорты отложенные: `intention_do` зовёт этот модуль за жребием, и
-    # обычные дали бы круг «снимок → намерения → снимок».
     from mysql_.mysql_ import mysql_get_db_async
-
-    from src.dating.intention_do import (DatingIntentionError,
-                                         intention_mail_attach)
 
     file_id = int(letter.get('gallery_file_id') or 0)
     if not file_id:
@@ -428,9 +424,9 @@ async def mail_shot_ready(letter: dict) -> dict:
         raise DatingMailShotError('снимка больше нет в индексе галереи')
 
     try:
-        attach = await intention_mail_attach(str(file['file_id']),
+        attach = await mail_attach_photo(str(file['file_id']),
                                              str(file['name'] or ''))
-    except DatingIntentionError as e:
+    except DatingMailAttachError as e:
         raise DatingMailShotError(str(e)) from e
 
     return {**letter, 'attach': attach}

@@ -33,7 +33,7 @@
 
 import re
 
-from src.dating.guests import GUESTS_FIELD, guests_rows, guests_visit_day
+from src.dating.guests_row import GUESTS_FIELD, guests_rows, guests_visit_day
 from src.dating.scenario_field import scenario_field
 from src.dating.site.site_guests import DatingSiteGuests
 

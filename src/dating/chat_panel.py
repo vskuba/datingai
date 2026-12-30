@@ -50,14 +50,14 @@ from datetime_.datetime_ import datetime_utc_now
 from text_.text_emoji import text_emoji_same
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
-from src.dating.chat import chat_invites_to_history
 from src.dating.feed import feed_write
+from src.dating.invite_history import invite_history_carry
 from src.dating.people import people_name_case
+from src.dating.profile_uid import profile_uid_map
 from src.dating.scenario_field import scenario_field
 
 from src.dating.message_twin import (message_twin_absent,
                                      message_twin_absent_args)
-from src.dating.json_column import json_column_load
 from src.dating.scenario import scenario_run
 from src.dating.site_presence import site_presence
 from src.dating.site.site_registry import site_registry_import
@@ -272,7 +272,7 @@ async def chat_panel_import(site_id: int, days: int, fresh_sec: int = 0) -> dict
 
     # Анкеты спрашиваем **до** прогона: без них разбирать нечего, и гонять браузер
     # сорок секунд ради ответа, который некуда положить, незачем.
-    profiles = await chat_panel_profiles(site_id)
+    profiles = await profile_uid_map(site_id)
     if not profiles:
         return {**empty,
                 'error': 'у сайта нет анкет с номером на сайте — сперва импортируйте анкеты'}
@@ -361,27 +361,6 @@ async def chat_panel_journal_ready(site_id: int, driver=None) -> bool:
     driver = driver or site_registry_import(await site_presence(site_id))
 
     return driver.has_journal() and await _panel_ready(site_id)
-
-
-async def chat_panel_profiles(site_id: int) -> dict:
-    """`site_uid` анкет сайта → их номер у нас.
-
-    Номер на сайте лежит в JSON-столбце `profile`, а не своей колонкой: так его
-    кладёт импорт анкет (`import_.py`). Анкеты без него в отборе не
-    участвуют — сопоставить их строкам панели нечем.
-    """
-    async with mysql_get_db_async() as db:
-        await db.execute('SELECT id, profile FROM profile WHERE site_id = %s',
-                         (int(site_id),))
-        rows = await db.fetchall()
-
-    found = {}
-    for row in rows:
-        site_uid = str((json_column_load(row['profile']) or {}).get('id') or '').strip()
-        if site_uid:
-            found[site_uid] = int(row['id'])
-
-    return found
 
 
 async def chat_panel_save(rows: list) -> dict:
@@ -509,7 +488,7 @@ async def chat_panel_save(rows: list) -> dict:
                 pair = (int(row['profile_id']), str(row['sender_uid']))
                 if row['direction'] == 'in' and pair in fresh_pairs:
                     fresh_pairs.discard(pair)
-                    await chat_invites_to_history(db, pair[0], pair[1])
+                    await invite_history_carry(db, pair[0], pair[1])
                 # ⚠ Считаем **свежие отдельно**, и это не украшение отчёта.
                 # «Привезено 5» значит «пять строк, каких у нас не было», а импорт
                 # берёт сутки назад: почти всегда это старая переписка, которую мы

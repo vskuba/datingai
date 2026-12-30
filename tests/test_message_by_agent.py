@@ -39,8 +39,8 @@ class TestTheRowKnowsItsAuthor:
                 "INSERT INTO invite (site_id, profile_id, uid, name, body, status, sent_at)"
                 " VALUES (999343, %s, 'u-inv', 'Brian', 'hey you', 'sent', NOW())", (girl,))
             await db.connection.commit()
-            from src.dating.chat import chat_invites_to_history
-            await chat_invites_to_history(db, girl, 'u-inv')
+            from src.dating.invite_history import invite_history_carry
+            await invite_history_carry(db, girl, 'u-inv')
             await db.connection.commit()
             await db.execute("SELECT by_agent FROM message WHERE profile_id = %s"
                              " AND sender_uid = 'u-inv'", (girl,))

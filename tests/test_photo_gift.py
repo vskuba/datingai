@@ -230,7 +230,7 @@ class TestTheGiftRidesWithTheAnswer:
 
 class TestTheChatShowsThePhoto:
     def test_media_becomes_full_addresses(self):
-        got = imp.site_import_luxee_media(
+        got = imp.site_socket_luxee_media(
             {'media': {'a': {'thumbnail': '/thumb/x.jpg', 'src': '/src/x.jpg'}}})
 
         assert got == [{'thumb': 'https://img.luxee.date/thumb/x.jpg',

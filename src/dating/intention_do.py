@@ -43,7 +43,7 @@
 отправить.
 
 ⚠ Снимок к письму готовится **байтами заранее**: между `check-send` и `send`
-нельзя ходить в сеть, а Диск отвечает секунды. Готовит их `intention_mail_attach`
+нельзя ходить в сеть, а Диск отвечает секунды. Готовит их `mail_attach_photo`
 до входа в отправку.
 
 ## ⚠ Чего здесь нет
@@ -59,9 +59,6 @@
 неисполненным только оттого, что панель про него ещё не знает.
 """
 
-import os
-
-from ai.vision.ai_vision import ai_vision_normalize
 from google_drive_.google_drive_bytes import google_drive_bytes
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
@@ -70,6 +67,8 @@ from src.dating.chat_intention import chat_intention_done, chat_intention_rows
 from src.dating.companion_gallery import companion_gallery_chat_group, companion_gallery_pick
 from src.dating.gallery_index import gallery_index_intim_groups
 from src.dating.json_column import json_column_load
+from src.dating.mail_attach import MAIL_ATTACH_WIDTH
+from src.dating.mail_shot import mail_shot_join
 from src.dating.profile_row import profile_row_get
 
 # Какие метки чем исполняются. ⚠ Карта, а не `if`: метки приезжают **от
@@ -94,11 +93,6 @@ INTENTION_DO_PUBLIC = 'public'
 # с любой стороны молча отправит интимное обещание в публичную папку.
 INTENTION_DO_INTIM_KEY = 'intim'
 
-# Снимок режем до этой стороны перед отправкой. ⚠⚠ 1600 — самое крупное превью
-# Диска (`GOOGLE_DRIVE_THUMB_SIZES`), и оригинал вместо него был бы ошибкой:
-# на Диске лежат PNG по 8 МБ, а base64 добавляет треть — такое письмо сайт
-# отвергнет, и узнаем мы об этом уже потратив поход.
-INTENTION_DO_WIDTH = 1600
 
 # Сколько черновиков собираем за один заход. ⚠ Предел на **сайт**: заход стоит
 # похода на Диск за каждым снимком, и десяток разом занял бы круг надолго.
@@ -230,7 +224,7 @@ async def intention_chat_send(site_id: int, presence: dict, limit: int = 1) -> d
                 skipped += 1
                 why.append(f'#{row["id"]}: {pick.get("why") or "снимок не выбрался"}')
                 continue
-            raw, kind = await google_drive_bytes(file['file_id'], INTENTION_DO_WIDTH)
+            raw, kind = await google_drive_bytes(file['file_id'], MAIL_ATTACH_WIDTH)
             # ⚠⚠ `'file'` в фото нужен драйверу отправки: из него `_http_photo_media`
             # строит `thumb`/`src` превью для `message.media` (окно разговора рисуется
             # по этой записи). Без ключа элемент медиа остаётся голым — снимок ушёл,
@@ -355,49 +349,6 @@ async def intention_mail_draft(row: dict) -> int:
     return await doer(row)
 
 
-async def intention_mail_attach(file_id: str, name: str) -> dict:
-    """Снимок с Диска → вложение письма: имя и байты готового JPEG.
-
-    Args:
-        file_id: номер файла на Диске (`gallery_file.file_id`).
-        name: имя файла из индекса — оно и уедет в `AttachmentName`.
-
-    Returns:
-        dict: `{'name': str, 'data': bytes}` — то, что принимает `mail_send_one`.
-
-    Raises:
-        DatingIntentionError: Диск не отдал кадр либо отдал не изображение.
-
-    ## ⚠⚠ Приводим к JPEG, а не шлём как есть
-
-    На Диске лежат PNG, и крупный весит мегабайты; base64 добавляет треть.
-    Письмо с таким вложением сайт отвергнет — и узнаем мы это, уже потратив
-    поход и сожжённое разрешение на отправку.
-
-    ⚠ Зовём `ai_vision_normalize`, хотя зрение тут ни при чём: операция у неё
-    общая — «любой формат → RGB-JPEG с ограниченной стороной», — и в общем слое
-    она уже служит не только моделям (`adb_/adb_.py` снимает ею экран
-    устройства). Второй такой функции рядом заводить незачем.
-
-    ⚠ Имя приводим к `.jpg`: содержимое после приведения — JPEG, и `photo.png`
-    в `AttachmentName` соврал бы почтовому клиенту собеседника.
-    """
-    if not str(file_id or '').strip():
-        raise DatingIntentionError('у снимка нет номера файла на Диске')
-
-    try:
-        raw, _ = await google_drive_bytes(str(file_id), INTENTION_DO_WIDTH)
-    except (RuntimeError, OSError) as e:
-        raise DatingIntentionError(f'Диск не отдал снимок: {e}') from e
-
-    try:
-        frame = ai_vision_normalize(raw)
-    except Exception as e:
-        raise DatingIntentionError(f'снимок не читается как изображение: {e}') from e
-
-    return {'name': _jpeg_name(name), 'data': frame}
-
-
 async def intention_mail_done(letter: dict) -> None:
     """Письмо ушло: запомнить снимок и закрыть обещание.
 
@@ -434,7 +385,6 @@ async def intention_mail_done(letter: dict) -> None:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
-
 
 
 async def intention_mail_delivery(db, site_id: int, take: int,
@@ -477,7 +427,6 @@ async def intention_mail_delivery(db, site_id: int, take: int,
     """
     from src.dating.mail_cold_panel import (mail_cold_panel_subject,
                                             mail_cold_panel_want)
-    from src.dating.mail_shot import mail_shot_join
     from src.dating.pool_pair import (pool_pair_girl, pool_pair_joins,
                                       pool_pair_select)
 
@@ -687,13 +636,6 @@ async def _todo(site_id: int, profile_id: int, want: int) -> list:
         page += 1
 
     return fresh[:want]
-
-
-def _jpeg_name(name: str) -> str:
-    """Имя файла с расширением `.jpg` — содержимое после приведения именно оно."""
-    stem = os.path.splitext(str(name or '').strip())[0].strip()
-
-    return f'{stem or "photo"}.jpg'
 
 
 def _done_note(letter: dict) -> str:

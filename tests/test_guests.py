@@ -23,7 +23,7 @@ from datetime import date, timedelta
 
 import pytest
 
-from src.dating.guests import guests_visit_day
+from src.dating.guests_row import guests_visit_day
 from src.dating.site.site_guests_step2love import (
     DatingSiteGuestsStep2Love, _guests_page_visits)
 from src.dating.site.site_registry import site_registry_guests

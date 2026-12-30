@@ -129,7 +129,7 @@ class TestFromThePanelToo:
 
         from src.dating import chat_panel
 
-        assert 'chat_invites_to_history' in inspect.getsource(chat_panel)
+        assert 'invite_history_carry' in inspect.getsource(chat_panel)
 
 
 def _said(text: str) -> dict:

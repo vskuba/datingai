@@ -11,7 +11,7 @@ import pytest
 
 from src.dating import panel_fetch
 from src.dating.panel_fetch import DatingPanelFetchError
-from src.dating.panel_round import PANEL_ROUND_KEY
+from src.dating.panel_fetch import PANEL_ROUND_KEY
 
 pytestmark = pytest.mark.core
 

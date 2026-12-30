@@ -50,7 +50,7 @@
 
 from urllib.parse import urlparse
 
-from src.dating.guests import GUESTS_FIELD, guests_rows
+from src.dating.guests_row import GUESTS_FIELD, guests_rows
 from src.dating.people import PEOPLE_ROWS_PAGE_MAX, people_rows
 from src.dating.site_session import DatingSiteSessionError, site_session_get
 

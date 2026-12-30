@@ -31,6 +31,7 @@ from logging_.logging_ import logger_info
 from src.dating.feed import feed_write
 from src.dating.round import (round_slot_due,
                             round_slot_mark)
+from src.dating.panel_fetch import PANEL_ROUND_KEY
 from src.dating.panel_presence import (panel_presence_every, panel_presence_keep,
                                        panel_presence_on)
 from src.dating.panel import (panel_every, panel_keep,
@@ -40,8 +41,6 @@ from src.dating.panel import (panel_every, panel_keep,
 # минута — мельчайший из его вариантов.
 PANEL_ROUND_TICK_SEC = 60
 
-# Отметка «эту панель только что спрашивали». В Redis — переживает смену держателя.
-PANEL_ROUND_KEY = 'dating:panel:round:{id}'
 
 # Отметка «всем девушкам этого сайта только что продлили „в сети“».
 PANEL_ROUND_ONLINE_KEY = 'dating:panel:online:{id}'
@@ -116,4 +115,3 @@ async def panel_round_run(offset_hours: int = 0) -> dict:
 
 
 # ── Приватное ────────────────────────────────────────────────────────────────
-
