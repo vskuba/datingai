@@ -1,0 +1,251 @@
+# What kinds of files the project has, and what each of them must hold.
+# Which of them stand together: design_patterns.yaml beside this file.
+# Check: lekalo14 check. The map with the analyzer: lekalo14 map --html.
+
+# --- Layers ------------------------------------------------------------------
+
+# The rules of the work. ⚠ The domain does not know who calls it: an import of a router from
+# here closes a circle "domain -> router -> domain". What is left of it stands in debt.yaml.
+domain:
+  description: The rules of the dating work, without HTTP handlers
+  files: "src/dating/**/*.py"
+  code:
+    not_contain:
+      - "*from src.uvicorn*"
+      - "*import src.uvicorn*"
+      - "*APIRouter(*"
+  text:
+    not_contain: "*RHAPSODY_API_URL*"
+
+router:
+  description: The HTTP handlers of one subject of the panel
+  files: "src/uvicorn/routers/**/*.py"
+  except:
+    - "src/uvicorn/routers/dating/__init__.py"
+    - "src/uvicorn/routers/dating/pool_handle.py"
+    - "src/uvicorn/routers/dating/site_sync.py"
+    - "src/uvicorn/routers/setting.py"
+  text:
+    not_contain: "*RHAPSODY_API_URL*"
+  code:
+    contain: "*APIRouter*"
+
+router_shared:
+  description: What several routers share, without handlers of its own
+  files:
+    - "src/uvicorn/routers/dating/__init__.py"
+    - "src/uvicorn/routers/dating/pool_handle.py"
+    - "src/uvicorn/routers/dating/site_sync.py"
+    - "src/uvicorn/routers/setting.py"
+
+# --- The neighbour (RhapsodyAi) ----------------------------------------------
+
+rhapsody_gateway:
+  description: The only door to RhapsodyAi
+  files: "src/rhapsody/rhapsody_api.py"
+
+# --- The dating sites: one driver for each side of a site --------------------
+
+site_registry:
+  description: Chooses the driver of a site by presence.driver
+  files: "src/dating/site/site_registry.py"
+
+site_chat_contract:
+  description: The chat of a site - frames, sending, confirmations
+  files: "src/dating/site/site_base.py"
+  code:
+    contain: "class DatingSiteChat:"
+# ⚠ Goldenbride holds its chat and its profile in one file.
+site_chat_default:
+  description: The chat and the profile of Goldenbride, the default chat driver
+  files: "src/dating/site/site_goldenbride.py"
+  code:
+    contain: "class DatingSiteChatGoldenbride(DatingSiteChat):"
+site_chat_driver:
+  description: The chat of one site
+  files: "src/dating/site/site_chat_{site}.py"
+  code:
+    contain: "class DatingSiteChat*(DatingSiteChat*):"
+
+site_profile_contract:
+  description: The names of the profile fields of a site
+  files: "src/dating/site/site_profile.py"
+  code:
+    contain: "class DatingSiteProfile:"
+
+site_about_contract:
+  description: Reads the page of a companion
+  files: "src/dating/site/site_about.py"
+  code:
+    contain: "class DatingSiteAbout:"
+site_about_driver:
+  description: The companion page of one site
+  files: "src/dating/site/site_about_{site}.py"
+  code:
+    contain: "class DatingSiteAbout*(DatingSiteAbout):"
+
+site_panel_contract:
+  description: Reads the agency panel of a site
+  files: "src/dating/site/site_panel.py"
+  code:
+    contain: "class DatingSitePanel:"
+
+site_import_contract:
+  description: Takes the messages of a site from its agency panel
+  files: "src/dating/site/site_import.py"
+  code:
+    contain: "class DatingSiteImport:"
+site_import_driver:
+  description: The message import of one site
+  files: "src/dating/site/site_import_{site}.py"
+  code:
+    contain: "class DatingSiteImport*(DatingSiteImport):"
+
+site_guests_contract:
+  description: Takes the guests of a profile
+  files: "src/dating/site/site_guests.py"
+  code:
+    contain: "class DatingSiteGuests:"
+site_guests_driver:
+  description: The guests of one site
+  files: "src/dating/site/site_guests_{site}.py"
+  code:
+    contain: "class DatingSiteGuests*(DatingSiteGuests):"
+
+site_favorite_contract:
+  description: Lights and clears the favourite star
+  files: "src/dating/site/site_favorite.py"
+  code:
+    contain: "class DatingSiteFavorite:"
+
+site_feed_contract:
+  description: Reads the online and guests feeds without a scenario
+  files: "src/dating/site/site_feed.py"
+  code:
+    contain: "class DatingSiteFeed:"
+site_feed_driver:
+  description: The feeds of one site
+  files: "src/dating/site/site_feed_{site}.py"
+  code:
+    contain: "class DatingSiteFeed*(DatingSiteFeed):"
+
+site_socket:
+  description: The socket of an agency panel, used by the drivers of that site
+  files: "src/dating/site/site_socket_{site}.py"
+
+# --- Sending a chat line -----------------------------------------------------
+
+send_door:
+  description: The only door for a chat line; chooses the way by the settings of the site
+  files: "src/dating/send.py"
+  code:
+    contain: "async def send_message(*"
+send_way:
+  description: One way to carry a line to the site
+  files:
+    - "src/dating/send_connection.py"
+    - "src/dating/send_panel_socket.py"
+  code:
+    contain: "async def send_*_run(*"
+
+# --- Rounds ------------------------------------------------------------------
+
+round_skeleton:
+  description: The order of the steps of a round over the sites
+  files: "src/dating/round.py"
+  code:
+    contain: "async def round_sites_run(*"
+# The name of the entry is the name of the file: the worker calls it so.
+round:
+  description: One round of the worker
+  files: "src/dating/{topic}_round.py"
+  code:
+    contain: "async def {topic}_round_run(*"
+worker:
+  description: The shift that keeps the sockets and starts the rounds
+  files: "src/worker/dating/*.py"
+cronjob:
+  description: A job that Cronicle starts
+  files: "src/cronjob/*.py"
+
+# --- The rest of src ---------------------------------------------------------
+
+auth:
+  description: Sign-in, roles and users of the panel
+  files: "src/auth/*.py"
+page_build:
+  description: Builds the pages of the panel
+  files: "src/uvicorn/page_build.py"
+profile_repository:
+  description: Old reading of profiles
+  files: "src/mysql_/repository/profile_repository.py"
+app:
+  description: The entry point of the web application
+  files: "main_uvicorn.py"
+
+# --- Pages -------------------------------------------------------------------
+
+site_page_base:
+  description: The common view of the work with a profile
+  files: "data/uvicorn/template/admin/dating/profile/site/_base.html"
+site_page:
+  description: The view of one site; only overrides blocks of the common one
+  files: "data/uvicorn/template/admin/dating/profile/site/{site}.html"
+  except: "data/uvicorn/template/admin/dating/profile/site/_base.html"
+  anywhere:
+    contain: "*extends*_base.html*"
+page:
+  description: A page of the panel
+  files: "data/uvicorn/template/**"
+page_static:
+  description: Styles and scripts of the panel
+  files: "data/uvicorn/public/**"
+
+# --- Database, tests, documents, deploy --------------------------------------
+
+migration:
+  description: One change of the schema or data; an applied one is never edited
+  files: "migrations/{when}_{name}.sql"
+migration_local:
+  description: Data for a local stand only
+  files: "migrations/local/**"
+
+test:
+  description: A test of the suite
+  files: "tests/test_{name}.py"
+  code:
+    contain: "*def test_*(*"
+test_helper:
+  description: Fakes, fixtures and page tests of the suite
+  files: ["tests/**", "conftest.py"]
+  except: "tests/test_*.py"
+test_e2e:
+  description: A browser scenario
+  files: "tests_e2e/{name}.yaml"
+
+document:
+  description: How this project works
+  files: [".claude/docs/*.md", "docs/**", "CLAUDE.md"]
+document_common:
+  description: The common rules, a link into the shared layer
+  files: ".claude/docs-common"
+shared_layer:
+  description: The shared layer and the shared statics, repositories of their own
+  files: [".clacoto/core", "dashboard"]
+deploy:
+  description: Deploy, containers and settings of the project
+  files:
+    - ".github/workflows/deploy.yml"
+    - ".githooks/pre-push"
+    - "deploy.sh"
+    - "docker-compose*"
+    - "docker/**"
+    - ".env.dist"
+    - ".gitmodules"
+    - ".clacoto/.gitignore"
+    - ".spell-allow"
+    - "pyproject.toml"
+    - "requirements-dev.txt"
+script:
+  description: A tool started by hand
+  files: ["scripts/**", "probe_branch.py", "flow_mailing.*"]

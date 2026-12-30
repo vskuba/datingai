@@ -1,0 +1,14 @@
+# Old errors that wait for repair. A new one is not let in; a repaired one leaves this list.
+# All of them are the domain that calls an HTTP handler: move the called function to src/dating.
+src/dating/invite.py:
+  "*from src.uvicorn*": "from src.uvicorn.routers.dating.people import _cache_get, _key"
+src/dating/mail_agent.py:
+  "*from src.uvicorn*": "from src.uvicorn.routers.dating.mail_var import mail_var_used"
+src/dating/mail_round.py:
+  "*from src.uvicorn* (pattern domain)": "from src.uvicorn.routers.dating.mail_var import mail_var_rows"
+src/dating/online_round.py:
+  "*from src.uvicorn* (pattern domain)": "from src.uvicorn.routers.dating.people import (people_snap_due,"
+src/dating/payers.py:
+  "*from src.uvicorn*": "from src.uvicorn.routers.dating.people import _api_ready"
+src/dating/people_offline.py:
+  "*from src.uvicorn*": "from src.uvicorn.routers.dating.people import _api_ready"

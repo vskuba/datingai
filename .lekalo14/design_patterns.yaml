@@ -1,0 +1,93 @@
+# The main design patterns of the project: which files make one whole thing.
+# lekalo14 map <name> shows the set with the paths.
+
+# --- Strategy: a site differs from another only by its drivers ---------------
+
+site_chat:
+  description: The chat of a dating site, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_chat_contract: Strategy
+    - site_chat_default: ConcreteStrategy
+    - site_chat_driver+: ConcreteStrategy
+
+site_about:
+  description: Reading the page of a companion, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_about_contract: Strategy
+    - site_about_driver+: ConcreteStrategy
+
+site_import:
+  description: Taking the messages from the agency panel, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_import_contract: Strategy
+    - site_import_driver+: ConcreteStrategy
+
+site_guests:
+  description: Taking the guests of a profile, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_guests_contract: Strategy
+    - site_guests_driver+: ConcreteStrategy
+
+site_feed:
+  description: Reading the feeds without a scenario, one driver for a site
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_feed_contract: Strategy
+    - site_feed_driver+: ConcreteStrategy
+
+# These three keep the drivers in the file of the contract.
+site_small:
+  description: The sides of a site whose drivers live beside their contract
+  kind: strategy
+  patterns:
+    - site_registry: Context
+    - site_profile_contract: Strategy
+    - site_panel_contract: Strategy
+    - site_favorite_contract: Strategy
+
+sending:
+  description: A chat line leaves by one door; the way is chosen by the settings of the site
+  kind: strategy
+  patterns:
+    - send_door: Context
+    - send_way+: ConcreteStrategy
+
+# --- Template Method: the order is fixed, a round fills in its steps ---------
+
+rounds:
+  description: The rounds of the worker over the sites
+  kind: template_method
+  patterns:
+    - round_skeleton: AbstractClass
+    - round+: ConcreteClass
+
+site_pages:
+  description: The work with a profile, a site overrides only blocks
+  kind: template_method
+  patterns:
+    - site_page_base: AbstractClass
+    - site_page+: ConcreteClass
+
+# --- Doors and layers --------------------------------------------------------
+
+rhapsody:
+  description: Every call to RhapsodyAi goes through one module
+  kind: gateway
+  patterns:
+    - rhapsody_gateway: Gateway
+
+panel_api:
+  description: One router for one subject of the panel
+  kind: page_controller
+  patterns:
+    - router+: PageController
+    - router_shared*
