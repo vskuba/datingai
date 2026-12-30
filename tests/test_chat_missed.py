@@ -6,7 +6,8 @@
 import pytest
 
 from src.dating import answer, chat_missed
-from src.dating.site.site_panel import DatingSitePanel, DatingSitePanelLadadate
+from src.dating.site.site_panel import DatingSitePanel
+from src.dating.site.site_panel_ladadate import DatingSitePanelLadadate
 from src.dating import answer_required
 
 PAGE = '''

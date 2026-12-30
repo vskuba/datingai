@@ -9,8 +9,7 @@ import pytest
 
 from src.dating.panel_fetch import DatingPanelFetchError
 from src.dating.site import site_socket_luxee as luxee
-from src.dating.site.site_favorite import (SITE_FAVORITE_LUXEE_OFF, SITE_FAVORITE_LUXEE_ON,
-                                           DatingSiteFavoriteLuxee)
+from src.dating.site.site_favorite_luxee import SITE_FAVORITE_LUXEE_OFF, SITE_FAVORITE_LUXEE_ON, DatingSiteFavoriteLuxee
 from src.dating.site.site_registry import site_registry_favorite
 
 pytestmark = pytest.mark.chat

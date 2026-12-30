@@ -9,7 +9,8 @@ import json
 
 import pytest
 
-from src.dating.site.site_panel import DatingSitePanel, DatingSitePanelLuxee
+from src.dating.site.site_panel import DatingSitePanel
+from src.dating.site.site_panel_luxee import DatingSitePanelLuxee
 
 pytestmark = pytest.mark.profile
 

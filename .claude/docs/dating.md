@@ -502,7 +502,7 @@ curl -s -X POST https://goldenbride.net/goldenbride/services/login \
 | `src/dating/site/site_profile.py` | анкета и собеседницы: имена полей по настройке |
 | `src/dating/site/site_goldenbride.py` | Goldenbride: умолчания обоих разговоров и ULID |
 | `src/dating/site/site_registry.py` | выбор драйвера по `presence.driver` |
-| `src/dating/site/site_panel.py` | чтение админ-панели: карта имён формы, вкладки (`PAGES`) и нормализация меры; у Step2Love ещё и поля карточки (`card`) |
+| `src/dating/site/site_panel.py` и `site_panel_<сайт>.py` | чтение админ-панели: карта имён формы, вкладки (`PAGES`) и нормализация меры; у Step2Love ещё и поля карточки (`card`) |
 | `src/dating/site/site_import*.py` | журнал переписки: где у этого сайта лежат строки, формат дат, как их разбирать (`_goldenbride`, `_step2love`, базовый) |
 | `src/dating/site/site_guests*.py` | лента гостей: имя сценария и как из его ответа вынуть человека с датой визита (базовый — общий разбор карточек; у Step2Love даты лежат в ячейке голым текстом и приезжают только `read_text` страницы) |
 

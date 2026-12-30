@@ -23,8 +23,8 @@ import json
 
 import pytest
 
-from src.dating.site.site_favorite import (DatingSiteFavorite,
-                                           DatingSiteFavoriteStep2Love)
+from src.dating.site.site_favorite import DatingSiteFavorite
+from src.dating.site.site_favorite_step2love import DatingSiteFavoriteStep2Love
 from src.dating.site.site_registry import site_registry_favorite
 
 pytestmark = pytest.mark.profile
@@ -78,7 +78,7 @@ class TestWhatGoesToTheSite:
     """⚠⚠ Проверяется **что ушло**, а не «запрос состоялся»."""
 
     async def test_the_add_carries_the_command_and_the_header(self, monkeypatch):
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         seen = {}
 
@@ -99,7 +99,7 @@ class TestWhatGoesToTheSite:
             'без этого заголовка сайт отвечает отказом под кодом 200')
 
     async def test_the_forget_differs_only_by_the_word(self, monkeypatch):
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         seen = {}
 
@@ -122,7 +122,7 @@ class TestWhatGoesToTheSite:
         """
         import inspect
 
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         body = inspect.getsource(mod)
 
@@ -139,7 +139,7 @@ class TestTheCodeIsNotTheVerdict:
     """
 
     async def test_an_error_body_under_200_is_a_refusal(self, monkeypatch):
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def post(*a, **kw):
             return _Answer({'status': 'error', 'reason': 'look like not Ajax'},
@@ -154,7 +154,7 @@ class TestTheCodeIsNotTheVerdict:
 
     async def test_a_body_without_status_is_a_refusal_too(self, monkeypatch):
         """⚠ Непонятный ответ — отказ, а не удача: цена ошибки несимметрична."""
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def post(*a, **kw):
             return _Answer('не json', 200)
@@ -167,7 +167,7 @@ class TestTheCodeIsNotTheVerdict:
 
     async def test_a_dead_site_is_a_reason_not_a_crash(self, monkeypatch):
         """⚠ Ничего не бросает: зовёт круг, обходящий анкеты сайта."""
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def boom(*a, **kw):
             raise RuntimeError('сайт не ответил')
@@ -187,7 +187,7 @@ class TestTheListComesFromTheSocketFrame:
     """
 
     async def test_it_reads_the_favorite_list(self, monkeypatch):
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def open_(*a, **kw):
             return {'client': None, 'socket_id': 'sid',
@@ -201,7 +201,7 @@ class TestTheListComesFromTheSocketFrame:
 
     async def test_an_empty_list_is_an_answer(self, monkeypatch):
         """⚠ Пусто — это «избранных нет», законный ответ."""
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def open_(*a, **kw):
             return {'client': None, 'socket_id': 'sid',
@@ -217,7 +217,7 @@ class TestTheListComesFromTheSocketFrame:
         Спутай их — и одно моргание сайта погасило бы всех живых избранных
         разом: сверка считает пропавших из списка ушедшими.
         """
-        from src.dating.site import site_favorite as mod
+        from src.dating.site import site_favorite_step2love as mod
 
         async def boom(*a, **kw):
             raise RuntimeError('соединение не открылось')

@@ -37,6 +37,10 @@ from fastapi import HTTPException, status
 
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
+from src.dating.mail_pool import mail_pool
+from src.dating.mail_send import (DatingMailSendError, mail_send_fail, mail_send_one)
+from src.dating.mail_shot import DatingMailShotError, mail_shot_ready
+from src.dating.site_setting import site_setting
 
 # Таблицы, из которых человек вправе убрать строку руками.
 #
@@ -183,3 +187,50 @@ async def pool_handle_sender(profile_id: int, what: str) -> dict:
                             detail='анкета выключена — от неё не отправляем')
 
     return dict(row)
+
+
+async def pool_handle_send(letter: dict, table: str, what: str) -> None:
+    """Отправляет одно письмо пула — то, на кнопку которого нажал человек.
+
+    Args:
+        letter: строка пула со всем, что читает отправка.
+        table: чей это пул (`mail_pool.py`).
+        what: чего лишилась бы анкета в отказе — «письма», «ответа».
+
+    Raises:
+        HTTPException: 409 — не ушло, с причиной словами. Письмо остаётся в пуле.
+
+    ⚠⚠ Снимок готовится **до** отправки и **одной дверью** с кругом
+    (`mail_shot_ready`): между `check-send` и `send` в сеть не ходят, а своя
+    подготовка у кнопки разошлась бы с круговой — и одно письмо круг послал бы с
+    кадром, а кнопка то же послала текстом. Исход при неудаче **тот же, что у
+    круга** (`shot_must`): у обещанного фото снимок — суть письма, и оно ждёт; у
+    прочих — украшение, номер снимается и письмо идёт текстом, иначе память
+    запомнила бы кадр показанным, хотя он никуда не ушёл.
+
+    ⚠ Причину храним **до** ответа: страница покажет её на карточке, а человек
+    закроет вкладку и вернётся завтра — в ответе HTTP её к тому времени нет. Но
+    **не всякую**: временная причина письмо не портит — решает `mail_send_fail`.
+    """
+    profile = await pool_handle_sender(int(letter['profile_id']), what)
+    site_id = int(letter['site_id'])
+    base = str(await site_setting(site_id, 'api_base')).strip()
+    password = str(await site_setting(site_id, 'api_password')).strip()
+
+    try:
+        if int(letter.get('gallery_file_id') or 0):
+            try:
+                letter = await mail_shot_ready(letter)
+            except DatingMailShotError as e:
+                if mail_pool(table).shot_must:
+                    raise DatingMailSendError(str(e)) from e
+
+                letter = {**letter, 'gallery_file_id': 0}
+                logger_info(f"[dating] {table} #{letter['id']} уйдёт текстом: {e}")
+
+        await mail_send_one(letter, profile, base, password, table)
+    except DatingMailSendError as e:
+        await mail_send_fail(letter, e, table=table)
+        logger_info(f"[dating] {table} #{letter['id']} не ушло: {e}")
+
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))

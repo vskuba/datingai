@@ -59,17 +59,17 @@ async def online_girl(girl_make):
 def site_door(monkeypatch):
     """Сайт с адресом и паролем: отправка идёт ими, как в панели.
 
-    ⚠ Подменяем `site_setting` **в модуле-ручке**: `favorite_mail_send` берёт
+    ⚠ Подменяем `site_setting` **в `pool_handle`**: общая кнопка отправки берёт
     адрес и пароль от того `site_setting`, что лежит в его модуле, — подмена
     же в `src.dating.site_setting` мимо него прошла бы.
     """
-    from src.uvicorn.routers.dating import favorite_mail as mail_router
+    from src.uvicorn.routers.dating import pool_handle
 
     async def fake_setting(site_id: int, key: str, default: str = '') -> str:
         return {'api_base': SITE_API_FAKE_BASE,
                 'api_password': SITE_API_FAKE_PASSWORD}.get(key, default)
 
-    monkeypatch.setattr(mail_router, 'site_setting', fake_setting)
+    monkeypatch.setattr(pool_handle, 'site_setting', fake_setting)
 
 
 async def _reply(girl: int, uid: str, body: str, shot: int = 0):

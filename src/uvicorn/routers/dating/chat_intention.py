@@ -14,7 +14,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException, status
 
-from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.auth.auth import AuthUser, auth_required
@@ -25,14 +24,10 @@ from src.dating.chat_intention import (chat_intention_drop,
 from src.dating.intention_round import intention_round_next
 from src.dating.intention_do import intention_mail_make, intention_photo_pick
 from src.dating.json_column import json_column_list
-from src.dating.mail_shot import (DatingMailShotError, mail_shot_join,
-                                  mail_shot_ready)
-from src.dating.mail_send import (DatingMailSendError, mail_send_fail,
-                                  mail_send_one)
-from src.dating.site_setting import site_setting
+from src.dating.mail_shot import (mail_shot_join)
 from src.uvicorn.routers.dating.pool_handle import (pool_handle_clear,
-                                                    pool_handle_drop,
-                                                    pool_handle_sender)
+                                                   pool_handle_drop,
+                                                   pool_handle_send)
 
 router = APIRouter(prefix='/api/dating/chat-intention', tags=['dating'])
 
@@ -236,34 +231,7 @@ async def intention_mail_send(mail_id: int,
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail='письмо уже ушло — второй раз не отправляем')
 
-    profile = await pool_handle_sender(int(letter['profile_id']),
-                                       'обещанных фото')
-    site_id = int(letter['site_id'])
-
-    base = str(await site_setting(site_id, 'api_base')).strip()
-    password = str(await site_setting(site_id, 'api_password')).strip()
-
-    try:
-        letter = await mail_shot_ready(letter)
-    except DatingMailShotError as e:
-        # ⚠ Это не отказ сайта — наружу мы ещё не ходили. Но причину храним так
-        # же: человек закроет вкладку, а строка останется с объяснением.
-        await mail_send_fail(letter, DatingMailSendError(str(e)),
-                             table=INTENTION_MAIL_TABLE)
-        logger_info(f'[dating] письмо-исполнение #{mail_id} без снимка: {e}')
-
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
-
-    try:
-        await mail_send_one(letter, profile, base, password,
-                            INTENTION_MAIL_TABLE)
-    except DatingMailSendError as e:
-        # ⚠ Причину храним **до** ответа: страница покажет её на карточке, а в
-        # ответе HTTP к завтрашнему дню её не будет.
-        await mail_send_fail(letter, e, table=INTENTION_MAIL_TABLE)
-        logger_info(f'[dating] письмо-исполнение #{mail_id} не ушло: {e}')
-
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    await pool_handle_send(letter, INTENTION_MAIL_TABLE, 'обещанных фото')
 
     return {'result': await _mail_row(mail_id)}
 

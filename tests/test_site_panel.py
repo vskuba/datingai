@@ -13,7 +13,8 @@ import pytest
 
 from src.dating.panel_fetch import panel_fetch_form
 from src.dating.profile_param import PROFILE_PARAM_KEYS
-from src.dating.site.site_panel import DatingSitePanel, DatingSitePanelLadadate
+from src.dating.site.site_panel import DatingSitePanel
+from src.dating.site.site_panel_ladadate import DatingSitePanelLadadate
 from src.dating.site.site_registry import site_registry_panel
 
 pytestmark = pytest.mark.profile

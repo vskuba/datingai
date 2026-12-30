@@ -382,13 +382,15 @@ class TestTheOneDoor:
     def test_every_sending_path_goes_through_it(self):
         """⚠⚠ Четыре копии `mail_send_mark(sent=False, …)` и были той бедой: с
         остудой правил стало два, и забытая копия хоронила бы письма дальше."""
-        for module in ('src.dating.send_round',
-                       'src.uvicorn.routers.dating.mailing',
-                       'src.uvicorn.routers.dating.favorite_mail',
-                       'src.uvicorn.routers.dating.mail_in'):
+        for module, door in (('src.dating.send_round', 'mail_send_fail('),
+                             ('src.uvicorn.routers.dating.pool_handle', 'mail_send_fail('),
+                             ('src.uvicorn.routers.dating.mailing', 'pool_handle_send('),
+                             ('src.uvicorn.routers.dating.favorite_mail', 'pool_handle_send('),
+                             ('src.uvicorn.routers.dating.mail_in', 'pool_handle_send('),
+                             ('src.uvicorn.routers.dating.chat_intention', 'pool_handle_send(')):
             code = inspect.getsource(__import__(module, fromlist=['x']))
 
-            assert 'mail_send_fail(' in code, f'{module} шлёт мимо общей двери'
+            assert door in code, f'{module} шлёт мимо общей двери'
             assert 'mail_send_mark(letter, sent=False' not in code, \
                 f'{module} снова пишет причину сам'
 

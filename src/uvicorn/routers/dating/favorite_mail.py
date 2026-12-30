@@ -60,8 +60,9 @@ from src.dating.pool_pair import (pool_delivery_where, pool_pair_girl,
 from src.dating.site_setting import site_setting
 from src.uvicorn.routers.dating.chat import chat_dialogs_size
 from src.uvicorn.routers.dating.pool_handle import (pool_handle_clear,
-                                                    pool_handle_drop,
-                                                    pool_handle_sender)
+                                                   pool_handle_drop,
+                                                   pool_handle_send,
+                                                   pool_handle_sender)
 from src.uvicorn.routers.setting import setting_timezone_hours
 
 router = APIRouter(prefix='/api/dating/favorite-mail', tags=['dating'])
@@ -1025,35 +1026,7 @@ async def favorite_mail_send(mail_id: int,
         raise HTTPException(status_code=status.HTTP_409_CONFLICT,
                             detail='письмо уже ушло — второй раз не отправляем')
 
-    profile = await pool_handle_sender(int(letter['profile_id']), 'письма')
-    site_id = int(letter['site_id'])
-
-    base = str(await site_setting(site_id, 'api_base')).strip()
-    password = str(await site_setting(site_id, 'api_password')).strip()
-
-    # ⚠⚠ Снимок готовится **до** отправки и **одной дверью** с кругом
-    # (`mail_shot_ready`): между `check-send` и `send` в сеть не ходят. Исход
-    # при неудаче тот же, что у круга: две двери не выдумывают два правила —
-    # номер снят, письмо идёт текстом, память не помнит показанным то, что
-    # не ушло.
-    if int(letter.get('gallery_file_id') or 0):
-        try:
-            letter = await mail_shot_ready(letter)
-        except DatingMailShotError as e:
-            letter = {**letter, 'gallery_file_id': 0}
-            logger_info(f'[dating] письмо избранному #{mail_id} уйдёт текстом: {e}')
-
-    try:
-        await mail_send_one(letter, profile, base, password,
-                                   FAVORITE_MAIL_TABLE)
-    except DatingMailSendError as e:
-        # ⚠ Причину храним **до** ответа: страница покажет её на карточке, а человек
-        # закроет вкладку и вернётся завтра — в ответе HTTP её к тому времени нет.
-        # ⚠ Но **не всякую**: временная причина письмо не портит (`mail_send_fail`).
-        await mail_send_fail(letter, e, table=FAVORITE_MAIL_TABLE)
-        logger_info(f'[dating] письмо избранному #{mail_id} не ушло: {e}')
-
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    await pool_handle_send(letter, FAVORITE_MAIL_TABLE, 'письма')
 
     return {'result': await _row(mail_id)}
 

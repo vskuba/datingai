@@ -38,7 +38,7 @@ import pytest
 
 from src.dating import mail_human as mod
 from src.dating.mail_reply import _to_answer, mail_reply_make, mail_reply_thread
-from src.dating.site import site_panel
+from src.dating.site import site_panel_ladadate as site_panel
 
 pytestmark = pytest.mark.mail
 

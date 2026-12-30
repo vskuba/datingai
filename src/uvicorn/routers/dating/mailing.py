@@ -25,15 +25,12 @@ from src.dating.json_column import json_column_load
 from src.dating.mail import MAIL_BODY_MAX
 from src.dating.mail_cold_panel import (mail_cold_panel_subject,
                                         mail_cold_panel_want)
-from src.dating.mail_send import (DatingMailSendError, mail_send_fail,
-                                         mail_send_one)
 from src.dating.intention_do import (intention_mail_delivery,
                                      intention_mail_delivery_scope)
 from src.dating.mail_reply import (mail_reply_delivery,
                                           mail_reply_delivery_scope)
 from src.dating.online import online_show
-from src.dating.mail_shot import (DatingMailShotError, mail_shot_join,
-                                  mail_shot_ready)
+from src.dating.mail_shot import (mail_shot_join)
 from src.dating.pool_pair import (pool_delivery_where,
                                          pool_mail_answered_where,
                                          pool_pair_girl, pool_pair_joins,
@@ -46,10 +43,9 @@ from src.dating.mailing import (MAILING_BATCH_DEFAULT,
                                        mailing_gaps, mailing_girls,
                                        mailing_make, mailing_people,
                                        mailing_templates)
-from src.dating.site_setting import site_setting
 from src.uvicorn.routers.dating.pool_handle import (pool_handle_clear,
-                                                    pool_handle_drop,
-                                                    pool_handle_sender)
+                                                   pool_handle_drop,
+                                                   pool_handle_send)
 from src.uvicorn.routers.setting import setting_timezone_hours
 # ⚠ Сборка строки ответа берётся у соседа, а не повторяется здесь: журнал доставки
 # показывает ответы теми же полями, что «Письма → Входящие», и вторая сборка
@@ -69,7 +65,6 @@ MAILING_LIMIT = 300
 # одинаково и листаются одним пейджером — разные размеры страницы читались бы как
 # разница по существу, которой нет.
 MAILING_DELIVERY_PER = 25
-
 
 
 class DatingMailingGenerate(BaseModel):
@@ -585,37 +580,7 @@ async def mailing_send(mailing_id: int,
             detail='он уже ответил письмом: рассылка таким не уходит — '
                    'с ним работает «приставание» на «Фаворитах»')
 
-    profile = await pool_handle_sender(int(letter['profile_id']), 'письма')
-    site_id = int(letter['site_id'])
-
-    base = str(await site_setting(site_id, 'api_base')).strip()
-    password = str(await site_setting(site_id, 'api_password')).strip()
-
-    # ⚠⚠ Снимок готовится **до** отправки и **одной дверью** с кругом
-    # (`mail_shot_ready`): между `check-send` и `send` в сеть не ходят, а своя
-    # подготовка у кнопки разошлась бы с круговой — и одно письмо круг послал
-    # бы с кадром, а кнопка то же послала текстом. Исход при неудаче **тот же,
-    # что у круга**: две двери не выдумывают два правила. Номер снимка при
-    # этом снимается — иначе память запомнила бы кадр показанным, хотя он никуда
-    # не ушёл, и по другой памяти тот же кадр ушёл бы вторым.
-    if int(letter.get('gallery_file_id') or 0):
-        try:
-            letter = await mail_shot_ready(letter)
-        except DatingMailShotError as e:
-            letter = {**letter, 'gallery_file_id': 0}
-            logger_info(f'[dating] письмо #{mailing_id} уйдёт текстом: {e}')
-
-    try:
-        await mail_send_one(letter, profile, base, password)
-    except DatingMailSendError as e:
-        # ⚠ Причину храним **до** ответа: страница покажет её на карточке, а человек
-        # закроет вкладку и вернётся завтра — в ответе HTTP её к тому времени нет.
-        # ⚠ Но **не всякую**: временная причина письмо не портит — решает это
-        # `mail_send_fail`, одна дверь на круг и три кнопки.
-        await mail_send_fail(letter, e)
-        logger_info(f'[dating] письмо #{mailing_id} не ушло: {e}')
-
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    await pool_handle_send(letter, 'mailing', 'письма')
 
     return {'result': await _row(mailing_id)}
 

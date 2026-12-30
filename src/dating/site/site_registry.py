@@ -20,9 +20,9 @@ from src.dating.site.site_base import DatingSiteChat
 from src.dating.site.site_goldenbride import (DatingSiteChatGoldenbride,
                                               DatingSiteProfileGoldenbride)
 from src.dating.site.site_guests import DatingSiteGuests
-from src.dating.site.site_favorite import (DatingSiteFavorite,
-                                           DatingSiteFavoriteLuxee,
-                                           DatingSiteFavoriteStep2Love)
+from src.dating.site.site_favorite import DatingSiteFavorite
+from src.dating.site.site_favorite_luxee import DatingSiteFavoriteLuxee
+from src.dating.site.site_favorite_step2love import DatingSiteFavoriteStep2Love
 from src.dating.site.site_feed import DatingSiteFeed
 from src.dating.site.site_feed_step2love import DatingSiteFeedStep2Love
 from src.dating.site.site_guests_step2love import DatingSiteGuestsStep2Love
@@ -30,10 +30,10 @@ from src.dating.site.site_import import DatingSiteImport
 from src.dating.site.site_import_goldenbride import DatingSiteImportGoldenbride
 from src.dating.site.site_import_luxee import DatingSiteImportLuxee
 from src.dating.site.site_import_step2love import DatingSiteImportStep2Love
-from src.dating.site.site_panel import (DatingSitePanel,
-                                        DatingSitePanelLadadate,
-                                        DatingSitePanelLuxee,
-                                        DatingSitePanelStep2Love)
+from src.dating.site.site_panel import DatingSitePanel
+from src.dating.site.site_panel_ladadate import DatingSitePanelLadadate
+from src.dating.site.site_panel_luxee import DatingSitePanelLuxee
+from src.dating.site.site_panel_step2love import DatingSitePanelStep2Love
 from src.dating.site.site_profile import DatingSiteProfile
 
 # Известные драйверы чата: имя из `presence.driver` → класс.

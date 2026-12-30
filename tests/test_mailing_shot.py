@@ -424,6 +424,7 @@ class TestBothRoadsSendTheSameLetter:
         from mysql_.mysql_ import mysql_get_db_async
 
         import src.uvicorn.routers.dating.mailing as mod
+        from src.uvicorn.routers.dating import pool_handle
 
         uid = _uid()
         one = await _seed_shot(girl, 'button')
@@ -446,7 +447,7 @@ class TestBothRoadsSendTheSameLetter:
 
             await mail_send_mark(letter_, sent=True, table=table)
 
-        monkeypatch.setattr(mod, 'mail_send_one', fake_send)
+        monkeypatch.setattr(pool_handle, 'mail_send_one', fake_send)
 
         got = await mod.mailing_send(letter)
         assert got['result']['status'] == 'sent', got['result']
@@ -471,6 +472,7 @@ class TestBothRoadsSendTheSameLetter:
         from mysql_.mysql_ import mysql_get_db_async
 
         import src.uvicorn.routers.dating.mailing as mod
+        from src.uvicorn.routers.dating import pool_handle
 
         uid = _uid()
         one = await _seed_shot(girl, 'silent')
@@ -495,7 +497,7 @@ class TestBothRoadsSendTheSameLetter:
 
             await mail_send_mark(letter_, sent=True, table=table)
 
-        monkeypatch.setattr(mod, 'mail_send_one', fake_send)
+        monkeypatch.setattr(pool_handle, 'mail_send_one', fake_send)
 
         got = await mod.mailing_send(letter)
         assert got['result']['status'] == 'sent', got['result']
@@ -521,11 +523,16 @@ class TestBothRoadsSendTheSameLetter:
         import src.uvicorn.routers.dating.favorite_mail as fav
         import src.uvicorn.routers.dating.mail_in as mail_in
         import src.uvicorn.routers.dating.mailing as mailing
+        from src.uvicorn.routers.dating.chat_intention import intention_mail_send
+        from src.uvicorn.routers.dating.pool_handle import pool_handle_send
+
+        assert 'mail_shot_ready(' in tests_guard_code(pool_handle_send), (
+            'общая кнопка шлёт письмо, не приготовив снимок')
 
         for handle in (mailing.mailing_send, mail_in.mail_reply_send,
-                       fav.favorite_mail_send):
+                       fav.favorite_mail_send, intention_mail_send):
             code = tests_guard_code(handle)
-            assert 'mail_shot_ready' in code, (
+            assert 'pool_handle_send(' in code, (
                 f'{handle.__name__}: кнопка ведёт в отправку письмо, не'
                 f' приготовив снимок, — то же письмо круг шлёт с кадром')
 

@@ -22,14 +22,10 @@ from src.dating.mail_in import (DatingMailInError, mail_in_fetch,
 from src.dating.reply_delay import reply_delay_per10
 from src.dating.mail_reply import (mail_reply_answer, mail_reply_make,
                                           mail_reply_thread)
-from src.dating.mail_send import (DatingMailSendError, mail_send_fail,
-                                         mail_send_one)
-from src.dating.mail_shot import DatingMailShotError, mail_shot_ready
-from src.dating.online import online_show
 from src.dating.site_session import DatingSiteSessionError, site_session_get
 from src.dating.site_setting import site_setting
 from src.uvicorn.routers.dating.pool_handle import (pool_handle_drop,
-                                                    pool_handle_sender)
+                                                   pool_handle_send)
 
 router = APIRouter(prefix='/api/dating/mail-in', tags=['dating'])
 
@@ -473,12 +469,6 @@ async def mail_reply_send(reply_id: int,
     """
     row = await _reply_row(reply_id)
 
-    profile = await pool_handle_sender(int(row['profile_id']), 'ответа')
-    site_id = int(row['site_id'])
-
-    base = str(await site_setting(site_id, 'api_base')).strip()
-    password = str(await site_setting(site_id, 'api_password')).strip()
-
     letter = {'id': int(row['id']), 'uid': row['uid'], 'name': row['name'],
               'body': row['body'], 'status': row['status'],
               'profile_id': int(row['profile_id']),
@@ -495,27 +485,7 @@ async def mail_reply_send(reply_id: int,
               'site_id': int(row['site_id']),
               'gallery_file_id': int(row.get('gallery_file_id') or 0)}
 
-    # ⚠⚠ Снимок готовится **до** отправки и **одной дверью** с кругом
-    # (`mail_shot_ready`): между `check-send` и `send` в сеть не ходят. Исход
-    # при неудаче тот же, что у круга: две двери не выдумывают два правила —
-    # номер снят, письмо идёт текстом, память не помнит показанным то, что
-    # не ушло.
-    if int(letter.get('gallery_file_id') or 0):
-        try:
-            letter = await mail_shot_ready(letter)
-        except DatingMailShotError as e:
-            letter = {**letter, 'gallery_file_id': 0}
-            logger_info(f'[dating] ответ #{reply_id} уйдёт текстом: {e}')
-
-    try:
-        await mail_send_one(letter, profile, base, password,
-                                   table='mail_reply')
-    except DatingMailSendError as e:
-        # ⚠ Временная причина письмо не портит — решает `mail_send_fail`.
-        await mail_send_fail(letter, e, table='mail_reply')
-        logger_info(f'[dating] ответ #{reply_id} не ушёл: {e}')
-
-        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    await pool_handle_send(letter, 'mail_reply', 'ответа')
 
     return {'result': await _reply_row(reply_id)}
 
