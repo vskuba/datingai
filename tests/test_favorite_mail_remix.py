@@ -73,6 +73,20 @@ class TestTheRetelling:
         got = await mail_remix(TEST_STAND_SITE, TEMPLATE, {'profile': {}})
         assert got.startswith('Mind if') and len(asked) == 2
 
+    @pytest.mark.parametrize('clock', [
+        'How do I steal your eyes this evening, my dear?',
+        'I looked up at the stars Tonight and thought of you.',
+        'Goodnight kiss for you, honey, come closer.',
+    ])
+    async def test_the_hour_of_the_day_is_not_named(self, neighbor, clock):
+        """Он в другом поясе; 30.12.2026 судья пропустил два таких письма."""
+        from src.dating.mail_agent import mail_remix
+
+        asked, answers = neighbor
+        answers += [clock, 'Mind if I borrow your comfy flannel tomorrow?']
+        got = await mail_remix(TEST_STAND_SITE, TEMPLATE, {'profile': {}})
+        assert got.startswith('Mind if') and len(asked) == 2
+
     async def test_only_declared_names_travel(self, neighbor):
         """Необъявленное имя у соседа отвечает 400 на весь прогон."""
         from src.dating.mail_agent import mail_remix

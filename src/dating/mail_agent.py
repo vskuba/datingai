@@ -153,6 +153,12 @@ MAIL_REMIX_LONGER_MAX = 2
 MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)',
                              re.IGNORECASE)
 
+# ⚠ **Время суток письмо не называет**: мужчина в другом поясе и откроет его в любой
+# час. Слова стоят в самих шаблонах (190 из 1224), и судья у соседа их пропускает.
+MAIL_REMIX_CLOCK = re.compile(
+    r'\b(?:tonight|this (?:evening|morning)|good ?(?:night|morning|evening))\b',
+    re.IGNORECASE)
+
 MAIL_REMIX_EMOJI = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')
 
 INVITE_WORKFLOW = 'dating_invite_write'
@@ -781,6 +787,10 @@ async def mail_remix(site_id: int, template: str, profile: dict,
         letter = str(answer or '').strip()
         if letter and mail_remix_leaked(letter, int(ask['mail_words_max'])):
             logger_info('[dating] пересказ письма отброшен: вместо письма указания модели')
+            continue
+
+        if MAIL_REMIX_CLOCK.search(letter):
+            logger_info('[dating] пересказ письма отброшен: названо время суток')
             continue
 
         if letter and mail_remix_share(letter, template) <= MAIL_REMIX_SHARE_MAX:
