@@ -101,7 +101,7 @@ from src.dating.favorite import (FAVORITE_STATES,
                                         favorite_sync)
 from src.dating.ready import password_pick
 from datetime_.datetime_ import datetime_day_minutes
-from src.dating.answer import answer_mail_write
+from src.dating.answer_ask import answer_mail_write, _me_name
 from src.dating.chat_busy import chat_busy_wait
 from src.dating.dice import dice_steady
 from src.dating.mail_agent import DatingMailAgentError
@@ -1731,7 +1731,7 @@ def _pair_row(row) -> dict:
     """Строка пары с анкетой девушки, собранной под вызов агента.
 
     ⚠ **Анкета складывается здесь, а не у вызывающего.** Агенту она уходит в том
-    же виде, что и в чате (`answer._agent_ask` ждёт строку `profile` с полями
+    же виде, что и в чате (`answer_ask._agent_ask` ждёт строку `profile` с полями
     `id`, `site_id`, `login`, `profile`), и собирать её в цикле набора значило бы
     держать знание о её устройстве в двух местах.
     """
@@ -2226,8 +2226,6 @@ def _girl_said(pair: dict) -> str:
     ⚠ Карточка приезжает тем же запросом, что и пара (`_pair_row`): похода в
     базу за именем нет.
     """
-    from src.dating.answer import _me_name
-
     return _me_name((pair or {}).get('profile') or {})
 
 

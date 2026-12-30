@@ -235,12 +235,12 @@ class TestBothDoorsUseIt:
         assert companion_vars(343, '1', 'X')['companion_id'] == '1'
 
     def test_the_answer_door_still_sends_the_trio(self):
-        """⚠ Сторож против второй сборки: `answer.py` кладёт троицу `**`-раскрытием.
+        """⚠ Сторож против второй сборки: `answer_ask.py` кладёт троицу `**`-раскрытием.
 
         Собери её кто-нибудь руками — и `companion_id` снова разошёлся бы с
         `companion_name`, как уже было с мёртвой десяткой.
         """
-        code = Path('src/dating/answer.py').read_text(encoding='utf-8')
+        code = Path('src/dating/answer_ask.py').read_text(encoding='utf-8')
 
         assert '**await companion_vars_known(' in code
         # Мёртвой константы не осталось нигде: она была приставкой ко всякому ключу.

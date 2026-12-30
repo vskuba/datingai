@@ -7,6 +7,7 @@ import pytest
 
 from src.dating import answer, chat_missed
 from src.dating.site.site_panel import DatingSitePanel, DatingSitePanelLadadate
+from src.dating import answer_required
 
 PAGE = '''
 <table><tbody>
@@ -72,24 +73,24 @@ class TestOwedPairsGoThroughRedis:
 class TestOwedAnswerIsMandatoryOnlyWhileHeIsLast:
     @pytest.mark.asyncio
     async def test_only_her_pairs_where_he_spoke_last(self, monkeypatch):
-        monkeypatch.setattr(answer, 'chat_missed_pairs', lambda site_id: {
+        monkeypatch.setattr(answer_required, 'chat_missed_pairs', lambda site_id: {
             ('418024', '387717'), ('418024', '111'), ('999', '222')})
 
         async def state(profile_id, uid):
             return {'ours_last': uid == '111'}
 
-        monkeypatch.setattr(answer, '_followup_state', state)
+        monkeypatch.setattr(answer_required, '_followup_state', state)
 
-        got = await answer._missed({'id': 41, 'site_id': 343, 'profile_id': '418024'})
+        got = await answer_required._missed({'id': 41, 'site_id': 343, 'profile_id': '418024'})
 
         assert got == {'387717'}
 
     @pytest.mark.asyncio
     async def test_profile_without_site_number_owes_nothing(self, monkeypatch):
-        monkeypatch.setattr(answer, 'chat_missed_pairs',
+        monkeypatch.setattr(answer_required, 'chat_missed_pairs',
                             lambda site_id: {('418024', '387717')})
 
-        assert await answer._missed({'id': 41, 'site_id': 343, 'profile_id': ''}) == set()
+        assert await answer_required._missed({'id': 41, 'site_id': 343, 'profile_id': ''}) == set()
 
 
 class _FakeRedis:

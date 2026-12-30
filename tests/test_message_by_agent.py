@@ -50,7 +50,7 @@ class TestTheRowKnowsItsAuthor:
 
 
 class TestTheAgentRoadsMarkIt:
-    @pytest.mark.parametrize('module,func', [(answer, 'answer_run'),
+    @pytest.mark.parametrize('module,func', [(answer, '_carry'),
                                              (initiative_round, '_send'),
                                              (invite_send, 'invite_send_one')])
     def test_agent_roads_pass_the_flag(self, module, func):

@@ -124,7 +124,7 @@ class TestDescribing:
 
     async def test_the_answer_question_carries_the_description(self, girl, sees):
         """Агент получает снимок словами, а не «[photo]»."""
-        from src.dating.answer import _waiting_tail
+        from src.dating.answer_waiting import _waiting_tail
 
         shot = await _his_photo(girl, 'u-mv3')
         async with mysql_get_db_async() as db:

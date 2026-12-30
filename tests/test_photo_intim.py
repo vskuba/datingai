@@ -17,6 +17,7 @@ import src.dating.send_http as send_http
 from src.dating.photo_intim import (PHOTO_INTIM_PERCENT_SETTING, photo_intim_roll,
                                     photo_intim_send)
 from tests.conftest import TEST_STAND_SITE
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.chat
 
@@ -142,17 +143,17 @@ class TestTheSend:
         assert 'companion_gallery_sent(' in code, 'показанное не метится — повторы'
 
     def test_the_text_comes_from_the_initiative_branch(self):
-        code = inspect.getsource(answer_mod.answer_photo_intim_line)
+        code = inspect.getsource(answer_ask.answer_photo_intim_line)
 
         assert 'initiative=True' in code and 'photo_intim=True' in code
 
     def test_the_flag_rides_only_with_initiative(self):
-        code = inspect.getsource(answer_mod._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert "'photo_intim_due': '1' if (photo_intim and initiative) else '0'" in code
 
     def test_it_runs_after_a_sent_answer_and_in_background(self):
-        code = inspect.getsource(answer_mod.answer_run)
+        code = inspect.getsource(answer_mod._out_sent)
         at = code.index('photo_intim_after_answer(')
 
         assert code.index('chat_reply_sent(') < at, 'фото до ответа на его слова'

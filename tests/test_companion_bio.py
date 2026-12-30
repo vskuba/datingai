@@ -18,6 +18,7 @@
 import pytest
 
 from src.dating.companion_bio import (COMPANION_BIO_MAX, companion_bio_build)
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.core
 
@@ -181,7 +182,7 @@ class TestTheGirlSendsHerOwnBio:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert "'girl_bio'" in code, 'анкета девушки перестала уходить агенту'
 
@@ -196,7 +197,7 @@ class TestTheGirlSendsHerOwnBio:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert 'agent_bio(' in code, \
             'анкета девушки собирается не общим сборщиком'

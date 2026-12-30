@@ -16,6 +16,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating import answer as answer_mod
 from src.dating.site import site_chat_luxee
 from src.dating.site.site_registry import site_registry_chat
+from src.dating import answer_required, answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -25,11 +26,11 @@ class TestTheQueueGoesFirst:
         await _said(girl, 'u-req-old', silent=True, ago_min=60)
         await _said(girl, 'u-req-new', ago_min=1)
 
-        plain = await answer_mod._waiting_find(girl, 5, [], False)
+        plain = await answer_waiting._waiting_find(girl, 5, [], False)
         assert [r['sender_uid'] for r in plain] == ['u-req-new'], \
             'без очереди решение молчать обязано прятать повод'
 
-        got = await answer_mod._waiting_find(girl, 5, [], False, {'u-req-old'})
+        got = await answer_waiting._waiting_find(girl, 5, [], False, {'u-req-old'})
         assert [r['sender_uid'] for r in got] == ['u-req-old', 'u-req-new']
 
     async def test_our_last_line_in_the_queue_is_a_follow_up(self, girl):
@@ -40,12 +41,12 @@ class TestTheQueueGoesFirst:
         """
         mine = await _said(girl, 'u-req-out', ago_min=3000, direction='out')
 
-        assert await answer_mod._waiting_find(girl, 5, [], False) == []
-        got = await answer_mod._waiting_find(girl, 5, [], False, {'u-req-out'})
+        assert await answer_waiting._waiting_find(girl, 5, [], False) == []
+        got = await answer_waiting._waiting_find(girl, 5, [], False, {'u-req-out'})
         assert [(r['sender_uid'], r['direction']) for r in got] == [('u-req-out', 'out')]
 
-        await answer_mod._tried_row(mine)
-        assert await answer_mod._waiting_find(girl, 5, [], False, {'u-req-out'}) == [], \
+        await answer_waiting._tried_row(mine)
+        assert await answer_waiting._waiting_find(girl, 5, [], False, {'u-req-out'}) == [], \
             'агента спросят о том же каждую минуту'
 
     async def test_no_follow_up_right_after_our_own_line(self, girl):
@@ -57,11 +58,11 @@ class TestTheQueueGoesFirst:
         """
         await _said(girl, 'u-req-fresh', ago_min=2, direction='out')
 
-        assert await answer_mod._waiting_find(girl, 5, [], False, {'u-req-fresh'}) == [], \
+        assert await answer_waiting._waiting_find(girl, 5, [], False, {'u-req-fresh'}) == [], \
             'повтор ушёл вслед за нашей же репликой'
 
         await _said(girl, 'u-req-quiet', ago_min=11, direction='out')
-        got = await answer_mod._waiting_find(girl, 5, [], False, {'u-req-quiet'})
+        got = await answer_waiting._waiting_find(girl, 5, [], False, {'u-req-quiet'})
         assert [r['sender_uid'] for r in got] == ['u-req-quiet']
 
     async def test_only_her_pairs_count(self, monkeypatch):
@@ -70,7 +71,7 @@ class TestTheQueueGoesFirst:
 
         monkeypatch.setattr(site_chat_luxee.DatingSiteChatLuxee, 'required_pairs', _pairs)
 
-        got = await answer_mod._required({'site_id': 999_344, 'profile_id': '622354'},
+        got = await answer_required._required({'site_id': 999_344, 'profile_id': '622354'},
                                          {'driver': 'luxee'})
 
         assert got == {'3075112'}
@@ -148,14 +149,14 @@ class TestFollowUpsHaveALimit:
             return 2, 3600
 
         monkeypatch.setattr(site_chat_luxee.DatingSiteChatLuxee, 'required_skip', _skip)
-        monkeypatch.setattr(answer_mod, '_followup_limits', _limits)
+        monkeypatch.setattr(answer_required, '_followup_limits', _limits)
 
         return skipped
 
     @staticmethod
     async def _trim(girl, uids):
         profile = {'id': girl, 'site_id': 999_344, 'profile_id': '622231'}
-        return await answer_mod._required_trim(profile, {'driver': 'luxee'}, set(uids))
+        return await answer_required._required_trim(profile, {'driver': 'luxee'}, set(uids))
 
     async def test_answer_and_follow_ups_up_to_the_cap(self, monkeypatch, girl):
         skipped = self._wire(monkeypatch)

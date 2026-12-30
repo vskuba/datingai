@@ -33,6 +33,7 @@ import pytest
 from mysql_.mysql_ import mysql_get_db_async
 from src.dating import answer
 from src.dating.answer import answer_run
+from src.dating import answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -146,7 +147,7 @@ class TestTailIsGlued:
 
     async def test_tail_is_capped(self, talk, asked, monkeypatch):
         """Предел бережёт вопрос от пачки, привезённой импортом."""
-        monkeypatch.setattr(answer, 'ANSWER_TAIL_LIMIT', 3)
+        monkeypatch.setattr(answer_waiting, 'ANSWER_TAIL_LIMIT', 3)
 
         await _say(talk, 'мы ответили вчера', 'out', '3 HOUR')
 

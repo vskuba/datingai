@@ -45,7 +45,7 @@
 вчера переболтала весь вечер в чате, получал ответ от той, кто про этот вечер не
 помнит.
 
-Теперь ответ идёт общим `dating_talk` (`answer.answer_mail_reply`), и обе истории
+Теперь ответ идёт общим `dating_talk` (`answer_ask.answer_mail_reply`), и обе истории
 — чат и письма — собирает **сосед**, двумя шагами из `companion_session`. Сколько
 писем показывать, задано там же, в шаге «Разговор: письма»: переписку на сорок
 писем модель читает по диагонали и отвечает на первое попавшееся вместо
@@ -65,7 +65,7 @@
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
-from src.dating.answer import answer_mail_reply
+from src.dating.answer_ask import answer_mail_reply
 from src.dating.json_column import json_column_load
 from src.dating.mail_in import mail_in_body_for_agent
 from src.dating.mail_in_vision import (MAIL_IN_VISION_TRIES,

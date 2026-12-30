@@ -513,6 +513,6 @@ class TestTheRefusalClosesTheGiftWithoutTheGallery:
 
     def test_the_refusal_wiring_is_in_the_answer(self):
         """Ответ обязан гасить `raw` при `photo_error` — иначе галерея заняла бы зря."""
-        source = inspect.getsource(answer_mod.answer_run)
+        source = inspect.getsource(answer_mod._carry)
 
         assert "result.get('photo_error')" in source and "'raw': None" in source

@@ -10,7 +10,7 @@ import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
 
-from src.dating.answer import _waiting_tail
+from src.dating.answer_waiting import _waiting_tail
 
 pytestmark = pytest.mark.chat
 

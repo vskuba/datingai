@@ -19,6 +19,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating import answer as answer_mod
 from src.dating import mail_send as mail_send_mod
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.chat
 
@@ -75,7 +76,7 @@ def _agent(monkeypatch, text: str, message_id: int):
     async def _talk(agent_id, question, variables=None):
         return {'text': text, 'message_id': message_id}
 
-    monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _talk)
+    monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _talk)
 
 
 def _sending(monkeypatch, ok: bool):
@@ -147,7 +148,7 @@ class TestDraftKeepsTheNumber:
         async def _no_agent(*args, **kwargs):
             raise AssertionError('агента во втором заходе спрашивать не должны')
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _no_agent)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _no_agent)
         monkeypatch.setattr(answer_mod, 'online_sure',
                             lambda site_id, uid: True)
         await answer_mod.answer_run(await _profile(girl), {}, agent_id=7)

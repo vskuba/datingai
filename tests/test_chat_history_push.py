@@ -476,7 +476,7 @@ class TestTheOperatorLineGoesBeforeTheAnswer:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer.answer_run)
+        code = inspect.getsource(answer._written)
         assert 'chat_history_said_before(' in code
         assert code.index('chat_history_said_before(') < code.index('_agent_ask('), \
             'доклад после вопроса агенту бесполезен'

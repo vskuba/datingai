@@ -40,37 +40,35 @@
 """
 
 
-import json
+from dataclasses import dataclass, field
 from uuid import uuid4
 
 from logging_.logging_ import logger_info
-from redis_.redis_ import redis_conn_get
-from mysql_.mysql_ import mysql_get_db_async
 
-from src.dating.site_setting import site_seconds
-from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_chat_delivered,
-                                       rhapsody_api_chat_talk)
+from src.rhapsody.rhapsody_api import (rhapsody_api_chat_delivered)
 from src.dating.log import log_write
+from src.dating.answer_ask import ANSWER_LANGUAGE, _agent_ask, _me_name
+from src.dating.answer_required import (_missed, _required, _required_release,
+                                        _required_trim)
+from src.dating.answer_waiting import (ANSWER_NEAR_TRIES, _anyway_first, _late_lift,
+                                       _near_tries, _only_parse, _silent_mark,
+                                       _tried_lift, _tried_mark, _tried_row,
+                                       _waiting_find, _waiting_tail)
+from src.dating.chat_quick import chat_quick_bridge
 from src.dating.chat_intention import (chat_intention_delivered,
-                                       chat_intention_done,
-                                       chat_intention_put)
+                                       chat_intention_done)
 from src.dating.companion_gallery import companion_gallery_sent
 from src.dating.photo_gift import (PHOTO_GIFT_DONE_PREFIX, photo_gift_attach,
-                                   photo_gift_due, photo_gift_open)
-from src.dating.message_vision import message_vision_line, message_vision_run
+                                   photo_gift_open)
 from src.dating.photo_intim import photo_intim_after_answer
-from src.dating.site_presence import site_presence
 from src.dating.chat_request import CHAT_REQUEST_WAIT_SEC
-from src.dating.chat_missed import chat_missed_pairs
 from src.dating.chat_reply import (chat_reply_drop, chat_reply_expired, chat_reply_failed,
                                    chat_reply_invited, chat_reply_invited_rows,
                                    chat_reply_put, chat_reply_refused, chat_reply_sent,
                                    chat_reply_waiting)
-from src.dating.companion_card import (companion_name_known,
-                                       companion_vars_known)
+from src.dating.companion_card import (companion_name_known)
 from src.dating.companion_ref import companion_ref_foreign, companion_title
 from src.dating.invited_seen import invited_seen
-from src.dating.message_twin import message_twin_skip
 from src.dating.block import block_add, block_deny
 from src.dating.chat_history import chat_history_her_line, chat_history_said_before
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
@@ -82,82 +80,10 @@ from src.dating.send import send_message
 # превратили бы кнопку в получасовое ожидание.
 ANSWER_LIMIT = 5
 
-# Через сколько тишины инициатор пишет снова. Три минуты: раньше — похоже на
-# нетерпеливого робота, позже — разговор рвётся. Считается от последней реплики
-# в диалоге, чья бы она ни была.
-ANSWER_NUDGE_SEC = 180
 
 # Роль, которая ведёт разговор: пишет первой и возвращается после тишины.
 ANSWER_ROLE_LEAD = 'man'
 
-# Через сколько повторно спрашивать агента про то же сообщение, если он промолчал.
-# Меньше — трата LLM на одно и то же, больше — собеседник ждёт слишком долго.
-ANSWER_RETRY_SEC = 300
-
-# Сколько тишины после **нашей** реплики, прежде чем писать по заданию Catch Up
-# «напиши повторно». ⚠⚠ Без порога повтор уходил вслед за нашим же ответом через
-# 16 секунд: задание «ответь» ещё висело в очереди (её снимок живёт 20 с, и
-# панель снимает задание не мгновенно), а последней в диалоге уже была наша
-# реплика — Kateryna → Specialted, 21.11.2026, шесть реплик из двенадцати.
-ANSWER_FOLLOWUP_AFTER_SEC = 600
-
-# Сколько после **нашей** реплики задание Catch Up ещё считается прежним
-# «ответь», которое панель вот-вот снимет сама (`_required_trim`). Дольше —
-# это «напиши повторно», и раз повтор не пишем, задание пропускается сразу.
-# ⚠⚠ Прежде здесь стояли те же десять минут, что у повтора, а панель заводит
-# «напиши повторно» уже через ~8: задание висело до десятой и запирало
-# отправку (485) **всем** анкетам учётки — 14.12.2026 дважды ответ на «[wink]»
-# не ушёл, и вместо агента писал оператор (Yekaterina → Floyd, Kateryna → Bg).
-ANSWER_CATCHUP_STALE_SEC = 120
-
-# Потолок повторов подряд по заданию «напиши повторно» и пауза между ними —
-# настройки сайта (`_required_trim`). Сверх них задание пропускается.
-ANSWER_FOLLOWUPS_SETTING = 'chat_catchup_followups'
-ANSWER_FOLLOWUPS_DEFAULT = 2
-ANSWER_FOLLOWUP_GAP_SETTING = 'chat_catchup_followup_gap'
-ANSWER_FOLLOWUP_GAP_DEFAULT = 60
-
-# Сколько первых ответов пары обязательны — настройка сайта и её умолчание.
-# ⚠ Судья у соседа вправе промолчать, и обычно это верно; но в начале разговора
-# молчание обрывает то, что мы сами и начали инвайтом.
-# ⚠ С 09.12.2026 молчать нельзя вовсе (`ANSWER_ANYWAY`); порог остался только
-# поблажкой отбора — пара с ещё не набранным порогом берётся мимо порога свежести.
-ANSWER_ANYWAY_FIRST_SETTING = 'chat_answer_anyway_first'
-
-# ⚠⚠⚠ Значение `answer_anyway` в **каждом** вызове агента — одно на все дороги
-# (владелец 09.12.2026): судья у соседа не вправе промолчать никогда.
-ANSWER_ANYWAY = '1'
-ANSWER_ANYWAY_FIRST_DEFAULT = 5
-
-# Язык ответа. Не вкусовщина: фильтр сайта отклоняет кириллицу — «Message not
-# delivered. Unacceptable words: …», — поэтому русский ответ агента до собеседника
-# просто не дойдёт. Язык задаётся сайтом (`presence.answer_language`), а здесь
-# лишь разумное умолчание.
-ANSWER_LANGUAGE = 'en'
-
-# Чем разделяются склеенные реплики собеседника в одном вопросе.
-#
-# ⚠⚠ **Пустая строка между репликами, а не пробел и не один перевод.**
-# Собеседник пишет короткими очередями («mmmmmm» / «good and you???» / «how did
-# you sleep???»), и слитые в строку они читаются моделью как одно сбивчивое
-# предложение. Одного перевода мало: внутри самой реплики переводы строк
-# встречаются, и граница между репликами потерялась бы среди них.
-ANSWER_TAIL_GLUE = '\n\n'
-
-# Сколько последних неотвеченных реплик склеиваем в вопрос.
-#
-# ⚠ Предел нужен, потому что хвост бывает длинным не только от разговорчивости:
-# импорт из панели приносит переписку пачкой, и у пары накапливается два
-# десятка неотвеченных (на проде встречено 17 у одной). Всё это в вопрос не
-# нужно — история разговора у агента и так есть, а вопрос отвечает на «что он
-# сказал ПРЯМО СЕЙЧАС».
-ANSWER_TAIL_LIMIT = 10
-
-# Насколько старше повода может быть реплика хвоста, часов. ⚠⚠ Без предела
-# «hi» после пяти недель тишины уезжало склеенным с его прощанием от ноября, и
-# агент отвечал на него: «rest well… what made your day so long?» (анкета 75 ↔
-# Kerry 1065665, 26.12.2026). Старое агент и так видит в истории разговора.
-ANSWER_TAIL_AGE_HOURS = 24
 
 # Сколько ждём решения по ушедшему приглашением ответу, секунд.
 #
@@ -168,13 +94,81 @@ ANSWER_TAIL_AGE_HOURS = 24
 ANSWER_INVITE_WAIT_SEC = CHAT_REQUEST_WAIT_SEC
 
 
+# ── Долей жребия здесь больше нет, и возвращать их сюда не надо ─────────────
+#
+# Три доли — имя в письме, вопрос в конце, рассказ о себе — ехали отсюда
+# переменными `dice_mail_name_percent`, `dice_mail_question_percent`,
+# `dice_mail_story_percent`, а их значения крутились настройками сайта
+# (`favorite_mail_*_percent`). 22.10.2026 они **целиком переехали к соседу**:
+# доли стоят числами в описании шага «Жребий» (`dating_talk`), настройки сняты с
+# реестра, объявления входящих — с workflow.
+#
+# ⚠⚠ Довод прежнего разделения («сколько писем с именем — дело сайта») не
+# подтвердился ни разу: ни один из трёх живых сайтов эти ручки не крутил, и на
+# проде все три стояли умолчаниями. Цена же была постоянной — грань разнообразия
+# стоила четырёх мест (реестр, код панели, объявление переменной, промпт), и
+# расходиться они могли молча. Теперь доля лежит там же, где варианты, которые
+# она делит.
+#
+# ⚠⚠ Умолчания переехали **числами**, а не заново придуманными: 10, 25 и 40 —
+# ровно то, что панель слала с прода, где настройки не задавал никто.
+#
+# ⚠ Снятие стоит прода при обратном порядке: сторож соседа
+# (`chat.py:_variables_allowed`) считает **имена** присланного, и любое
+# необъявленное роняет `/chat/ask` целиком — все четыре ветки `dating_talk`,
+# включая обычный ответ в чат. Сперва эта правка, потом объявления у соседа.
 
-# ⚠⚠ Сколько раз ответ на одну его реплику снимается как **почти повтор**
-# (общая формула, `send._said_already`), прежде чем третий вариант уйдёт как
-# есть: ответ обязан уйти (владелец 02.12.2026), а агент может упрямо
-# возвращать ту же формулу. Точный дубль не уходит никогда.
-ANSWER_NEAR_TRIES = 2
-ANSWER_NEAR_KEY = 'dating:answer:near:{id}'
+
+@dataclass
+class DatingAnswerRun:
+    """Один заход ответов анкеты: что известно заранее и что вышло."""
+
+    profile: dict
+    presence: dict
+    agent_id: int
+    # Собеседники, чьё задание висит в очереди панели (Catch Up).
+    queued: set
+    asked: int = 0
+    sent: int = 0
+    silent: int = 0
+    offline: int = 0
+    invited: int = 0
+    drafted: int = 0
+    retry: bool = False
+    errors: list = field(default_factory=list)
+
+    @property
+    def profile_id(self) -> int:
+        return int(self.profile['id'])
+
+    @property
+    def me(self) -> str:
+        # Имя анкеты для журнала: строки всех анкет там вперемешку, и «→ Semen» без
+        # отправителя не говорит, кто ответил.
+        return _me_name(self.profile)
+
+    @property
+    def language(self) -> str:
+        return str(self.presence.get('answer_language') or ANSWER_LANGUAGE)
+
+
+@dataclass
+class DatingAnswerTurn:
+    """Один повод на пути через шаги: каждый шаг дописывает своё."""
+
+    run: DatingAnswerRun
+    row: dict
+    uid: str
+    name: str
+    who: str
+    ready: dict | None = None
+    message_id: int = 0
+    answer: str = ''
+    gift: dict = field(default_factory=dict)
+    photo: dict | None = None
+    near_ok: bool = False
+    upto: int = 0
+    result: dict = field(default_factory=dict)
 
 
 async def answer_run(profile: dict, presence: dict, agent_id: int,
@@ -198,10 +192,6 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
     одним кругом, а уходит другим — тем, что застал собеседника в сети.
     """
     profile_id = int(profile['id'])
-    # Имя анкеты для журнала: строки всех анкет там вперемешку, и «→ Semen» без
-    # отправителя не говорит, кто ответил.
-    me = _me_name(profile)
-    language = str(presence.get('answer_language') or ANSWER_LANGUAGE)
     only = _only_parse(profile.get('auto_answer_only'))
     lead = str(profile.get('role') or '') == ANSWER_ROLE_LEAD
     # ⚠⚠ **Судьбу ждущих приглашений разбираем до отбора, а не после.**
@@ -233,846 +223,554 @@ async def answer_run(profile: dict, presence: dict, agent_id: int,
 
     await log_write(profile_id, 'info', f'Поводов написать: {len(waiting)}')
 
-    asked = sent = silent = offline = drafted = invited = 0
-    retry = False
-    errors = []
+    run = DatingAnswerRun(profile, presence, agent_id, queued)
 
     for row in waiting:
-        uid = str(row['sender_uid'])
-        # Имя **с номером**: имена собеседников повторяются десятками («три Natalia
-        # в списке — обычное дело»), и по одному имени в журнале не понять, с кем
-        # разговор.
-        # ⚠⚠⚠ Имя спрашиваем **у карточки**, а реплику берём запасным путём:
-        # `sender_name` приходит пустым почти всегда (42110 входящих из 42520 на
-        # проде 01.11.2026), а карточка знает имя у **всех** собеседников. Пока
-        # имя бралось отсюда, слепли трое разом: ключ собеседника у соседа
-        # вырождался в `207556_207556` и расщеплял разговор надвое, сторож чужих
-        # имён не узнавал настоящего адресата, а журнал писал `#207556`.
-        name = await companion_name_known(profile.get('site_id'), uid,
-                                          row['sender_name'])
-        who = f'{name} {uid}' if name else f'#{uid}'
-
-        # ⚠⚠ **Черновик уже есть — значит текст написан, и платить снова не за
-        # что.** В этом вся затея: собеседник появился, а ответ ему уже лежит.
-        # Прежде он ждал ещё круг и десяток секунд на LLM.
-        #
-        # Спрашиваем **по поводу** (`row['id']`), а не по паре: написал он снова —
-        # повод другой, черновика по нему нет, и мы сочиним свежий ответ, а не
-        # отправим заготовленный на позавчерашнее.
-        ready = await chat_reply_waiting(profile_id, int(row['id']))
-        # ⚠⚠ Умолчание — защита от **прошлой** строки цикла (это обычная
-        # переменная функции, а не цикла): без него переменная осталась бы от
-        # предыдущего собеседника и отметила бы доставку чужим номером обмена.
-        #
-        # Готовый черновик берёт номер из строки пула — туда его положил
-        # предыдущий заход, когда спрашивал агента (`chat_reply_put`,
-        # `talk_message_id`). Второй раз агента не спрашиваем, и другого
-        # источника у номера нет. Пусто в столбце (строка родилась до этой
-        # правки либо агент тогда промолчал) — остаётся умолчание, и отметка
-        # уйдёт в холостой ход `rhapsody_api_chat_delivered(0)`.
-        message_id = int(ready.get('talk_message_id') or 0) if ready else 0
-
-        if not ready:
-            # ⚠⚠ **Вопрос — это слова собеседника, и только они.** Промпт у
-            # соседа так и объявляет: «=== %companion_title% пишет ===
-            # %prompt_user%». Клади мы туда задание («Продолжи разговор…»),
-            # модель прочла бы нашу инструкцию как сказанное человеком, а шаг
-            # записи положил бы её в переписку от его имени.
-            #
-            # Пусто — законный исход: последним говорили мы, он молчит.
-            #
-            # ⚠⚠⚠ **Берём ВЕСЬ хвост неотвеченного, а не одну последнюю
-            # реплику.** Повод («последняя реплика диалога») — это про то, кому
-            # писать; что именно он сказал — другой вопрос, и ответ на него
-            # шире одной строки.
-            #
-            # Цена прежнего поведения измерена на проде: собеседник пишет
-            # очередями, и `_answered_mark` закрывает **все** его реплики разом,
-            # хотя агент видел только последнюю. Diana ↔ Mike, 27.09:
-            #
-            #     07:07 in  mmmmmm
-            #     07:07 in  good and you??? how was your coffee???
-            #     07:08 in  how did you sleep???      ← только это видел агент
-            #     07:09 out coffee was perfect…
-            #
-            # Два вопроса из трёх не дошли ни до модели, ни в переписку — и
-            # больше не дойдут никогда: строки помечены отвеченными. Таких пар
-            # на установке восемь, в одной накопилось семнадцать реплик.
-            question = await _waiting_tail(profile_id, uid, row)
-
-            # ⚠ Молчит — значит заговариваем первыми, и сказать об этом надо
-            # **флагом**, а не текстом вопроса. Флаг уводит заход веткой
-            # «Инициатива», у которой задание «заговори» написано в промпте;
-            # прежде ветку выбирал текст, и потому он был обязателен.
-            first = not question
-
-            # ⚠⚠ Сказанное оператором в панели до его реплики — соседу **до**
-            # вопроса: иначе оно ждёт выдержку `chat_history_said` (10 минут),
-            # и агент отвечает, не видя, на что тот отвечал (Luxee 65 ↔ 3146537,
-            # 15.12.2026: «Idk i dont think so» → «what am I not thinking so
-            # about?»).
-            if question and row.get('created_at'):
-                await chat_history_said_before(profile_id, uid, row['created_at'])
-
-            # Попытку отмечаем до вопроса, а не после: прогон длится минуты, и
-            # круг успел бы начаться заново, спросив агента о том же во второй раз.
-            await _tried_mark(profile_id, uid)
-            if row.get('direction') == 'out':
-                await _tried_row(int(row['id']))
-
-            # ⚠ Историю разговора спрашивать тут не нужно: обе — чат и письма —
-            # берёт сам `_agent_ask`. Прежде её добывали три места перед вызовом,
-            # и с появлением второго канала они разошлись бы.
-            # ⚠ Чату решения прогона не нужны: снимок прикладывают к
-            # **письму**, а реплика в чат вложений не носит вовсе.
-            answer, error, message_id, _ = await _agent_ask(
-                agent_id, question, language, profile,
-                uid=uid, name=name,
-                initiative=first)
-            asked += 1
-            if error:
-                errors.append(f'{who}: {error}')
-                await log_write(profile_id, 'fail',
-                                f'Агент не ответил для {who}: {error}')
-                continue
-
-            if not answer and question:
-                # ⚠⚠⚠ **На его реплику пустой ответ — сбой, а не молчание**
-                # (владелец 09.12.2026: пропускать чаты нельзя). `answer_anyway`
-                # всегда '1', судье путь молчания закрыт, и пустота значит, что
-                # прогон не довёл дело. Отметку молчания **не ставим**: она
-                # закрыла бы реплику навсегда. Повод остаётся в работе, и круг
-                # спросит агента снова после выдержки попытки (`_tried_mark`).
-                errors.append(f'{who}: агент вернул пустой ответ')
-                await log_write(profile_id, 'fail',
-                                f'{me} → {who}: агент вернул пустой ответ — '
-                                f'спрошу снова')
-                continue
-
-            if not answer:
-                # ⚠ Пусто бывает только у ветки «Инициатива» (вопроса нет):
-                # заговорить первыми — не ответить, и тут молчание законно.
-                #
-                # ⚠ **Молчание — решение, и его надо запомнить.**
-                #
-                # Прежде ставилась только отметка попытки, а `is_answered`
-                # оставался нулём: значок «нужен ответ» мигал вечно, а круг
-                # спрашивал агента снова каждые пять минут — тот снова молчал, и
-                # молчание стоило денег на LLM в цикле.
-                #
-                # `is_answered` для этого не годится: он означает «мы отправили
-                # ответ», и диалог выглядел бы закрытым без единого нашего слова.
-                # Поэтому своя метка — она же и время, для показа в переписке.
-                silent += 1
-                await _silent_mark(profile_id, uid)
-                await log_write(profile_id, 'info',
-                                f'{me} → {who}: агент решил не отвечать')
-                if uid in queued:
-                    await _required_release(profile, presence, uid, 'агент промолчал')
-                continue
-
-            # ⚠⚠ **Сторож чужого имени, и стоит он до укладки в пул.**
-            #
-            # Беда, ради которой он заведён, была тихой: ответ грамотный, к месту,
-            # по-английски — и с обращением «ok vadim» к человеку по имени Gerard.
-            # Ни код ответа, ни журнал о ней не сказали; заметил её человек,
-            # прочитав текст. Имя приходило из справочника соседа, потому что
-            # своего мы не передавали.
-            #
-            # Передача имени дыру закрыла, но следующая правка промптов или
-            # справочника на той стороне откроет её снова — и узнаем мы тем же
-            # способом, случайно. Поэтому текст с чужим именем не уходит вовсе:
-            # лучше промолчать, чем написать живому человеку не его именем.
-            alien = companion_ref_foreign(answer, companion_title(name, uid))
-            if alien:
-                errors.append(f'{who}: в ответе чужое имя «{alien}»')
-                await log_write(
-                    profile_id, 'fail',
-                    f'Не отправлено {me} → {who}: в ответе чужое имя «{alien}» — '
-                    f'«{answer[:120]}»')
-                continue
-
-            reply_id = await chat_reply_put(int(profile.get('site_id') or 0),
-                                            profile_id, int(row['id']), uid,
-                                            name, answer, message_id)
-            drafted += 1
-            ready = {'id': reply_id, 'body': answer}
-
-        # ⚠ **Отправляем только тому, кто в сети.** Сайт либо отклонит сообщение,
-        # либо примет его в пустоту, а повод написать никуда не денется: черновик
-        # лежит и уйдёт, как только человек вернётся.
-        #
-        # Проверка стоит **после** сочинения, а не до, и это перемена: прежде
-        # офлайн означал «даже не спрашиваем агента». Текст теперь готовится
-        # заранее — ради этого всё и делалось.
-        #
-        # ⚠⚠⚠ Спрашиваем **`online_sure`**, а не `online_check`: здесь незнание
-        # значит «не шлём». Мягкое правило соседней двери («не знаем — не
-        # мешаем») написано для писем, а реплике в чат оно стоило вечного
-        # стука: 08.11.2026 собеседник закрыл анкету сразу после первой
-        # реплики, ленты «Все онлайн» у сайта в те часы не было, и круг
-        # постучался к нему **199 раз за четыре часа**, получая «нет открытого
-        # чата». Закрытая анкета не вернётся, и конца у этого не было бы.
-        #
-        # ⚠ Сайт-мессенджер (Luxee) — исключение: реплика ждёт его в диалоге,
-        # а лента «Все онлайн» знает только сидящих сейчас (`reaches_offline`).
-        #
-        # ⚠⚠ Третья проверка — его собственная свежая реплика
-        # (`online_wrote_recently`, довод и срок — у `ONLINE_WROTE_SEC`). Та же
-        # проверка стоит и в самой отправке (`send.py`): одна без другой не
-        # работает — 09.12.2026 первая дверь открылась, а вторая закрыла.
-        if not site_registry_chat(presence).reaches_offline() \
-                and not online_sure(int(profile.get('site_id') or 0), uid) \
-                and not await online_wrote_recently(profile_id, uid):
-            # ⚠ В журнал — молча. Повод тот же, текст тот же, круг ходит раз в
-            # минуту: за ночь это тысяча одинаковых строк, в которых утонуло бы
-            # всё остальное. Ждущий черновик и так виден в разговоре.
-            offline += 1
-            continue
-
-        answer = str(ready['body'])
-        # ⚠⚠⚠ **`may_invite=True`, и прежде его тут намеренно не было.**
-        #
-        # Довод был такой: ответ отвечает на свежую реплику, то есть на живой
-        # разговор; закрылся тот между его словами и нашими — человек ушёл, и
-        # ответ дождётся возвращения. Довод оказался неверен, и цена измерена:
-        # у Step2Love чат живёт, пока собеседник сидит в окне, а ответ готов
-        # через десятки секунд (замер 09.11.2026: реплика 19:49:17, ответ
-        # 19:50:32 — и уже некуда). Дождаться нечего: пара Vironika → Lance
-        # дала 56 попыток за час, накануне другая — 249 за сутки.
-        #
-        # Выбор не между «репликой» и «стуком в список запросов», а между
-        # «стуком» и «ничем»: при закрытом разговоре строки в ленте не будет
-        # вовсе. Тот же вывод, к которому раньше пришла инициатива.
-        # ⚠⚠ Фото-подарок едет **с этим же ответом**, одним сообщением: прогон
-        # пометил `she_just_send_photo`, и снимок — подпись к его строке о
-        # снимке (`photo_gift.py`). Медиа закрыто — уходит один текст.
-        gift = await _gift(profile, message_id, uid)
-        # ⚠ `'file'` в фото — из него драйвер строит превью `message.media`
-        # (`_http_photo_media`): тот же ключ, что у пути обещанного снимка
-        # (`intention_do.intention_chat_send`), форма одна на все три двери.
-        photo = ({'raw': gift['raw'], 'kind': gift['kind'],
-                  'about': (gift.get('file') or {}).get('description') or '',
-                  'file': gift.get('file') or {}}
-                 if gift.get('raw') else None)
-        near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
-        # ⚠⚠ **Снимки могли закрыться, пока агент писал.** Подарок решается при
-        # вопросе агенту, а ответ сочиняется минуту; у LadaDate снимок берут
-        # только в платной сессии, и та за минуту гаснет: текст «как я на этом
-        # фото?» уходил без фото (за 07–11.12.2026 одиннадцать раз из
-        # восемнадцати; Olena → Michał, 11.12 23:08). Перед отправкой — свежий
-        # вопрос сайту; закрыто — ответ снимается и агент пишет заново **сразу**
-        # (память «закрыто» уже легла — подарка в новом вопросе не будет).
-        # Попытки — общим счётом с почти повтором; кончились — уходит текст.
-        if photo and not await photo_gift_open(site_registry_chat(presence),
-                                               int(profile.get('site_id') or 0),
-                                               presence, profile, uid, fresh=True):
-            if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
-                await chat_reply_drop(int(ready['id']))
-                await _gift_close(profile, uid,
-                                  {**gift, 'raw': None,
-                                   'why': 'снимки закрылись, пока агент писал — '
-                                          'ответ переписан'})
-                await _tried_lift(profile_id, uid, int(row['id']))
-                retry = True
-                await log_write(profile_id, 'info',
-                                f'{me} → {who}: снимки закрылись, пока агент писал — '
-                                f'спрошу агента заново без снимка')
-                await _rewrite_bridge(profile, presence, uid, name, row)
-                continue
-            photo = None
-            gift = {**gift, 'raw': None, 'why': 'снимки закрылись, пока агент писал'}
-        # ⚠⚠ Граница отметки «отвечено» — сам повод (`answered_upto`): его
-        # реплика, пришедшая, пока агент писал, ответом не охвачена и остаётся
-        # открытой (`_late_lift` ниже).
-        upto = int(row['id']) if row.get('direction') == 'in' else 0
-        result = await send_message(profile, presence, uid, answer,
-                                    may_invite=True, since=row.get('created_at'),
-                                    by_agent=True, photo=photo, allow_near=near_ok,
-                                    answered_upto=upto)
-        if photo and result.get('no_media'):
-            gift = {**gift, 'raw': None, 'why': result.get('error') or 'медиа закрыто'}
-            result = await send_message(profile, presence, uid, answer,
-                                        may_invite=True, since=row.get('created_at'),
-                                        by_agent=True, allow_near=near_ok,
-                                        answered_upto=upto)
-        # ⚠⚠ **Текст ушёл, снимок сайт не принял** (LadaDate: `photo_error` у
-        # результата `http`-пути). Реплика не переотправляется — она принята; а
-        # подарок закрывается с причиной, и файл галереи **не** помечается
-        # отправленным: снимок обещан, но в чат не дошёл, и следующий круг вправе
-        # попробовать другой.
-        if photo and result['ok'] and result.get('photo_error'):
-            gift = {**gift, 'raw': None,
-                    'why': f"снимок не принят: {result['photo_error']}"}
-            await log_write(profile_id, 'info',
-                            f'{who}: текст ушёл, снимок не принят — {result["photo_error"]}')
-        # ⚠⚠ Доставку отмечаем **только у ушедшего**, и это вся суть правки.
-        # Сосед записал обмен внутри прогона — до того, как мы постучались к
-        # сайту. Не отметь мы её отдельно, агент увидел бы в истории реплику,
-        # которой собеседник не получал.
-        if result['ok'] and not result.get('offline'):
-            await rhapsody_api_chat_delivered(message_id)
-            # ⚠ Рядом, а не внутри двери к соседу: та про наши намерения знать
-            # не должна. Вопрос один — «реплика дошла», — и ответов на него
-            # два: отметка у соседа и открытие обещания у нас.
-            await chat_intention_delivered(message_id)
-            await _gift_close(profile, uid, gift)
-            sent += 1
-            await chat_reply_sent(int(ready['id']))
-            await log_write(profile_id, 'out', f'{me} → {who}: «{answer[:300]}»')
-            # ⚠ Интимное фото — **после** ушедшего ответа на его реплику и фоном:
-            # строка к снимку стоит вызова агента (`photo_intim.py`).
-            # Повод — **его** реплика (`upto`), а не «был ли вопрос»: ответ
-            # готовым черновиком вопроса в этом заходе не спрашивает вовсе.
-            if upto:
-                photo_intim_after_answer(profile, presence, agent_id, uid, name, language)
-            if upto and await _late_lift(profile_id, uid, upto):
-                await log_write(profile_id, 'info',
-                                f'{who}: написал, пока агент отвечал — отвечу '
-                                f'и на это')
-        elif result['ok']:
-            # ⚠⚠ Ушло **приглашением**: сайт принял, но текст ещё не у
-            # собеседника — он лежит в списке запросов и ждёт галочки. Отметку
-            # доставки здесь не ставим и обещаний не открываем: прочитанным
-            # это станет, когда он примет (`_invited_check`).
-            invited += 1
-            await chat_reply_invited(int(ready['id']))
-            await log_write(profile_id, 'info',
-                            f'{who}: чат закрыт — позвала приглашением')
-        elif result.get('offline'):
-            # Собеседник вышел из чата между проверкой и отправкой. Ошибкой это не
-            # считаем: он вернётся, и черновик уйдёт — теперь уже без нового
-            # вызова LLM.
-            offline += 1
-            await log_write(profile_id, 'info', f'{who}: нет в чате, отвечу когда вернётся')
-        elif result.get('skipped'):
-            # ⚠⚠ Её сторона ответила, пока агент сочинял: девушку ведёт и живой
-            # человек (решение владельца 19.11.2026 — двух ответов не бывать).
-            # Черновик закрывается с причиной и не повторяется; её реплика
-            # приедет импортом и станет последней — повода у пары больше нет.
-            await chat_reply_refused(int(ready['id']), result['error'])
-            # Её реплики — соседу сразу и доставленными, тем же ключом, что
-            # привезёт импорт: агент не должен ждать выдержки, чтобы узнать,
-            # что разговор уже продолжили за него.
-            for line in result.get('theirs') or []:
-                await chat_history_her_line(profile_id, uid, name, line['text'],
-                                            CHAT_PANEL_PREFIX + line['uid'],
-                                            line['when'])
-            await log_write(profile_id, 'info',
-                            f"{me} → {who}: не отправлено — {result['error']}")
-        elif result.get('duplicate'):
-            # ⚠⚠ Агент повторил уже сказанное (владелец 03.12.2026: «дубликаты
-            # не отправляем»). Черновик снимается, а не повторяется: следующий
-            # круг спросит агента заново, и ответ на его реплику всё равно уйдёт.
-            await chat_reply_drop(int(ready['id']))
-            # ⚠⚠ И спросит **сейчас**, а не через `ANSWER_RETRY_SEC`: отметка
-            # попытки стоит с момента вопроса, и «спрошу заново» значило пять
-            # минут тишины посреди живого разговора (Olena → Michał, 10.12.2026:
-            # ответы через 6:50 и 6:39). Попыток — `ANSWER_NEAR_TRIES`, дальше
-            # прежняя выдержка: точный дубль иначе крутил бы агента без конца.
-            if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
-                await _tried_lift(profile_id, uid, int(row['id']))
-                retry = True
-            await log_write(profile_id, 'info',
-                            f"{me} → {who}: не отправлено — {result['error']} "
-                            f"«{answer[:120]}», спрошу агента заново")
-            if retry:
-                await _rewrite_bridge(profile, presence, uid, name, row)
-        elif result.get('no_dialog'):
-            # ⚠⚠ **«Диалога с этим собеседником у анкеты нет» — отказ навсегда,
-            # а не до следующего круга.** У сайта-мессенджера (Luxee, сокет
-            # панели) реплика принимается только в уже существующий диалог, а
-            # открывает его мужчина сам: заводить его от имени девушки ответ не
-            # вправе — это холодное обращение. Значит до его первого слова ответ
-            # не уйдёт никак, а общий провал здесь означал бы «вернуть в пул и
-            # повторить кругом»: 09.12.2026 на проде круг принёс один и тот же
-            # черновик 532 раза за 11 часов, каждый раз дёргая панель.
-            #
-            # Черновик закрывается отказом (причина видна в «Доставке»), а повод
-            # отмечается молчанием: без отметки круг, не найдя черновика, стал бы
-            # спрашивать LLM про то же сообщение каждые `ANSWER_RETRY_SEC`.
-            #
-            # ⚠ Правило владельца «в чате мы не молчим, когда можем ответить» не
-            # нарушен: здесь отвечать не даёт сайт. Откроет диалог — его новая
-            # строка придёт свежим поводом, отметки на ней не будет, и ответим
-            # как обычно.
-            errors.append(f"{who}: {result['error']}")
-            await chat_reply_refused(int(ready['id']), result['error'])
-            await _silent_mark(profile_id, uid)
-            await log_write(profile_id, 'info',
-                            f'{me} → {who}: диалога нет — ждём, пока он откроет '
-                            f'диалог ({result["error"]})')
-            if uid in queued:
-                await _required_release(profile, presence, uid, 'диалога нет')
-        elif await block_deny(int(profile.get('site_id') or 0),
-                              f"{result['error']} {result.get('response') or ''}"):
-            # ⚠⚠ **«Он закрылся от неё» — навсегда, а не до следующего круга.**
-            # Прежде так разбирал отказ только инвайт: автоответ возвращал
-            # черновик в пул и стучался каждую минуту, а сброшенный черновик
-            # стоил бы нового вызова агента. Luxee отвечает так кодом 412 «User
-            # has blocked this profile» — замер 19.11.2026, Edwin Garber → Stela
-            # и Valentina; фраза — в настройке сайта `block_deny_mark`. Запрет уносит черновики пары, молчание закрывает
-            # повод: агента про эти реплики больше не спросят, а черновик
-            # уходит в `failed` — попытку видно в «Доставке».
-            errors.append(f"{who}: {result['error']}")
-            await block_add(int(profile.get('site_id') or 0), profile_id, uid, name,
-                            f"{result['error']} {result.get('response') or ''}".strip(),
-                            source='chat')
-            await chat_reply_refused(int(ready['id']), result['error'])
-            await _silent_mark(profile_id, uid)
-            await log_write(profile_id, 'fail',
-                            f"{me} → {who}: закрылся от анкеты — больше не пишем "
-                            f"({result['error']})")
-            if uid in queued:
-                await _required_release(profile, presence, uid, 'он закрылся от анкеты')
-        else:
-            errors.append(f"{who}: {result['error']}")
-            # ⚠ Черновик остаётся в пуле с причиной, а не хоронится: повод написать
-            # жив, и следующий круг повторит попытку тем же текстом.
-            await chat_reply_failed(int(ready['id']), result['error'])
-            # ⚠ Текст и при отказе: без него не видно, что именно не ушло, и
-            # нельзя решить — повторять или сообщение всё-таки дошло.
-            await log_write(
-                profile_id, 'fail',
-                f"Не ушло: {me} → {who} «{answer[:120]}» — {result['error']}")
+        turn = await _turn(run, row)
+        # Шаги по порядку; любой вправе остановить повод — тогда он ждёт следующего круга.
+        if await _written(turn) and await _reachable(turn) and await _shot_ready(turn):
+            await _carry(turn)
+            await _settle(turn)
 
     await log_write(
         profile_id, 'ok',
-        f'Ответы: спрошено {asked}, написано {drafted}, отправлено {sent}, '
-        f'промолчал {silent}, нет в чате {offline}'
-        + (f', приглашением {invited}' if invited else '')
-        + f', ошибок {len(errors)}')
+        f'Ответы: спрошено {run.asked}, написано {run.drafted}, отправлено {run.sent}, '
+        f'промолчал {run.silent}, нет в чате {run.offline}'
+        + (f', приглашением {run.invited}' if run.invited else '')
+        + f', ошибок {len(run.errors)}')
 
-    return {'asked': asked, 'sent': sent, 'silent': silent, 'offline': offline,
-            'invited': invited, 'retry': retry,
-            'drafted': drafted, 'errors': errors}
-
-
-# Вид письма — он же имя ветки у соседа. ⚠ Значения знает развилка
-# `transitions_before` шага «Ответ в чат»: разойдись они, письмо ушло бы веткой
-# чата и вышло репликой в двадцать слов.
-ANSWER_MAIL_WRITE = 'write'
-ANSWER_MAIL_REPLY = 'reply'
-
-# ── Длины письма здесь больше нет, и возвращать её сюда не надо ─────────────
-#
-# Жребий длины бросает **шаг «Жребий» у соседа** (`dating_talk`, позиция 6): он
-# отдаёт `dice_mail_length`, и три ветки письма читают его сами. Прежде длину
-# бросали мы и присылали переменной `mail_length` — вместе с приёмом инициативы,
-# который уехал туда же и раньше.
-#
-# ⚠⚠ **Закон, ради которого жребий вообще существует, остаётся в силе:** просить
-# модель «писать по-разному» бесполезно. Пока длину задавала вилка в промпте («от
-# одного абзаца до трёх»), из двенадцати писем прода девять вышли ровно в три
-# абзаца — у вилки верх читается как цель. Переехало **место** броска, а не
-# решение бросать.
-#
-# ⚠ Снятие стоило прода: объявление входящей сняли у соседа раньше, чем ушёл этот
-# код, и `/chat/ask` начал отвечать `400` на все четыре ветки `dating_talk` —
-# включая обычный ответ в чат, которому длина не нужна вовсе. Сторож
-# (`chat.py:_variables_allowed`) считает **имена** присланного, а не значения:
-# `mail_length: ''` для чата — такое же необъявленное имя, как и для письма.
+    return {'asked': run.asked, 'sent': run.sent, 'silent': run.silent, 'offline': run.offline,
+            'invited': run.invited, 'retry': run.retry,
+            'drafted': run.drafted, 'errors': run.errors}
 
 
-async def answer_mail_write(agent_id: int, profile: dict, uid: str,
-                            language: str, name: str = '') -> tuple[str, str, int]:
-    """Письмо избранному, который замолчал. Возвращает (текст, ошибка, номер).
-
-    Args:
-        agent_id: агент **писем** этого сайта (`fav_mail_<сайт>`). ⚠ Не агент
-            чата: workflow у них общий, а системный промпт разный — тот про
-            реплики, этот про письма.
-        profile: анкета девушки, от чьего имени письмо.
-        uid: собеседник на сайте.
-        language: язык письма — настройка сайта.
-        name: его имя, как его видит панель.
-
-    Returns:
-        tuple: текст, ошибка и номер обмена разговора. Номер кладётся в строку
-        пула и доживает до отправки: письмо уходит кругом через часы после
-        сочинения.
-
-    ## ⚠⚠ Почему письмо пишет workflow чата, а не свой
-
-    Избранный — человек, **с которым уже говорили**: звёздочку ставят тому, кто
-    отвечал. Прежний `dating_favorite_mail_write` не знал о нём ничего — ни
-    имени, ни разговора, ни фактов, — и промпт там прямо запрещал ссылаться на
-    прошлое. Живому человеку это читалось ровно так, как есть: женщина, с
-    которой он переписывался, пишет ему как незнакомому.
-
-    `dating_talk` видит переписку, ищет факты о нём, о ней и о договорённостях —
-    то есть пишет письмо тому, кого знает.
-
-    ## ⚠⚠ Цена размена названа прямо
-
-    Было: **один** вызов на заход, шаблон раскладывался по парам подстановкой
-    имени. Стало: вызов **на каждое письмо**, и каждый дороже — `dating_talk`
-    обращается к модели до четырёх раз плюс подпрогоны фактов.
-
-    Десять писем за заход — сорок-шестьдесят вызовов вместо одного. Это и есть
-    плата за письмо, которое не выглядит рассылкой; дешевле её не бывает:
-    персональное письмо нельзя написать, не прочитав переписку.
-
-    ⚠ **Отбор и пределы стоят до этого вызова** (`favorite_mail.py`): каждое
-    письмо дорого, и платить за него ради того, чтобы выбросить, незачем.
-    """
-    return await _agent_ask(
-        int(agent_id), '', str(language or ''), profile,
-        uid=str(uid), name=str(name or ''),
-        # ⚠⚠ **Письмо, а не инициатива.** У той свой смысл — «собеседник
-        # молчит, пишем первыми **репликой в чат**», и попади письмо в её ветку,
-        # оно получило бы «до 25 слов, как в мессенджере».
-        mail=ANSWER_MAIL_WRITE,
-        # ⚠ Молчать нельзя — `answer_anyway` у `_agent_ask` всегда '1'.
-        )
+# ── Шаги одного повода ───────────────────────────────────────────────────────
 
 
-async def answer_photo_intim_line(agent_id: int, profile: dict, uid: str,
-                                  language: str, name: str = '') -> tuple[str, str, int]:
-    """Строка к интимному фото в чате — веткой «Инициатива». (текст, ошибка, номер).
+async def _turn(run: DatingAnswerRun, row: dict) -> DatingAnswerTurn:
+    """Кому отвечаем: номер и имя собеседника."""
+    uid = str(row['sender_uid'])
+    # Имя **с номером**: имена собеседников повторяются десятками («три Natalia
+    # в списке — обычное дело»), и по одному имени в журнале не понять, с кем
+    # разговор.
+    # ⚠⚠⚠ Имя спрашиваем **у карточки**, а реплику берём запасным путём:
+    # `sender_name` приходит пустым почти всегда (42110 входящих из 42520 на
+    # проде 01.11.2026), а карточка знает имя у **всех** собеседников. Пока
+    # имя бралось отсюда, слепли трое разом: ключ собеседника у соседа
+    # вырождался в `207556_207556` и расщеплял разговор надвое, сторож чужих
+    # имён не узнавал настоящего адресата, а журнал писал `#207556`.
+    name = await companion_name_known(run.profile.get('site_id'), uid,
+                                      row['sender_name'])
+    who = f'{name} {uid}' if name else f'#{uid}'
 
-    Владелец 15.12.2026: «текст можно получать по линии инициатива из чата».
-    Ветка та же, что у инициативы, а флаг `photo_intim_due` меняет ход на
-    «спроси, нравлюсь ли я тебе на этом фото» (шаг 735 у соседа). Вопрос пуст по
-    той же причине, что у инициативы: он ничего не говорил — пишет она.
-    """
-    return await _agent_ask(int(agent_id), '', str(language or ''), profile,
-                            uid=str(uid), name=str(name or ''),
-                            initiative=True, photo_intim=True)
-
-
-async def answer_mail_reply(agent_id: int, profile: dict, uid: str,
-                            language: str, name: str = '',
-                            letter: str = '') -> tuple[str, str, int]:
-    """Ответ на пришедшее письмо. Возвращает (текст, ошибка, номер обмена).
-
-    Args:
-        agent_id: агент **ответов** этого сайта (`mail_reply_<сайт>`). ⚠ Свой, а
-            не тот, что пишет первым: workflow общий, промпты разные — там
-            «заговори», здесь «ответь».
-        profile: анкета девушки, от чьего имени ответ.
-        uid: собеседник на сайте.
-        language: язык ответа — настройка сайта.
-        name: его имя, как его видит панель.
-        letter: **его письмо текстом** — оно едет агенту вопросом. С 24.10.2026
-            это не только «что он сказал», но и различие двух почтовых дорог:
-            у соседа `mail_kind` стал внутренней переменной, и шаг «Переменные»
-            вычисляет ветку по непустому `prompt_user`. Пустой вопрос значит
-            письмо молчащему — а туда так зовут иначе (`answer_mail_write`).
-
-    Returns:
-        tuple: текст, ошибка и номер обмена разговора. Номер кладётся в строку
-        пула и доживает до отправки: письмо уходит кругом через часы после
-        сочинения.
-
-    ## ⚠⚠ Зачем переписан: письмо и чат были разными людьми
-
-    Прежде ответы писал свой workflow (`dating_mail_reply`), и переписку он
-    получал **своим** запросом — из трёх таблиц, не зная про письма избранным
-    вовсе. Чата же он не видел ни строкой: человек, с которым девушка вчера
-    переболтала весь вечер в чате, получал ответ от той, кто про этот вечер не
-    помнит.
-
-    Теперь ответ идёт общим `dating_talk`, и агенту доезжают **обе** истории —
-    чат и письма, — но собирает их сам сосед из `companion_session`. Отличается
-    только системный промпт агента: у `fav_mail_*` он про «напиши первой», у
-    этого — про «ответь на письмо».
-
-    ⚠⚠ **Само письмо едет вопросом** — с 24.10.2026. Прежде вопрос был пуст и
-    письмо приходило только последней строкой ленты; но `prompt_user` значит
-    «что сказал собеседник», а его письмо — ровно это, и по непустому вопросу
-    ветку теперь вычисляет сам сосед (пустой значит письмо молчащему). Дубль
-    «конец ленты + он пишет» терпим: чат-канал возит тот же разговор двумя
-    местами всегда.
-    """
-    return await _agent_ask(
-        int(agent_id), str(letter or ''), str(language or ''), profile,
-        uid=str(uid), name=str(name or ''),
-        # ⚠ Своя ветка у соседа: «отвечай на то, что он написал», а не
-        # «заговори первой».
-        mail=ANSWER_MAIL_REPLY,
-        # ⚠ Молчать нельзя — `answer_anyway` у `_agent_ask` всегда '1'.
-        )
+    return DatingAnswerTurn(run, row, uid, name, who)
 
 
-async def answer_quick_choose(profile: dict, presence: dict, agent: int, uid: str,
-                              question: str, options: list) -> int:
-    """Какой из готовых быстрых ответов подходит к его реплике — номер или 0.
+async def _written(turn: DatingAnswerTurn) -> bool:
+    """Есть ли текст ответа: готовый черновик либо новый вопрос агенту."""
+    run, row, uid, name, who = turn.run, turn.row, turn.uid, turn.name, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
 
-    Агент опаздывает к сроку сайта, и паузу закрывает готовая строка из пула
-    (`chat_quick_pick.py`). Выбирает её **тот же агент тем же `dating_talk`**,
-    только веткой «быстрый ответ»: непустой `quick_options` уводит прогон сразу
-    после загрузки истории в шаг, отвечающий одним токеном — номер или `none`
-    (грамматикой, как «Тема исчерпана?»). Анализа, тем, судьи и записи обмена
-    в этой ветке нет: она за секунды, и в историю сама ничего не кладёт —
-    ушедшую строку докладывает отправка.
-
-    Args:
-        profile, presence: анкета и описание её сайта.
-        agent: номер агента анкеты.
-        uid: собеседник.
-        question: его реплика — тем же вопросом, что у ответа.
-        options: кандидаты, по порядку; номер ответа — с единицы.
-
-    Returns:
-        int: номер подходящего (1…len) или 0 — не подходит ни один, сбой, мусор.
-        ⚠ Ноль значит «не слать»: строка невпопад хуже опоздания.
-    """
-    from src.dating.agent import agent_vars
-
-    card = profile.get('profile')
-    if isinstance(card, str):
-        try:
-            card = json.loads(card or '{}')
-        except ValueError:
-            card = {}
-
-    numbered = '\n'.join(f'{at}. {one}' for at, one in enumerate(options, 1))
-    try:
-        got = await rhapsody_api_chat_talk(
-            int(agent), str(question or ''),
-            variables={'user_language': str(presence.get('answer_language')
-                                            or ANSWER_LANGUAGE),
-                       **await companion_vars_known(profile.get('site_id'), uid, ''),
-                       'quick_options': numbered,
-                       **agent_vars(profile, card or {})})
-    except RhapsodyError as e:
-        logger_info(f'[dating] выбор быстрого ответа #{profile.get("id")} → {uid}: {e}')
-
-        return 0
-
-    text = str(got.get('text') or '').strip()
-    number = int(text) if text.isdigit() else 0
-
-    return number if 1 <= number <= len(options) else 0
-
-
-# ── Долей жребия здесь больше нет, и возвращать их сюда не надо ─────────────
-#
-# Три доли — имя в письме, вопрос в конце, рассказ о себе — ехали отсюда
-# переменными `dice_mail_name_percent`, `dice_mail_question_percent`,
-# `dice_mail_story_percent`, а их значения крутились настройками сайта
-# (`favorite_mail_*_percent`). 22.10.2026 они **целиком переехали к соседу**:
-# доли стоят числами в описании шага «Жребий» (`dating_talk`), настройки сняты с
-# реестра, объявления входящих — с workflow.
-#
-# ⚠⚠ Довод прежнего разделения («сколько писем с именем — дело сайта») не
-# подтвердился ни разу: ни один из трёх живых сайтов эти ручки не крутил, и на
-# проде все три стояли умолчаниями. Цена же была постоянной — грань разнообразия
-# стоила четырёх мест (реестр, код панели, объявление переменной, промпт), и
-# расходиться они могли молча. Теперь доля лежит там же, где варианты, которые
-# она делит.
-#
-# ⚠⚠ Умолчания переехали **числами**, а не заново придуманными: 10, 25 и 40 —
-# ровно то, что панель слала с прода, где настройки не задавал никто.
-#
-# ⚠ Снятие стоит прода при обратном порядке: сторож соседа
-# (`chat.py:_variables_allowed`) считает **имена** присланного, и любое
-# необъявленное роняет `/chat/ask` целиком — все четыре ветки `dating_talk`,
-# включая обычный ответ в чат. Сперва эта правка, потом объявления у соседа.
-
-
-async def _agent_ask(agent_id: int, question: str, language: str,
-                     profile: dict,
-                     uid: str = '',
-                     # ⚠ Флаг, а не приём. Прежде сюда клали текст приёма
-                     # («пошути коротко») — жребий бросала панель; теперь его
-                     # бросает шаг «Жребий» у соседа, и отсюда нужен один ответ:
-                     # заговорить первой или отвечать на сказанное.
-                     name: str = '', initiative: bool = False,
-                     mail: str = '', photo_intim: bool = False) -> tuple[str, str, int]:
-    """Спрашивает агента в RhapsodyAi. Возвращает (ответ, ошибка, номер обмена).
-
-    Пустой ответ ошибкой не считается — он значим сам по себе и разбирается выше:
-    агент может намеренно промолчать.
-
-    Returns:
-        tuple: ответ, ошибка и **номер обмена разговора** у соседа. Номер нужен,
-        чтобы отметить доставку, когда реплика вправду уйдёт: сосед пишет обмен
-        внутри прогона, то есть до отправки. Ноль — агент промолчал.
-
-    ⚠ **Историю берём здесь, а не у вызывающего.** Звали три места — чат,
-    инициатива, письмо, — и каждое спрашивало её само перед вызовом. Каналов
-    стало два, и три копии «спроси историю» разошлись бы на первой правке: одно
-    место отдавало бы обе, другое по-прежнему чат. Вопрос «что агент знает о
-    человеке» принадлежит этой точке.
-
-    ⚠ **Кто говорит — задаётся переменными вызова, а не агентом.** Отвечает один
-    универсальный агент на все анкеты (`agent.py`), и без `girl_name` он
-    назовётся значением по умолчанию, а без `girl_id` сложит факты всех девушек в
-    один документ. Наши переменные в сборке у соседа идут последними и перекрывают
-    его собственные.
-
-    Ходим служебным токеном, а не заголовками того, кто нажал кнопку: в RhapsodyAi
-    пользователей этого проекта нет, и представляться там надо своей учёткой.
-    """
-    from src.dating.agent import agent_bio, agent_vars
-    from src.dating.companion_bio import companion_bio_text
-
-    card = profile.get('profile')
-    if isinstance(card, str):
-        try:
-            card = json.loads(card or '{}')
-        except ValueError:
-            card = {}
-
-    try:
-        got = await rhapsody_api_chat_talk(
-            agent_id, question,
-            variables={'user_language': language,
-                       # ⚠⚠ **Историю разговора отсюда больше не шлём.** Обе
-                       # ленты — чат и письма — собирает сам сосед двумя шагами
-                       # workflow из `companion_session`
-                       # (`…_wf_talk_companion_session`), и туда же он кладёт
-                       # каждый обмен. Дом у разговора один.
-                       #
-                       # Прежде ленту считали здесь из пяти своих таблиц и
-                       # присылали готовым текстом. Пока она жила у нас, у соседа
-                       # разговор оседал слепками — в `variables_start` каждого
-                       # прогона и внутри собранных промптов, — и выбрать его по
-                       # паре, времени или каналу было нельзя.
-                       #
-                       # ⚠⚠ Своего кода истории у панели больше нет:
-                       # `talk_history.py` был единственным её читателем и удалён.
-                       # Заводить второй не надо — он считал бы ленту из наших
-                       # пяти таблиц, то есть из второго дома.
-                       #
-                       # ⚠⚠ Троица `companion_*` едет **в `variables`**
-                       # (`companion_card.companion_vars_known`, ниже): с правкой
-                       # `remove_companion` сосед перестал подставлять её из
-                       # запроса — что не прислали, то стало пустым default.
-                       # Номер нужен шагу «Переменные»: из
-                       # `%companion_id%_%companion_name%` он клеит ключ фактов.
-                       # ⚠⚠⚠ Имя берётся **из карточки**, а не из реплики: пустое
-                       # вырождало ключ в `207556_207556` и расщепляло разговор
-                       # надвое — сосед заводил вторую пару, и агент продолжал,
-                       # не видя половины сказанного.
-                       # ⚠⚠ **Анкета собеседника — на случай, когда фактов о нём
-                       # ещё нет.** Факты извлекает из переписки отдельный
-                       # workflow, и в начале разговора извлекать нечего: агент
-                       # писал человеку, не зная о нём ничего, хотя карточка у
-                       # нас лежит. Промпт подставляет её **вместо** фактов, а не
-                       # вместе с ними (`wf_dating_talk_companion_bio`): два
-                       # источника об одном человеке расходятся, и модель взяла бы
-                       # тот, что удобнее фразе.
-                       'companion_bio': await companion_bio_text(
-                           profile.get('site_id'), uid),
-                       # ⚠⚠ **И её собственная анкета — на тот же случай.**
-                       # Факты о девушке придумывает `girl_fact_invent` и копит
-                       # от разговора к разговору; у новой анкеты их нет вовсе, и
-                       # она отвечала бы, не зная о себе ничего. Промпт берёт
-                       # анкету, **только если** не нашлось ни одним из двух
-                       # поисков (`wf_dating_talk_girl_bio`).
-                       #
-                       # ⚠ Тот же `agent_bio`, что кладёт биографию при заведении
-                       # агента: один сборщик на оба случая — иначе агент знал бы
-                       # о себе одно, а отвечал по другому.
-                       'girl_bio': agent_bio(card or {}),
-                       # ⚠⚠ Кто именно пишет. Что не прислано — то пустой
-                       # default, и факты леглись бы в общий документ безымянно
-                       # (`companion_ref.py`).
-                       **await companion_vars_known(profile.get('site_id'),
-                                                    uid, name),
-                       # ⚠⚠⚠ **Всегда '1', выбора нет** (владелец 09.12.2026: «у
-                       # нас не может быть ситуации, когда мы не отвечаем
-                       # собеседнику в чате»). Переменная закрывает судье у
-                       # соседа путь молчания (`wf_dating_talk_answer_anyway`);
-                       # прежде она была '1' только в первых
-                       # `chat_answer_anyway_first` ответах пары, дальше судья
-                       # молчал — и панель LadaDate считала каждое такое
-                       # молчание пропущенным чатом. Довода `anyway` больше нет:
-                       # вернуть его значит вернуть молчание. Сторож —
-                       # `tests/test_answer_never_silent.py`.
-                       # ⚠ Строкой: у соседа `%if%` читает '1'/'0', а не bool.
-                       'answer_anyway': ANSWER_ANYWAY,
-                       # ⚠⚠ Инициатива: шаг сочинения меняет задачу с
-                       # «ответь» на «заговори» (`wf_dating_talk_initiative`).
-                       #
-                       # ⚠ Шлём **только повод**, а не приём. Приём («пошути»,
-                       # «подколи», «расскажи историю») бросает жребий у соседа,
-                       # шаг «Жребий» (`…_wf_talk_dice_common.sql`): двенадцать
-                       # приёмов с весами переехали туда слово в слово. Здесь
-                       # они лежали лишней копией договора — и разошлись бы с
-                       # промптом на первой же правке.
-                       'make_initiative': '1' if initiative else '0',
-                       # ⚠⚠ Фото-подарок: **можно ли** — решаем мы фактами
-                       # (`photo_gift.py`), **хочется ли** (30%) — жребий соседа.
-                       # Только в обычном ответе в чат: инициатива и письма
-                       # снимок не несут.
-                       'photo_gift_due': '1' if (not initiative and not mail
-                                                 and await photo_gift_due(
-                                                     profile, await site_presence(
-                                                         int(profile.get('site_id') or 0)),
-                                                     uid))
-                       else '0',
-                       # ⚠⚠ Интимное фото к инициативе (`photo_intim.py`): ветка
-                       # «Инициатива» пишет строку **про снимок** («нравлюсь
-                       # тебе здесь?»), судья её не отвергает за откровенность.
-                       # Объявлено у соседа входом 16.12.2026 — без объявления
-                       # присылка отвечала бы `400` на весь прогон.
-                       'photo_intim_due': '1' if (photo_intim and initiative) else '0',
-                       # ⚠⚠ Письмо, а не реплика. Строкой '1'/'0' — по тому же
-                       # доводу, что у соседних флагов.
-                       'mail_mode': '1' if mail else '0',
-                       # ⚠⚠ **Какое именно письмо — отсюда больше не шлём.** С
-                       # 24.10.2026 `mail_kind` — внутренняя переменная соседа
-                       # (`type='workflow'`): шаг «Переменные» вычисляет ветку
-                       # сам по наличию `prompt_user` — непустой вопрос значит
-                       # ответ на письмо, пустой значит письмо молчащему. По
-                       # той же причине ответ на письмо везёт его текст **вопросом**
-                       # (`answer_mail_reply`), а письмо молчащему едет с пустым.
-                       # Прислать имя сюда теперь — поймать `400` на весь
-                       # заход: `_variables_allowed` пропускает лишь `input`,
-                       # та же грабля, что стоила 91 отказа при снятии долей.
-                       #
-                       # ⚠ Ветку выбирает переход **до** вызова модели, а не
-                       # `%if%` внутри промпта: три задания в одном шаге текли
-                       # друг в друга — инициатива получала два блока формата
-                       # ответа и три JSON-примера.
-                       # ⚠ Ни длины письма, ни долей имени, вопроса и рассказа
-                       # здесь нет: и варианты, и доли между ними живут у шага
-                       # «Жребий» соседа, см. оговорку выше.
-                       **agent_vars(profile, card or {})})
-    except RhapsodyError as e:
-        return '', str(e), 0, {}
-
-    # ⚠⚠ **Намерения прогона — одной точкой на все каналы.** Сюда приходят чат,
-    # инициатива, письмо первым и ответ на письмо; отдай мы `intentions` наверх
-    # четвёртым значением, правило «запиши намерения» встало бы тремя копиями —
-    # ровно грабля `delivered_at`, где дорог оказалось пять и четвёртую забыли.
+    # ⚠⚠ **Черновик уже есть — значит текст написан, и платить снова не за
+    # что.** В этом вся затея: собеседник появился, а ответ ему уже лежит.
+    # Прежде он ждал ещё круг и десяток секунд на LLM.
     #
-    # ⚠⚠⚠ Строка заводится **ждущей** (`waiting`), а не открытой: обещание
-    # даётся в реплике, и пока та не ушла, его не существует. Открывает её
-    # доставка — `chat_intention_delivered` рядом с каждым
-    # `rhapsody_api_chat_delivered`.
+    # Спрашиваем **по поводу** (`row['id']`), а не по паре: написал он снова —
+    # повод другой, черновика по нему нет, и мы сочиним свежий ответ, а не
+    # отправим заготовленный на позавчерашнее.
+    ready = await chat_reply_waiting(profile_id, int(row['id']))
+    # ⚠⚠ Умолчание — защита от **прошлой** строки цикла (это обычная
+    # переменная функции, а не цикла): без него переменная осталась бы от
+    # предыдущего собеседника и отметила бы доставку чужим номером обмена.
     #
-    # Прежде она ложилась открытой — по ответу прогона, до отправки, — и это
-    # вскрылось живьём 31.10.2026: инициатива Olga → Benoit не ушла (сайт
-    # ответил `IsSuccess:false`), а намерение «пришлю фото письмом» встало в
-    # пул. Круг собрал бы письмо со снимком человеку, который обещания не
-    # слышал.
-    #
-    # ⚠⚠ Отказ записи ответ **не роняет**. Реплика к этому мигу сочинена и
-    # сейчас уйдёт человеку; уронить её из-за ненаписавшейся отметки значит
-    # отменить дорогую работу ради дешёвой. Тот же довод, по которому молчит
-    # `rhapsody_api_chat_delivered`.
-    try:
-        await chat_intention_put(int(profile.get('id') or 0),
-                                 int(profile.get('site_id') or 0),
-                                 uid, got.get('intentions') or [],
-                                 int(got.get('message_id') or 0))
-    except Exception as e:
-        logger_info(f'[dating] намерения прогона не записались: {e}')
+    # Готовый черновик берёт номер из строки пула — туда его положил
+    # предыдущий заход, когда спрашивал агента (`chat_reply_put`,
+    # `talk_message_id`). Второй раз агента не спрашиваем, и другого
+    # источника у номера нет. Пусто в столбце (строка родилась до этой
+    # правки либо агент тогда промолчал) — остаётся умолчание, и отметка
+    # уйдёт в холостой ход `rhapsody_api_chat_delivered(0)`.
+    message_id = int(ready.get('talk_message_id') or 0) if ready else 0
 
-    # ⚠⚠ **Решения прогона едут четвёртым полем**, а не записываются тут же.
-    # Их читают пулы писем (прикладывать ли снимок), и дверь про галерею знать
-    # не должна: её дело — спросить агента и отдать сказанное целиком.
+    if not ready:
+        # ⚠⚠ **Вопрос — это слова собеседника, и только они.** Промпт у
+        # соседа так и объявляет: «=== %companion_title% пишет ===
+        # %prompt_user%». Клади мы туда задание («Продолжи разговор…»),
+        # модель прочла бы нашу инструкцию как сказанное человеком, а шаг
+        # записи положил бы её в переписку от его имени.
+        #
+        # Пусто — законный исход: последним говорили мы, он молчит.
+        #
+        # ⚠⚠⚠ **Берём ВЕСЬ хвост неотвеченного, а не одну последнюю
+        # реплику.** Повод («последняя реплика диалога») — это про то, кому
+        # писать; что именно он сказал — другой вопрос, и ответ на него
+        # шире одной строки.
+        #
+        # Цена прежнего поведения измерена на проде: собеседник пишет
+        # очередями, и `_answered_mark` закрывает **все** его реплики разом,
+        # хотя агент видел только последнюю. Diana ↔ Mike, 27.09:
+        #
+        #     07:07 in  mmmmmm
+        #     07:07 in  good and you??? how was your coffee???
+        #     07:08 in  how did you sleep???      ← только это видел агент
+        #     07:09 out coffee was perfect…
+        #
+        # Два вопроса из трёх не дошли ни до модели, ни в переписку — и
+        # больше не дойдут никогда: строки помечены отвеченными. Таких пар
+        # на установке восемь, в одной накопилось семнадцать реплик.
+        question = await _waiting_tail(profile_id, uid, row)
+
+        # ⚠ Молчит — значит заговариваем первыми, и сказать об этом надо
+        # **флагом**, а не текстом вопроса. Флаг уводит заход веткой
+        # «Инициатива», у которой задание «заговори» написано в промпте;
+        # прежде ветку выбирал текст, и потому он был обязателен.
+        first = not question
+
+        # ⚠⚠ Сказанное оператором в панели до его реплики — соседу **до**
+        # вопроса: иначе оно ждёт выдержку `chat_history_said` (10 минут),
+        # и агент отвечает, не видя, на что тот отвечал (Luxee 65 ↔ 3146537,
+        # 15.12.2026: «Idk i dont think so» → «what am I not thinking so
+        # about?»).
+        if question and row.get('created_at'):
+            await chat_history_said_before(profile_id, uid, row['created_at'])
+
+        # Попытку отмечаем до вопроса, а не после: прогон длится минуты, и
+        # круг успел бы начаться заново, спросив агента о том же во второй раз.
+        await _tried_mark(profile_id, uid)
+        if row.get('direction') == 'out':
+            await _tried_row(int(row['id']))
+
+        # ⚠ Историю разговора спрашивать тут не нужно: обе — чат и письма —
+        # берёт сам `_agent_ask`. Прежде её добывали три места перед вызовом,
+        # и с появлением второго канала они разошлись бы.
+        # ⚠ Чату решения прогона не нужны: снимок прикладывают к
+        # **письму**, а реплика в чат вложений не носит вовсе.
+        answer, error, message_id, _ = await _agent_ask(
+            run.agent_id, question, run.language, profile,
+            uid=uid, name=name,
+            initiative=first)
+        run.asked += 1
+        if error:
+            run.errors.append(f'{who}: {error}')
+            await log_write(profile_id, 'fail',
+                            f'Агент не ответил для {who}: {error}')
+            return False
+
+        if not answer and question:
+            # ⚠⚠⚠ **На его реплику пустой ответ — сбой, а не молчание**
+            # (владелец 09.12.2026: пропускать чаты нельзя). `answer_anyway`
+            # всегда '1', судье путь молчания закрыт, и пустота значит, что
+            # прогон не довёл дело. Отметку молчания **не ставим**: она
+            # закрыла бы реплику навсегда. Повод остаётся в работе, и круг
+            # спросит агента снова после выдержки попытки (`_tried_mark`).
+            run.errors.append(f'{who}: агент вернул пустой ответ')
+            await log_write(profile_id, 'fail',
+                            f'{me} → {who}: агент вернул пустой ответ — '
+                            f'спрошу снова')
+            return False
+
+        if not answer:
+            # ⚠ Пусто бывает только у ветки «Инициатива» (вопроса нет):
+            # заговорить первыми — не ответить, и тут молчание законно.
+            #
+            # ⚠ **Молчание — решение, и его надо запомнить.**
+            #
+            # Прежде ставилась только отметка попытки, а `is_answered`
+            # оставался нулём: значок «нужен ответ» мигал вечно, а круг
+            # спрашивал агента снова каждые пять минут — тот снова молчал, и
+            # молчание стоило денег на LLM в цикле.
+            #
+            # `is_answered` для этого не годится: он означает «мы отправили
+            # ответ», и диалог выглядел бы закрытым без единого нашего слова.
+            # Поэтому своя метка — она же и время, для показа в переписке.
+            run.silent += 1
+            await _silent_mark(profile_id, uid)
+            await log_write(profile_id, 'info',
+                            f'{me} → {who}: агент решил не отвечать')
+            if uid in run.queued:
+                await _required_release(profile, presence, uid, 'агент промолчал')
+            return False
+
+        # ⚠⚠ **Сторож чужого имени, и стоит он до укладки в пул.**
+        #
+        # Беда, ради которой он заведён, была тихой: ответ грамотный, к месту,
+        # по-английски — и с обращением «ok vadim» к человеку по имени Gerard.
+        # Ни код ответа, ни журнал о ней не сказали; заметил её человек,
+        # прочитав текст. Имя приходило из справочника соседа, потому что
+        # своего мы не передавали.
+        #
+        # Передача имени дыру закрыла, но следующая правка промптов или
+        # справочника на той стороне откроет её снова — и узнаем мы тем же
+        # способом, случайно. Поэтому текст с чужим именем не уходит вовсе:
+        # лучше промолчать, чем написать живому человеку не его именем.
+        alien = companion_ref_foreign(answer, companion_title(name, uid))
+        if alien:
+            run.errors.append(f'{who}: в ответе чужое имя «{alien}»')
+            await log_write(
+                profile_id, 'fail',
+                f'Не отправлено {me} → {who}: в ответе чужое имя «{alien}» — '
+                f'«{answer[:120]}»')
+            return False
+
+        reply_id = await chat_reply_put(int(profile.get('site_id') or 0),
+                                        profile_id, int(row['id']), uid,
+                                        name, answer, message_id)
+        run.drafted += 1
+        ready = {'id': reply_id, 'body': answer}
+
+    turn.ready, turn.message_id = ready, message_id
+    turn.answer = str(ready['body'])
+
+    return True
+
+
+async def _reachable(turn: DatingAnswerTurn) -> bool:
+    """Застанет ли реплика собеседника прямо сейчас."""
+    run, uid = turn.run, turn.uid
+    profile, presence = run.profile, run.presence
+    profile_id = run.profile_id
+
+    # ⚠ **Отправляем только тому, кто в сети.** Сайт либо отклонит сообщение,
+    # либо примет его в пустоту, а повод написать никуда не денется: черновик
+    # лежит и уйдёт, как только человек вернётся.
     #
-    # ⚠ Кортеж из четырёх, а не словарь: вызывающих четверо, и все разбирают
-    # его распаковкой. Словарь потребовал бы править каждого ради формы, а не
-    # ради дела.
-    return (got['text'], '', int(got.get('message_id') or 0),
-            got.get('extra') or {})
+    # Проверка стоит **после** сочинения, а не до, и это перемена: прежде
+    # офлайн означал «даже не спрашиваем агента». Текст теперь готовится
+    # заранее — ради этого всё и делалось.
+    #
+    # ⚠⚠⚠ Спрашиваем **`online_sure`**, а не `online_check`: здесь незнание
+    # значит «не шлём». Мягкое правило соседней двери («не знаем — не
+    # мешаем») написано для писем, а реплике в чат оно стоило вечного
+    # стука: 08.11.2026 собеседник закрыл анкету сразу после первой
+    # реплики, ленты «Все онлайн» у сайта в те часы не было, и круг
+    # постучался к нему **199 раз за четыре часа**, получая «нет открытого
+    # чата». Закрытая анкета не вернётся, и конца у этого не было бы.
+    #
+    # ⚠ Сайт-мессенджер (Luxee) — исключение: реплика ждёт его в диалоге,
+    # а лента «Все онлайн» знает только сидящих сейчас (`reaches_offline`).
+    #
+    # ⚠⚠ Третья проверка — его собственная свежая реплика
+    # (`online_wrote_recently`, довод и срок — у `ONLINE_WROTE_SEC`). Та же
+    # проверка стоит и в самой отправке (`send.py`): одна без другой не
+    # работает — 09.12.2026 первая дверь открылась, а вторая закрыла.
+    if not site_registry_chat(presence).reaches_offline() \
+            and not online_sure(int(profile.get('site_id') or 0), uid) \
+            and not await online_wrote_recently(profile_id, uid):
+        # ⚠ В журнал — молча. Повод тот же, текст тот же, круг ходит раз в
+        # минуту: за ночь это тысяча одинаковых строк, в которых утонуло бы
+        # всё остальное. Ждущий черновик и так виден в разговоре.
+        run.offline += 1
+        return False
+
+    return True
+
+
+async def _shot_ready(turn: DatingAnswerTurn) -> bool:
+    """Снимок к ответу: взять подарок и проверить, что его ещё примут."""
+    run, row, uid, name, who = turn.run, turn.row, turn.uid, turn.name, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
+
+    # ⚠⚠ Фото-подарок едет **с этим же ответом**, одним сообщением: прогон
+    # пометил `she_just_send_photo`, и снимок — подпись к его строке о
+    # снимке (`photo_gift.py`). Медиа закрыто — уходит один текст.
+    gift = await _gift(profile, turn.message_id, uid)
+    # ⚠ `'file'` в фото — из него драйвер строит превью `message.media`
+    # (`_http_photo_media`): тот же ключ, что у пути обещанного снимка
+    # (`intention_do.intention_chat_send`), форма одна на все три двери.
+    photo = ({'raw': gift['raw'], 'kind': gift['kind'],
+              'about': (gift.get('file') or {}).get('description') or '',
+              'file': gift.get('file') or {}}
+             if gift.get('raw') else None)
+    near_ok = _near_tries(int(row['id'])) >= ANSWER_NEAR_TRIES
+    # ⚠⚠ **Снимки могли закрыться, пока агент писал.** Подарок решается при
+    # вопросе агенту, а ответ сочиняется минуту; у LadaDate снимок берут
+    # только в платной сессии, и та за минуту гаснет: текст «как я на этом
+    # фото?» уходил без фото (за 07–11.12.2026 одиннадцать раз из
+    # восемнадцати; Olena → Michał, 11.12 23:08). Перед отправкой — свежий
+    # вопрос сайту; закрыто — ответ снимается и агент пишет заново **сразу**
+    # (память «закрыто» уже легла — подарка в новом вопросе не будет).
+    # Попытки — общим счётом с почти повтором; кончились — уходит текст.
+    if photo and not await photo_gift_open(site_registry_chat(presence),
+                                           int(profile.get('site_id') or 0),
+                                           presence, profile, uid, fresh=True):
+        if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
+            await chat_reply_drop(int(turn.ready['id']))
+            await _gift_close(profile, uid,
+                              {**gift, 'raw': None,
+                               'why': 'снимки закрылись, пока агент писал — '
+                                      'ответ переписан'})
+            await _tried_lift(profile_id, uid, int(row['id']))
+            run.retry = True
+            await log_write(profile_id, 'info',
+                            f'{me} → {who}: снимки закрылись, пока агент писал — '
+                            f'спрошу агента заново без снимка')
+            await _rewrite_bridge(profile, presence, uid, name, row)
+            return False
+        photo = None
+        gift = {**gift, 'raw': None, 'why': 'снимки закрылись, пока агент писал'}
+
+    turn.gift, turn.photo, turn.near_ok = gift, photo, near_ok
+
+    return True
+
+
+async def _carry(turn: DatingAnswerTurn) -> None:
+    """Отправить ответ сайту, со снимком или без."""
+    run, row, uid, who = turn.run, turn.row, turn.uid, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id = run.profile_id
+    gift, photo, near_ok = turn.gift, turn.photo, turn.near_ok
+
+    # ⚠⚠ Граница отметки «отвечено» — сам повод (`answered_upto`): его
+    # реплика, пришедшая, пока агент писал, ответом не охвачена и остаётся
+    # открытой (`_late_lift` ниже).
+    upto = int(row['id']) if row.get('direction') == 'in' else 0
+    # ⚠⚠⚠ **`may_invite=True`, и прежде его тут намеренно не было.**
+    #
+    # Довод был такой: ответ отвечает на свежую реплику, то есть на живой
+    # разговор; закрылся тот между его словами и нашими — человек ушёл, и
+    # ответ дождётся возвращения. Довод оказался неверен, и цена измерена:
+    # у Step2Love чат живёт, пока собеседник сидит в окне, а ответ готов
+    # через десятки секунд (замер 09.11.2026: реплика 19:49:17, ответ
+    # 19:50:32 — и уже некуда). Дождаться нечего: пара Vironika → Lance
+    # дала 56 попыток за час, накануне другая — 249 за сутки.
+    #
+    # Выбор не между «репликой» и «стуком в список запросов», а между
+    # «стуком» и «ничем»: при закрытом разговоре строки в ленте не будет
+    # вовсе. Тот же вывод, к которому раньше пришла инициатива.
+    result = await send_message(profile, presence, uid, turn.answer,
+                                may_invite=True, since=row.get('created_at'),
+                                by_agent=True, photo=photo, allow_near=near_ok,
+                                answered_upto=upto)
+    if photo and result.get('no_media'):
+        gift = {**gift, 'raw': None, 'why': result.get('error') or 'медиа закрыто'}
+        result = await send_message(profile, presence, uid, turn.answer,
+                                    may_invite=True, since=row.get('created_at'),
+                                    by_agent=True, allow_near=near_ok,
+                                    answered_upto=upto)
+    # ⚠⚠ **Текст ушёл, снимок сайт не принял** (LadaDate: `photo_error` у
+    # результата `http`-пути). Реплика не переотправляется — она принята; а
+    # подарок закрывается с причиной, и файл галереи **не** помечается
+    # отправленным: снимок обещан, но в чат не дошёл, и следующий круг вправе
+    # попробовать другой.
+    if photo and result['ok'] and result.get('photo_error'):
+        gift = {**gift, 'raw': None,
+                'why': f"снимок не принят: {result['photo_error']}"}
+        await log_write(profile_id, 'info',
+                        f'{who}: текст ушёл, снимок не принят — {result["photo_error"]}')
+
+    turn.gift, turn.upto, turn.result = gift, upto, result
+
+
+async def _settle(turn: DatingAnswerTurn) -> None:
+    """Разобрать исход: у каждого свой обработчик, первый подошедший — единственный."""
+    result = turn.result
+    if result['ok'] and not result.get('offline'):
+        await _out_sent(turn)
+    elif result['ok']:
+        await _out_invited(turn)
+    elif result.get('offline'):
+        await _out_offline(turn)
+    elif result.get('skipped'):
+        await _out_skipped(turn)
+    elif result.get('duplicate'):
+        await _out_duplicate(turn)
+    elif result.get('no_dialog'):
+        await _out_no_dialog(turn)
+    elif await block_deny(int(turn.run.profile.get('site_id') or 0),
+                          f"{result['error']} {result.get('response') or ''}"):
+        await _out_denied(turn)
+    else:
+        await _out_failed(turn)
+
+
+async def _out_sent(turn: DatingAnswerTurn) -> None:
+    """Дошло: доставка, обещания, подарок, журнал."""
+    run, uid, name, who = turn.run, turn.uid, turn.name, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
+    answer, ready = turn.answer, turn.ready
+    message_id, gift, upto = turn.message_id, turn.gift, turn.upto
+
+    # ⚠⚠ Доставку отмечаем **только у ушедшего**, и это вся суть правки.
+    # Сосед записал обмен внутри прогона — до того, как мы постучались к
+    # сайту. Не отметь мы её отдельно, агент увидел бы в истории реплику,
+    # которой собеседник не получал.
+    await rhapsody_api_chat_delivered(message_id)
+    # ⚠ Рядом, а не внутри двери к соседу: та про наши намерения знать
+    # не должна. Вопрос один — «реплика дошла», — и ответов на него
+    # два: отметка у соседа и открытие обещания у нас.
+    await chat_intention_delivered(message_id)
+    await _gift_close(profile, uid, gift)
+    run.sent += 1
+    await chat_reply_sent(int(ready['id']))
+    await log_write(profile_id, 'out', f'{me} → {who}: «{answer[:300]}»')
+    # ⚠ Интимное фото — **после** ушедшего ответа на его реплику и фоном:
+    # строка к снимку стоит вызова агента (`photo_intim.py`).
+    # Повод — **его** реплика (`upto`), а не «был ли вопрос»: ответ
+    # готовым черновиком вопроса в этом заходе не спрашивает вовсе.
+    if upto:
+        photo_intim_after_answer(profile, presence, run.agent_id, uid, name, run.language)
+    if upto and await _late_lift(profile_id, uid, upto):
+        await log_write(profile_id, 'info',
+                        f'{who}: написал, пока агент отвечал — отвечу '
+                        f'и на это')
+
+
+async def _out_invited(turn: DatingAnswerTurn) -> None:
+    """Ушло приглашением: сайт принял, но собеседник ещё не согласился."""
+    run, who = turn.run, turn.who
+    profile_id = run.profile_id
+    ready = turn.ready
+
+    # ⚠⚠ Ушло **приглашением**: сайт принял, но текст ещё не у
+    # собеседника — он лежит в списке запросов и ждёт галочки. Отметку
+    # доставки здесь не ставим и обещаний не открываем: прочитанным
+    # это станет, когда он примет (`_invited_check`).
+    run.invited += 1
+    await chat_reply_invited(int(ready['id']))
+    await log_write(profile_id, 'info',
+                    f'{who}: чат закрыт — позвала приглашением')
+
+
+async def _out_offline(turn: DatingAnswerTurn) -> None:
+    """Собеседник вышел из чата между проверкой и отправкой."""
+    run, who = turn.run, turn.who
+    profile_id = run.profile_id
+
+    # Собеседник вышел из чата между проверкой и отправкой. Ошибкой это не
+    # считаем: он вернётся, и черновик уйдёт — теперь уже без нового
+    # вызова LLM.
+    run.offline += 1
+    await log_write(profile_id, 'info', f'{who}: нет в чате, отвечу когда вернётся')
+
+
+async def _out_skipped(turn: DatingAnswerTurn) -> None:
+    """Её сторона ответила раньше — двух ответов не бывать."""
+    run, uid, name, who = turn.run, turn.uid, turn.name, turn.who
+    profile_id, me = run.profile_id, run.me
+    ready, result = turn.ready, turn.result
+
+    # ⚠⚠ Её сторона ответила, пока агент сочинял: девушку ведёт и живой
+    # человек (решение владельца 19.11.2026 — двух ответов не бывать).
+    # Черновик закрывается с причиной и не повторяется; её реплика
+    # приедет импортом и станет последней — повода у пары больше нет.
+    await chat_reply_refused(int(ready['id']), result['error'])
+    # Её реплики — соседу сразу и доставленными, тем же ключом, что
+    # привезёт импорт: агент не должен ждать выдержки, чтобы узнать,
+    # что разговор уже продолжили за него.
+    for line in result.get('theirs') or []:
+        await chat_history_her_line(profile_id, uid, name, line['text'],
+                                    CHAT_PANEL_PREFIX + line['uid'],
+                                    line['when'])
+    await log_write(profile_id, 'info',
+                    f"{me} → {who}: не отправлено — {result['error']}")
+
+
+async def _out_duplicate(turn: DatingAnswerTurn) -> None:
+    """Агент повторил уже сказанное — спросим заново."""
+    run, row, uid, name, who = turn.run, turn.row, turn.uid, turn.name, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
+    answer, ready, result = turn.answer, turn.ready, turn.result
+
+    # ⚠⚠ Агент повторил уже сказанное (владелец 03.12.2026: «дубликаты
+    # не отправляем»). Черновик снимается, а не повторяется: следующий
+    # круг спросит агента заново, и ответ на его реплику всё равно уйдёт.
+    await chat_reply_drop(int(ready['id']))
+    # ⚠⚠ И спросит **сейчас**, а не через `ANSWER_RETRY_SEC`: отметка
+    # попытки стоит с момента вопроса, и «спрошу заново» значило пять
+    # минут тишины посреди живого разговора (Olena → Michał, 10.12.2026:
+    # ответы через 6:50 и 6:39). Попыток — `ANSWER_NEAR_TRIES`, дальше
+    # прежняя выдержка: точный дубль иначе крутил бы агента без конца.
+    if _near_tries(int(row['id']), add=True) <= ANSWER_NEAR_TRIES:
+        await _tried_lift(profile_id, uid, int(row['id']))
+        run.retry = True
+    await log_write(profile_id, 'info',
+                    f"{me} → {who}: не отправлено — {result['error']} "
+                    f"«{answer[:120]}», спрошу агента заново")
+    if run.retry:
+        await _rewrite_bridge(profile, presence, uid, name, row)
+
+
+async def _out_no_dialog(turn: DatingAnswerTurn) -> None:
+    """Диалога у анкеты нет: писать первым сайт не даёт."""
+    run, uid, who = turn.run, turn.uid, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
+    ready, result = turn.ready, turn.result
+
+    # ⚠⚠ **«Диалога с этим собеседником у анкеты нет» — отказ навсегда,
+    # а не до следующего круга.** У сайта-мессенджера (Luxee, сокет
+    # панели) реплика принимается только в уже существующий диалог, а
+    # открывает его мужчина сам: заводить его от имени девушки ответ не
+    # вправе — это холодное обращение. Значит до его первого слова ответ
+    # не уйдёт никак, а общий провал здесь означал бы «вернуть в пул и
+    # повторить кругом»: 09.12.2026 на проде круг принёс один и тот же
+    # черновик 532 раза за 11 часов, каждый раз дёргая панель.
+    #
+    # Черновик закрывается отказом (причина видна в «Доставке»), а повод
+    # отмечается молчанием: без отметки круг, не найдя черновика, стал бы
+    # спрашивать LLM про то же сообщение каждые `ANSWER_RETRY_SEC`.
+    #
+    # ⚠ Правило владельца «в чате мы не молчим, когда можем ответить» не
+    # нарушен: здесь отвечать не даёт сайт. Откроет диалог — его новая
+    # строка придёт свежим поводом, отметки на ней не будет, и ответим
+    # как обычно.
+    run.errors.append(f"{who}: {result['error']}")
+    await chat_reply_refused(int(ready['id']), result['error'])
+    await _silent_mark(profile_id, uid)
+    await log_write(profile_id, 'info',
+                    f'{me} → {who}: диалога нет — ждём, пока он откроет '
+                    f'диалог ({result["error"]})')
+    if uid in run.queued:
+        await _required_release(profile, presence, uid, 'диалога нет')
+
+
+async def _out_denied(turn: DatingAnswerTurn) -> None:
+    """Собеседник закрылся от анкеты навсегда."""
+    run, uid, name, who = turn.run, turn.uid, turn.name, turn.who
+    profile, presence = run.profile, run.presence
+    profile_id, me = run.profile_id, run.me
+    ready, result = turn.ready, turn.result
+
+    # ⚠⚠ **«Он закрылся от неё» — навсегда, а не до следующего круга.**
+    # Прежде так разбирал отказ только инвайт: автоответ возвращал
+    # черновик в пул и стучался каждую минуту, а сброшенный черновик
+    # стоил бы нового вызова агента. Luxee отвечает так кодом 412 «User
+    # has blocked this profile» — замер 19.11.2026, Edwin Garber → Stela
+    # и Valentina; фраза — в настройке сайта `block_deny_mark`. Запрет уносит черновики пары, молчание закрывает
+    # повод: агента про эти реплики больше не спросят, а черновик
+    # уходит в `failed` — попытку видно в «Доставке».
+    run.errors.append(f"{who}: {result['error']}")
+    await block_add(int(profile.get('site_id') or 0), profile_id, uid, name,
+                    f"{result['error']} {result.get('response') or ''}".strip(),
+                    source='chat')
+    await chat_reply_refused(int(ready['id']), result['error'])
+    await _silent_mark(profile_id, uid)
+    await log_write(profile_id, 'fail',
+                    f"{me} → {who}: закрылся от анкеты — больше не пишем "
+                    f"({result['error']})")
+    if uid in run.queued:
+        await _required_release(profile, presence, uid, 'он закрылся от анкеты')
+
+
+async def _out_failed(turn: DatingAnswerTurn) -> None:
+    """Не ушло: черновик ждёт следующей попытки с причиной."""
+    run, who = turn.run, turn.who
+    profile_id, me = run.profile_id, run.me
+    answer, ready, result = turn.answer, turn.ready, turn.result
+
+    run.errors.append(f"{who}: {result['error']}")
+    # ⚠ Черновик остаётся в пуле с причиной, а не хоронится: повод написать
+    # жив, и следующий круг повторит попытку тем же текстом.
+    await chat_reply_failed(int(ready['id']), result['error'])
+    # ⚠ Текст и при отказе: без него не видно, что именно не ушло, и
+    # нельзя решить — повторять или сообщение всё-таки дошло.
+    await log_write(
+        profile_id, 'fail',
+        f"Не ушло: {me} → {who} «{answer[:120]}» — {result['error']}")
 
 
 async def _invited_check(profile: dict, presence: dict) -> int:
@@ -1163,76 +861,6 @@ async def _invited_check(profile: dict, presence: dict) -> int:
     return done
 
 
-def _me_name(profile: dict) -> str:
-    """Имя анкеты с сайта — то, под которым её видит собеседник.
-
-    Из JSON-столбца `profile`: анкета приходит от сайта целиком, и вытаскивать
-    поля в свои колонки значило бы держать вторую копию. Нет имени — остаётся
-    логин, он есть всегда.
-    """
-    card = profile.get('profile')
-    if isinstance(card, str):
-        try:
-            card = json.loads(card or '{}')
-        except ValueError:
-            card = {}
-
-    card = card or {}
-    name = str(card.get('name') or '').strip()
-    uid = str(card.get('id') or '').strip()
-
-    if name:
-        return f'{name} {uid}'.strip()
-
-    return uid or str(profile.get('login') or '')
-
-
-def _only_parse(value) -> list:
-    """Список тех, кому разрешено отвечать. Пусто — ограничения нет."""
-    return [part.strip() for part in str(value or '').replace(';', ',').split(',') if part.strip()]
-
-
-async def _required(profile: dict, presence: dict) -> set:
-    """Собеседники этой анкеты, которым сайт требует ответа прямо сейчас.
-
-    Спрашивает драйвер чата (`required_pairs`): у большинства сайтов таких нет,
-    у Luxee это очередь Catch Up панели агентства. Пары приходят по всему
-    сайту — здесь оставляем только свою девушку.
-    """
-    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
-    pairs = await site_registry_chat(presence).required_pairs(
-        int(profile.get('site_id') or 0), presence, girl)
-
-    return {uid for owner, uid in pairs if owner == girl}
-
-
-async def _missed(profile: dict) -> set:
-    """Собеседники этой анкеты, которым сайт засчитал пропущенный чат без ответа,
-    а последним в переписке остаётся он (`chat_missed.py`).
-
-    ⚠ «Последнее слово его» проверяется **здесь ещё раз**: множество пар
-    обновляется раз в минуту, а ответ мог уйти секунду назад — без сверки
-    обязательный ответ стал бы второй репликой подряд.
-    """
-    girl = str(profile.get('profile_id') or '').strip()
-    if not girl:
-        return set()
-
-    owed = set()
-    for owner, uid in chat_missed_pairs(int(profile.get('site_id') or 0)):
-        if owner != girl:
-            continue
-        try:
-            state = await _followup_state(int(profile['id']), uid)
-        except Exception as e:
-            logger_info(f'[dating] пропущенный чат {girl} → {uid} не сверился: {e}')
-            continue
-        if not state['ours_last']:
-            owed.add(uid)
-
-    return owed
-
-
 async def _gift(profile: dict, message_id: int, uid: str) -> dict:
     """Подарок этого обмена, готовый к отправке. Сбой — без подарка, не без ответа."""
     try:
@@ -1248,12 +876,9 @@ async def _rewrite_bridge(profile: dict, presence: dict, uid: str, name: str,
     """Агент переписывает ответ — паузу закрывает случайная строка продолжения.
 
     ⚠ Только когда повод — **его** реплика: у инициативы паузы нет, никто не ждёт.
-    ⚠ Импорт отложенный: `chat_quick` сам тянет `auto`, а тот — этот модуль.
     """
     if row.get('direction') != 'in':
         return
-
-    from src.dating.chat_quick import chat_quick_bridge
 
     if await chat_quick_bridge(profile, presence, uid, name, int(row['id']),
                                row.get('created_at')):
@@ -1290,624 +915,3 @@ async def _gift_close(profile: dict, uid: str, gift: dict) -> None:
     else:
         await chat_intention_done(int(gift['intention_id']),
                                   f"без снимка: {gift.get('why') or 'не вышло'}")
-
-
-async def _required_trim(profile: dict, presence: dict, required: set) -> set:
-    """Повторы по заданиям «напиши повторно»: сколько и как часто, остальное — Skip.
-
-    Luxee заводит задание «напиши повторно» примерно через 15 минут его
-    молчания и, пока оно висит, запирает все прочие диалоги учётки (485).
-    Отвечая на каждое, агент писал молчащему раз в четверть часа: Kateryna →
-    Specialted, 21.11.2026, двенадцать реплик подряд без единого ответа.
-
-    Решение владельца: не больше `chat_catchup_followups` повторов подряд и не
-    чаще `chat_catchup_followup_gap` минут; сверх этого задание **пропускается**
-    кнопкой панели («Skip», причина «Non-active user»).
-
-    ⚠⚠ Пропуск и тогда, когда пауза ещё не вышла: держать задание до срока
-    значит держать замок на всю учётку — час без ответов всем остальным.
-
-    ⚠ Пары, где последним говорил он, не трогаем: это задание «ответь».
-    ⚠ Не снялось — пара остаётся обязательной: лучше лишний повтор, чем замок.
-    """
-    if not required:
-        return required
-
-    site_id = int(profile.get('site_id') or 0)
-    cap, gap = await _followup_limits(site_id)
-    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
-    keep = set(required)
-
-    for uid in sorted(required):
-        state = await _followup_state(int(profile['id']), uid)
-        # ⚠ Первые секунды после нашей реплики в очереди ещё висит **прежнее**
-        # задание «ответь» — панель снимает его не мгновенно. Пропускать его
-        # незачем: повтор в это время и так не пишется (`_waiting_find`).
-        # ⚠⚠ Окно — `ANSWER_CATCHUP_STALE_SEC`, а не десять минут повтора:
-        # «напиши повторно» панель заводит уже через ~8 минут, и всё ожидание
-        # до десятой держало замок 485 на **все** анкеты учётки.
-        if not state['ours_last'] or state['quiet_sec'] < ANSWER_CATCHUP_STALE_SEC:
-            continue
-
-        if state['followups'] < cap and state['quiet_sec'] >= gap:
-            continue
-
-        why = (f'повторов уже {state["followups"]} из {cap}'
-               if state['followups'] >= cap
-               else f'с нашей реплики {state["quiet_sec"] // 60} мин из {gap // 60}')
-        error = await site_registry_chat(presence).required_skip(
-            site_id, presence, girl, uid)
-        if error:
-            await log_write(int(profile['id']), 'fail',
-                            f'Catch Up {uid}: пропуск не удался ({error}) — пишем повтор')
-            continue
-
-        keep.discard(uid)
-        await log_write(int(profile['id']), 'info',
-                        f'Catch Up {uid}: задание пропущено — он молчит, {why}')
-
-    return keep
-
-
-async def _required_release(profile: dict, presence: dict, uid: str, why: str) -> None:
-    """Реплики по заданию Catch Up не будет — задание пропускается, чтобы снять замок.
-
-    ⚠⚠ Молчание агента законно на «напиши повторно», но задание от него не уходит,
-    а запирает кодом 485 **все** анкеты учётки: 30.12.2026 агент промолчал за
-    Kateryna, и ответы Irina и Yekaterina три минуты стояли готовыми.
-
-    ⚠ Очередь переспрашивается: пока агент думал, её снимок могли сбросить.
-    ⚠ Не снялось — строка в журнал; пара осталась в очереди, следующий заход
-    возьмёт её снова.
-    """
-    site_id = int(profile.get('site_id') or 0)
-    girl = str(profile.get('profile_id') or profile.get('login') or '').strip()
-    driver = site_registry_chat(presence)
-    try:
-        if (girl, str(uid)) not in await driver.required_pairs(site_id, presence, girl):
-            return
-        error = await driver.required_skip(site_id, presence, girl, uid)
-    except Exception as e:
-        error = str(e)
-
-    await log_write(int(profile['id']), 'fail' if error else 'info',
-                    f'Catch Up {uid}: пропуск не удался ({error})' if error
-                    else f'Catch Up {uid}: задание пропущено — {why}')
-
-
-async def _followup_limits(site_id: int) -> tuple[int, int]:
-    """Потолок повторов подряд и пауза между ними (в секундах)."""
-    try:
-        cap = max(0, int(await site_seconds(site_id, ANSWER_FOLLOWUPS_SETTING)))
-        gap = max(0, int(await site_seconds(site_id, ANSWER_FOLLOWUP_GAP_SETTING))) * 60
-    except Exception as e:
-        logger_info(f'[dating] пределы повторов Catch Up не прочитались: {e}')
-        cap, gap = ANSWER_FOLLOWUPS_DEFAULT, ANSWER_FOLLOWUP_GAP_DEFAULT * 60
-
-    return cap, gap
-
-
-async def _followup_state(profile_id: int, uid: str) -> dict:
-    """Чья реплика последняя, сколько наших повторов после его слова, сколько тишины.
-
-    ⚠ Повтором считается каждая наша реплика после его последней, **кроме
-    первой** — первая и есть ответ ему. ⚠ Отражения из панели не считаются:
-    наша реплика лежит дважды (`message_twin_skip`).
-    ⚠ Быстрая строка не повтор и не «наше последнее слово»: шаблонное «hi» не
-    съедаёт квоту повторов и не выдаёт тишину за разговор
-    (`chat_quick.py`).
-    """
-    async with mysql_get_db_async() as db:
-        await db.execute(
-            'SELECT MAX(created_at) AS at FROM message m'
-            " WHERE m.profile_id = %s AND m.sender_uid = %s AND m.direction = 'in'",
-            (int(profile_id), str(uid)))
-        his = ((await db.fetchone()) or {}).get('at')
-
-        await db.execute(
-            'SELECT COUNT(*) AS n, MAX(m.created_at) AS at,'
-            '       TIMESTAMPDIFF(SECOND, MAX(m.created_at), NOW()) AS quiet'
-            '  FROM message m'
-            " WHERE m.profile_id = %s AND m.sender_uid = %s AND m.direction = 'out'"
-            "   AND m.source <> 'quick'"
-            '   AND (%s IS NULL OR m.created_at > %s)'
-            + message_twin_skip('m'),
-            (int(profile_id), str(uid), his, his))
-        ours = (await db.fetchone()) or {}
-
-    n = int(ours.get('n') or 0)
-
-    return {'ours_last': n > 0,
-            'followups': max(0, n - 1),
-            'quiet_sec': int(ours.get('quiet') or 0)}
-
-
-async def _anyway_first(site_id: int) -> int:
-    """Сколько первых ответов пары обязательны. Настройка сайта.
-
-    Ноль — выключено. Сбой чтения даёт умолчание: обязательный ответ в начале
-    разговора — то поведение, ради которого настройку и заводили, и тихо терять
-    его из-за сбоя чтения хуже, чем лишний раз ответить.
-    """
-    try:
-        return max(0, int(await site_seconds(int(site_id or 0),
-                                             ANSWER_ANYWAY_FIRST_SETTING)))
-    except Exception as e:
-        logger_info(f'[dating] порог обязательного ответа не прочитался: {e}')
-
-        return ANSWER_ANYWAY_FIRST_DEFAULT
-
-
-async def _late_lift(profile_id: int, uid: str, upto: int) -> int:
-    """Его реплики новее повода, оставшиеся без ответа, — снова в очередь.
-
-    Returns:
-        int: сколько реплик поднято.
-
-    ⚠⚠⚠ **Пришедшее, пока агент писал, обязано получить ответ** (владелец
-    09.12.2026). Отметка «отвечено» их не закрыла (`send._answered_mark` с
-    границей), но отбор круга смотрит на **последнюю** реплику пары по времени, а
-    наш ответ ушёл позже — пара выглядела бы отвеченной, и вопрос висел бы
-    вечно (анкета 57 ↔ 283331, «Do you have any toys?», 15:15:26 против нашего
-    15:15:37). Поэтому время такой реплики сдвигается за наш ответ — тот же
-    приём, что у поздно доехавшей из панели (`chat_panel._late_at`): по
-    смыслу разговора она и правда ждёт ответа после нашей.
-
-    ⚠ Ничего не бросает: сбой здесь не отменяет ушедший ответ.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET created_at = NOW() + INTERVAL 1 SECOND'
-                ' WHERE profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in' AND is_answered = 0"
-                '   AND answer_silent_at IS NULL AND id > %s',
-                (int(profile_id), str(uid or ''), int(upto)))
-            lifted = int(db.rowcount or 0)
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] реплика, пришедшая во время ответа, не поднялась: {e}')
-
-        return 0
-
-    return lifted
-
-
-async def _waiting_find(profile_id: int, limit: int, only: list, lead: bool,
-                        required: set = frozenset()) -> list:
-    """Поводы написать: по одному на диалог.
-
-    `required` — собеседники, ответ которым **обязателен** (задания Catch Up у
-    Luxee, `site_base.required_pairs`): они идут первыми, и прежнее решение
-    молчать (`answer_silent_at`) их не прячет — висящее задание запирает
-    панели отправку во все остальные диалоги.
-
-    Смотрим последнюю реплику диалога, а не каждое сообщение: ответ на неё
-    закрывает переписку целиком, а не одну строку.
-
-    Отвечающему повод один — входящее без ответа. Ведущему разговор их два: то же
-    входящее и **тишина**, когда последнее слово осталось за нами дольше
-    `ANSWER_NUDGE_SEC`. Иначе после намеренного молчания собеседницы
-    разговор кончается сам.
-
-    `only` — кому разрешено писать. Отбор в запросе, а не после: иначе выборка
-    «последних N» съедалась бы теми, кому писать нельзя, и разрешённый собеседник
-    ждал бы своей очереди неизвестно сколько.
-    """
-    # Ждёт ответа то входящее, на которое мы не отвечали и про которое давно не
-    # спрашивали агента. Второе условие — защита от повторов при молчании.
-    #
-    # ⚠⚠ **Возраст реплики больше не проверяется, и это осознанный откат.**
-    #
-    # Здесь стоял порог свежести: на привезённое из панели старше суток агент не
-    # отвечал. Довод был такой: импорт за 60 дней приносит переписку разом, и без
-    # порога первый же прогон дал бы десятки поводов написать по старым письмам.
-    #
-    # Довод не выдержал проверки. **Это чат, а не письма**: реплика адресная, она
-    # не рассылается пачкой. А замер на живом проде показал цену порога — он
-    # закрывал **одну** пару из одной: «с порогом 0, без порога 1».
-    #
-    # Зато вреда он приносил вдвое больше, чем виделось. Первая реплика Брайана
-    # осталась без ответа, хотя настройка «отвечать всегда на первые пять» прямо
-    # его обещала: порог отсекал пару **до** того, как считалась обязательность.
-    # А написанный и оплаченный черновик не мог уйти, потому что его повод
-    # состарился, пока адресат отсутствовал.
-    #
-    # ⚠ Вместе с порогом ушли и **две подпорки**, заведённые, чтобы его обходить:
-    # послабление готовому черновику и послабление обязательному ответу. Сущность
-    # породила две сущности — верный признак, что лишняя была первая.
-    # ⚠ `answer_silent_at IS NULL` — «про это сообщение решения молчать не было».
-    # Без него круг переспрашивал агента про то же сообщение до конца времён.
-    #
-    # Метка стоит на конкретных строках, а не на собеседнике: напишет он снова — у
-    # новой строки она пуста, и агента спросят опять. Молчание относится к
-    # сказанному, а не к человеку навсегда.
-    # ⚠⚠ **Ноль означает «без порога», а не «ничего не свежее».**
-    #
-    # Подставь мы ноль в `INTERVAL %s SECOND`, условие стало бы «создано в
-    # будущем» — то есть панельное не отвечалось бы никогда, ровно наоборот
-    # написанному в подсказке настройки. Поэтому при нуле кусок про возраст в
-    # запрос не попадает вовсе.
-    # ⚠⚠ **Готовый черновик снимает **оба** запрета: и выдержку повтора, и порог
-    # свежести панельного.** Оба сторожат **вызовы LLM** — «не спрашивай агента
-    # про то же» и «не отвечай на древнее». У пары с написанным текстом спрашивать
-    # уже нечего: осталась одна отправка, и она бесплатна.
-    #
-    # Поймано на проде: Yulia ↔ Brian. Реплика пришла из панели, ей стало сорок
-    # девять часов при пороге в сутки — круг перестал брать пару, и готовый ответ
-    # пролежал двое суток при собеседнике в сети. Мы заплатили за текст и не
-    # отправили его.
-    #
-    # ⚠ Срока жизни у черновика нет: он висит, пока адресат не появится, — тогда
-    # и уходит. Возраст повода роли не играет, потому что **ответ на реплику
-    # один**: `is_answered` закрывает пару, и второй раз она в работу не попадёт.
-    #
-    # ⚠ Цена размена: агент пишет с оглядкой на время суток («не здоровайся утром
-    # вечером»), и черновик, пролежавший до вечера, может поздороваться невпопад.
-    # Бьёт это только по тем, кто пропал надолго, и стоит дешевле, чем молчание в
-    # ответ на прямой вопрос.
-    draft_ready = (" OR EXISTS (SELECT 1 FROM chat_reply r"
-                   "             WHERE r.message_id = m.id AND r.status = 'draft')")
-
-    # ⚠⚠ **«Отвечать всегда» обязано значить всегда.**
-    #
-    # Настройка `chat_answer_anyway_first` обещает обязательный ответ в начале
-    # разговора — затем, что позвали мы сами, и молчание там его обрывает. Но
-    # считалась она **после** отбора, а порог свежести отсекает пару **до**: на
-    # проде первая же реплика Брайана попала в эту щель и осталась без ответа,
-    # хотя обязательной значилась.
-    #
-    # ⚠ Послабление даётся **только паре, начатой нашим инвайтом**, и это не
-    # придирка. Без него массовый импорт (кнопка «забрать переписку за 60 дней»)
-    # принёс бы сотни пар с одной-двумя репликами — все «первые», все
-    # обязательные, — и панель ответила бы пачкой на трёхмесячную давность. Ровно
-    # то, от чего порог и заведён. Чужая импортированная переписка инвайтом не
-    # начиналась; наша — начиналась всегда.
-    # ⚠ Выдержка повтора — тем же послаблением.
-    #
-    # Оставь мы её общей, вышло бы обидно: текст написан, собеседник в сети, а
-    # круг не берёт пару ещё пять минут — ровно та задержка, ради устранения
-    # которой черновики и заводились.
-    must = sorted(str(one) for one in (required or ()))
-    # ⚠ Пустой случай — выражение, а не `0`: `ORDER BY 0` MySQL читает как
-    # номер столбца и отвечает 1054.
-    must_in = ('m.sender_uid IN (' + ', '.join(['%s'] * len(must)) + ')') if must \
-        else '(1 = 0)'
-    fresh = ("m.direction = 'in' AND m.is_answered = 0"
-             f" AND (m.answer_silent_at IS NULL OR {must_in})"
-             " AND (m.answer_tried_at IS NULL "
-             "      OR m.answer_tried_at < NOW() - INTERVAL %s SECOND"
-             + draft_ready + ')')
-
-    # ⚠⚠ Задание очереди, где последней была **наша** реплика, — «напиши
-    # повторно» (Catch Up Luxee, вид 7: 17.11 «whisper in my ear?», он молчит
-    # двое суток, и панель держит замок). Входящего без ответа там нет, и без
-    # этой ветки отбор такой диалог не видел бы никогда. Вопроса у такого
-    # повода нет — заход уходит веткой «Инициатива», как молчание у ведущей.
-    # Выдержка повтора — по отметке на самой нашей реплике (`_tried_row`).
-    parts = [fresh]
-    if must:
-        parts.append(f"{must_in} AND m.direction = 'out'"
-                     ' AND m.created_at < NOW() - INTERVAL %s SECOND'
-                     " AND (m.answer_tried_at IS NULL"
-                     "      OR m.answer_tried_at < NOW() - INTERVAL %s SECOND"
-                     + draft_ready + ')')
-    if lead:
-        parts.append('m.created_at < NOW() - INTERVAL %s SECOND')
-    reason = '(' + ' OR '.join(f'({one})' for one in parts) + ')'
-
-    # Номер анкеты дважды: во внешний подзапрос («последняя реплика пары») и во
-    # внутренний («какая именно, если время совпало»).
-    #
-    # ⚠ Срок свежести кладём в список, **только когда он есть в запросе**: порядок
-    # `%s` обязан совпадать с текстом, и лишний параметр сдвинул бы все остальные.
-    params = [int(profile_id), int(profile_id)]
-
-    params.extend(must)
-    params.append(int(ANSWER_RETRY_SEC))
-    if must:
-        params.extend(must)
-        params.append(int(ANSWER_FOLLOWUP_AFTER_SEC))
-        params.append(int(ANSWER_RETRY_SEC))
-    if lead:
-        params.append(int(ANSWER_NUDGE_SEC))
-
-    where = ''
-    if only:
-        where = ' AND m.sender_uid IN (' + ', '.join(['%s'] * len(only)) + ')'
-        params.extend(only)
-    params.extend(must)
-    params.append(int(limit))
-
-    # ⚠ **«Последняя реплика» считается по времени, а не по `MAX(id)`.**
-    #
-    # Автоинкремент совпадал с порядком событий, пока писал один сокет. Импорт
-    # переписки из панели приносит **историю за неделю** и кладёт её сегодня, то
-    # есть с наибольшими `id`: «последней» в диалоге оказывалась реплика недельной
-    # давности.
-    #
-    # Последствие было не косметическое: свежее неотвеченное сообщение оставалось
-    # без ответа, потому что последней считалась привезённая старая реплика. Тот же
-    # разбор, что у списка диалогов (`profile_view.py`) и у запрета повтора
-    # (`send.py`) — три места, и во всех порядок один.
-    #
-    # Двойной подзапрос нужен для случая одинакового времени: панель отдаёт время с
-    # точностью до минуты, и две реплики в одну минуту — обычное дело. Тогда
-    # различаем по `id` — внутри одного времени он снова означает порядок.
-    #
-    # ⚠⚠ **Быстрые строки (`source = 'quick'`) в «последней реплике» не участвуют**
-    # — и в подзапросе, и в сверке при совпадении времени. «Привет» из шаблона,
-    # ушедший в паузе, — не сказанное слово разговора: с ним диалог выглядел бы
-    # так, будто последнее слово наше, и неотвеченное входящее выпало бы из
-    # отбора. Именно тем занятие и живёт, что параллельный ответ агента
-    # доходит до этой же пары (`chat_quick.py`).
-    async with mysql_get_db_async() as db:
-        await db.execute(
-            # ⚠ `m.id` — **повод написать**, и он уезжает в черновик ответа
-            # (`chat_reply.message_id`). Ключ черновика стоит на нём: написал
-            # собеседник снова — повод новый, и прежний черновик в разговор уже не
-            # идёт. Без номера протухание пришлось бы сверять по времени руками.
-            # ⚠ `m.created_at` в выдаче — граница хвоста неотвеченного
-            # (`_waiting_tail`): без него в вопрос попало бы и пришедшее, пока
-            # шёл прогон, то есть то, на что ответит следующий круг.
-            'SELECT m.id, m.sender_uid, m.sender_name, m.text, m.direction,'
-            '       m.created_at FROM message m '
-            '  JOIN (SELECT sender_uid, MAX(created_at) AS last_at FROM message '
-            "         WHERE profile_id = %s AND source <> 'quick'"
-            '         GROUP BY sender_uid) t '
-            '    ON t.sender_uid = m.sender_uid AND t.last_at = m.created_at '
-            '   AND m.id = (SELECT MAX(x.id) FROM message x '
-            '                WHERE x.profile_id = %s AND x.sender_uid = m.sender_uid '
-            "                  AND x.source <> 'quick'"
-            '                  AND x.created_at = t.last_at) '
-            f' WHERE {reason}' + where +
-            f' ORDER BY {must_in} DESC, m.created_at DESC, m.id DESC LIMIT %s',
-            tuple(params))
-        rows = await db.fetchall()
-
-    return [dict(row) for row in (rows or [])]
-
-
-async def _waiting_tail(profile_id: int, uid: str, row: dict) -> str:
-    """Всё, что собеседник сказал и на что мы не ответили, — одним вопросом.
-
-    Args:
-        profile_id: наша анкета.
-        uid: номер собеседника на сайте.
-        row: повод написать из `_waiting_find` — последняя реплика диалога.
-
-    Returns:
-        str: реплики по возрастанию времени, через перевод строки. Пусто —
-        последним говорили мы (повод был «тишина», а не входящее).
-
-    ## ⚠⚠ Почему хвост, а не одна реплика
-
-    `_answered_mark` после отправки закрывает **все** входящие собеседника
-    (`WHERE … is_answered = 0`), а в вопрос уходила одна последняя. Остальные
-    молча исчезали: ни модель их не видела, ни переписка у соседа.
-
-    ## ⚠⚠⚠ Граница хвоста — НАША ПОСЛЕДНЯЯ РЕПЛИКА, а не `is_answered`
-
-    Напрашивается `is_answered = 0` — ровно то, что закроет `_answered_mark`.
-    **Так нельзя**, и это проверено на живых данных: пометка проставляется
-    не всегда. Привезённое из панели ложится в таблицу **задним числом**, уже
-    после нашего ответа, и остаётся с нулём навсегда.
-
-    Diana ↔ Mike, 27.09: по `is_answered` в хвост попали бы **девять** реплик,
-    включая «hi» в 05:50, на которое ответили двумя часами раньше. Агент
-    получил бы вопросом половину дневной переписки и ответил бы на давно
-    закрытое.
-
-    По нашей последней реплике хвост — две: «you want to come???» и «oh». Это
-    и есть то, что человек сказал после наших слов.
-
-    ⚠ Нашей реплики нет вовсе (разговор начал он) — берём всё, что есть, но не
-    больше `ANSWER_TAIL_LIMIT`.
-
-    ⚠⚠ И не старше `ANSWER_TAIL_AGE_HOURS` до повода: разговор, оборванный
-    недели назад, — история, а не вопрос.
-
-    ## ⚠ Отбор идёт до повода по времени
-
-    Иначе в вопрос попало бы и то, что пришло, пока прогон шёл, — а на него
-    ответит следующий круг, и повторять его здесь значит отвечать дважды.
-
-    ⚠ Реплики, на которые решили **промолчать** (`answer_silent_at`), входят
-    тоже: молчание не повод забыть сказанное. Написал он после нашего молчания
-    ещё раз — агент должен видеть обе реплики.
-
-    ⚠ Своей ошибкой не роняем круг: не вышло прочесть хвост — отвечаем по
-    одной реплике, как раньше. Ответ без двух строк лучше, чем молчание.
-    """
-    if row.get('direction') != 'in':
-        return ''
-
-    one = str(row.get('text') or '')
-
-    # ⚠⚠ Его снимки — словами, до того как хвост уедет агенту: иначе агент видит
-    # «[photo]» и отвечает на текст рядом (`message_vision.py`). Обычно описание
-    # уже положил импорт; здесь страховка, и неудача ответа не держит.
-    try:
-        await message_vision_run(profile_id=int(profile_id), uid=str(uid))
-    except Exception as e:
-        logger_info(f'[dating] снимки хвоста не описались: {e}')
-
-    try:
-        async with mysql_get_db_async() as db:
-            # Когда мы говорили в последний раз. Пусто — не говорили вовсе.
-            #
-            # ⚠ Быстрая строка здесь не «говорили»: приняв её за границу, хвост
-            # обрезался бы до одного последнего входящего, а реплика, ради
-            # которой всё и затевалось, из вопроса бы выпала (`chat_quick.py`).
-            await db.execute(
-                'SELECT MAX(m.created_at) AS said_at FROM message m'
-                " WHERE m.profile_id = %s AND m.sender_uid = %s"
-                "   AND m.direction = 'out' AND m.source <> 'quick'"
-                "   AND m.created_at <= %s",
-                (int(profile_id), str(uid)[:32], row.get('created_at')))
-            said_at = ((await db.fetchone()) or {}).get('said_at')
-
-            # ⚠ По времени и `id`, как и «последняя реплика» в
-            # `_waiting_find`: импорт из панели кладёт историю с большими
-            # `id`, и порядок у этих двух мест обязан быть один.
-            after = ' AND m.created_at > %s' if said_at else ''
-            params = [int(profile_id), str(uid)[:32]]
-
-            if said_at:
-                params.append(said_at)
-
-            params.extend([row.get('created_at'), int(ANSWER_TAIL_AGE_HOURS),
-                           row.get('created_at'), row.get('created_at'),
-                           int(row.get('id') or 0), int(ANSWER_TAIL_LIMIT)])
-
-            await db.execute(
-                'SELECT m.text, m.media FROM message m'
-                " WHERE m.profile_id = %s AND m.sender_uid = %s"
-                "   AND m.direction = 'in'" + after +
-                '   AND m.created_at >= %s - INTERVAL %s HOUR'
-                '   AND (m.created_at < %s OR (m.created_at = %s AND m.id <= %s))'
-                ' ORDER BY m.created_at DESC, m.id DESC LIMIT %s',
-                tuple(params))
-            rows = await db.fetchall()
-    except Exception as e:
-        logger_info(f'[dating] хвост неотвеченного не прочитался: {e}')
-
-        return one
-
-    texts = [message_vision_line(r['text'], r.get('media')) for r in reversed(rows or [])]
-    texts = [t for t in texts if t]
-
-    return ANSWER_TAIL_GLUE.join(texts) if texts else one
-
-
-async def _silent_mark(profile_id: int, uid: str) -> None:
-    """Отмечает, что про эти сообщения агент решил не отвечать.
-
-    Ставится на все неотвеченные входящие этого собеседника — на то, что агент и
-    видел, когда решал. Он читает разговор целиком, а не одну реплику, и решение
-    относится ко всему, что накопилось.
-
-    Не бросает: неудачная отметка вернёт круг к тому же сообщению через пять минут
-    — неприятно, но терпимо, а сорванный круг лишил бы ответов всех остальных.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_silent_at = NOW() '
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' "
-                '   AND is_answered = 0 AND answer_silent_at IS NULL',
-                (int(profile_id), str(uid)))
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] молчание #{profile_id} не отметилось: {e}')
-
-
-async def answer_tried_forget() -> int:
-    """Снимает свежие отметки попытки — то, что прошлая смена не дописала.
-
-    Звать **в начале смены** держателя (`chat_worker._hold`). Выкладка
-    перезапускает воркер, и ответ, который агент сочинял в эту минуту, рвётся
-    на полпути, а отметка попытки остаётся: новая смена ждёт `ANSWER_RETRY_SEC`
-    (пять минут) и только потом спрашивает снова. 18.12.2026 23:01 Michał → Olena
-    (анкета 53): перезапуск в 23:02:20, ответ ушёл через семь минут.
-
-    ⚠ Снимаются только отметки моложе `ANSWER_RETRY_SEC`: старше — выдержка уже
-    вышла и без нас. Смена одна (замок `worker_shift`), значит прошлая мертва и
-    дописывать за неё некому — двойного ответа нет. Молчание (`answer_silent_at`)
-    не трогается: это решение, а не оборванная попытка.
-
-    Returns:
-        int: сколько реплик снова в очереди. Не бросает.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NULL'
-                " WHERE direction = 'in' AND is_answered = 0"
-                '   AND answer_silent_at IS NULL'
-                '   AND answer_tried_at > NOW() - INTERVAL %s SECOND',
-                (ANSWER_RETRY_SEC,))
-            got = int(db.rowcount or 0)
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] отметки попыток прошлой смены не снялись: {e}')
-
-        return 0
-
-    if got:
-        logger_info(f'[dating] смена: недописанных ответов прошлой смены снова в очереди {got}')
-
-    return got
-
-
-async def _tried_row(message_id: int) -> None:
-    """Отметка попытки на **нашей** реплике — поводе «напиши повторно».
-
-    У такого повода нет его входящих, и `_tried_mark` метить нечего: без этой
-    отметки агента спрашивали бы о нём каждую минуту. Не бросает.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute('UPDATE message SET answer_tried_at = NOW() WHERE id = %s',
-                             (int(message_id),))
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] отметка попытки #{message_id} не проставилась: {e}')
-
-
-async def _tried_mark(profile_id: int, uid: str) -> None:
-    """Отмечает, что про эти сообщения агента уже спрашивали.
-
-    Не бросает: неудачная отметка приведёт к лишнему вопросу агенту через минуту,
-    а сорванный из-за неё круг — к тому, что не ответят вообще никому.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NOW() '
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' AND is_answered = 0",
-                (int(profile_id), str(uid)))
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] отметка попытки не проставилась: {e}')
-
-
-async def _tried_lift(profile_id: int, uid: str, message_id: int) -> None:
-    """Снимает отметку попытки: ответ сочинён, но снят как повтор — спросить снова.
-
-    Не бросает: не снялось — сработает обычная выдержка `ANSWER_RETRY_SEC`.
-    """
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NULL '
-                ' WHERE id = %s OR (profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in' AND is_answered = 0)",
-                (int(message_id), int(profile_id), str(uid)))
-            await db.connection.commit()
-    except Exception as e:
-        logger_info(f'[dating] отметка попытки #{message_id} не снялась: {e}')
-
-
-def _near_tries(message_id: int, add: bool = False) -> int:
-    """Сколько раз ответ на эту его реплику снимали как повтор — точный или почти.
-
-    Счёт в Redis на час: повод живёт минуты. Сбой Redis — `ANSWER_NEAR_TRIES`:
-    лучше отпустить формулу, чем оставить его без ответа.
-    """
-    key = ANSWER_NEAR_KEY.format(id=int(message_id))
-    try:
-        conn = redis_conn_get()
-        if add:
-            n = int(conn.incr(key))
-            conn.expire(key, 3600)
-
-            return n
-
-        return int(conn.get(key) or 0)
-    except Exception as e:
-        logger_info(f'[dating] счёт почти повторов #{message_id}: {e}')
-
-        # ⚠ Больше предела, а не ровно он: без счёта немедленный повтор
-        # (`answer_run`) не кончился бы никогда.
-        return ANSWER_NEAR_TRIES + 1

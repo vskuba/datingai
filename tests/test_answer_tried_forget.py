@@ -10,6 +10,7 @@ import pytest
 from mysql_.mysql_ import mysql_get_db_async
 from src.dating import answer
 from src.worker.dating import chat_worker
+from src.dating import answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -41,14 +42,14 @@ class TestTheNewShiftForgets:
     async def test_fresh_try_is_forgotten(self, girl):
         fresh = await _in(girl, 30)
 
-        assert await answer.answer_tried_forget() >= 1
+        assert await answer_waiting.answer_tried_forget() >= 1
         assert await _tried(fresh) is None
 
     async def test_old_try_and_silence_stay(self, girl):
-        old = await _in(girl, answer.ANSWER_RETRY_SEC + 60)
+        old = await _in(girl, answer_waiting.ANSWER_RETRY_SEC + 60)
         silent = await _in(girl, 30, silent=True)
 
-        await answer.answer_tried_forget()
+        await answer_waiting.answer_tried_forget()
 
         assert await _tried(old) is not None
         assert await _tried(silent) is not None

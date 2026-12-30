@@ -29,7 +29,7 @@
 
 * `send.py` — строка в `message` пишется `source='quick'`, `by_agent=0`, и
   пометка «отвечено» не ставится: круг ответов обязан увидеть это же входящее.
-* `answer._waiting_find`, `_waiting_tail`, `_said_already` —
+* `answer_waiting._waiting_find`, `_waiting_tail`, `_said_already` —
   «последняя реплика пары» считается **без** быстрых строк: с quick в ней
   диалог выглядел бы так, будто мы уже ответили, и автоответ прошёл бы мимо.
 * `initiative._quiet` / `_pair_state` — таймеры тишины и «последнее слово»
@@ -81,7 +81,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 from redis_.redis_ import redis_conn_get
 
-from src.dating.auto import answer_on
+from src.dating.answer_waiting import answer_on
 from src.dating.block import block_pairs
 from src.dating.chat_history import chat_history_her_line
 from src.dating.chat_quick_pick import _last_quick as _quick_used, chat_quick_pick
@@ -243,7 +243,7 @@ async def chat_quick_run(site_id: int) -> dict:
     if after <= 0:
         return {'checked': 0, 'sent': 0}
 
-    # ⚠ Тот же выключатель, что у автоответа (`auto.answer_on`), и по тому же
+    # ⚠ Тот же выключатель, что у автоответа (`answer_waiting.answer_on`), и по тому же
     # доводу: быстрый ответ — тень ответа. Site, которому агент не отвечает,
     # смайликами засыпать нельзя — человек снял галочку «отправка ответов»,
     # чтобы его анкета молчала.
@@ -434,7 +434,7 @@ async def _waiting_pairs(site_id: int, after_sec: int, gap_sec: int = 1800,
     вчерашний, и он единственное, что об этом знает.
 
     ⚠ Порядок по времени, `id` лишь при совпадении — та же мерка, что у
-    `answer._waiting_find` и списка диалогов: импорт кладёт историю сегодня.
+    `answer_waiting._waiting_find` и списка диалогов: импорт кладёт историю сегодня.
     """
     try:
         async with mysql_get_db_async() as db:

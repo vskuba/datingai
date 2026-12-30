@@ -25,7 +25,8 @@ import pytest
 
 from mysql_.mysql_ import mysql_get_db_async
 from src.dating import answer, auto
-from src.dating.answer import _waiting_find, answer_run
+from src.dating.answer_waiting import _waiting_find
+from src.dating.answer import answer_run
 from src.uvicorn.routers.dating.profile_ import (DatingProfileSave,
                                                        profile_create,
                                                        profile_delete)
@@ -310,7 +311,7 @@ class TestAClosedPhotoRewritesTheAnswer:
             bridged.append((uid, message_id, len(gift['sent'])))
             return True
 
-        monkeypatch.setattr('src.dating.chat_quick.chat_quick_bridge', _bridge)
+        monkeypatch.setattr('src.dating.answer.chat_quick_bridge', _bridge)
         await self._round(talk)
 
         assert len(bridged) == 1 and bridged[0][2] == 0, (

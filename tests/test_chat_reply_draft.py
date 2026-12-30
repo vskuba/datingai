@@ -29,6 +29,7 @@ from src.dating.chat_reply import (chat_reply_failed, chat_reply_pending,
                                    chat_reply_put, chat_reply_sent,
                                    chat_reply_waiting)
 from src.dating.site_setting import SITE_KNOWN
+from src.dating import answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -330,7 +331,7 @@ class TestAReadyDraftOverridesTheRetryGate:
                              ' WHERE id = %s', (message_id,))
             await db.connection.commit()
 
-        got = await answer_mod._waiting_find(girl, 10, [], False)
+        got = await answer_waiting._waiting_find(girl, 10, [], False)
 
         assert [one['id'] for one in got if one['sender_uid'] == 'u-1'] \
             == [message_id]
@@ -344,7 +345,7 @@ class TestAReadyDraftOverridesTheRetryGate:
                              ' WHERE id = %s', (message_id,))
             await db.connection.commit()
 
-        got = await answer_mod._waiting_find(girl, 10, [], False)
+        got = await answer_waiting._waiting_find(girl, 10, [], False)
 
         assert [one for one in got if one['sender_uid'] == 'u-1'] == []
 

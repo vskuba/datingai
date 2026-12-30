@@ -21,6 +21,7 @@ import pathlib
 import pytest
 
 from src.dating import answer
+from src.dating import answer_ask, answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -30,18 +31,18 @@ SRC = pathlib.Path(__file__).resolve().parents[1] / 'src'
 class TestTheJudgeMayNotStaySilent:
 
     def test_the_value_is_one(self):
-        assert answer.ANSWER_ANYWAY == '1', \
+        assert answer_ask.ANSWER_ANYWAY == '1', \
             'судье у соседа снова открыт путь молчания'
 
     def test_the_value_is_sent_unconditionally(self):
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert "'answer_anyway': ANSWER_ANYWAY" in code, \
             '`answer_anyway` снова считается по условию — молчание вернётся'
 
     def test_there_is_no_switch(self):
         """⚠⚠ Довода `anyway` нет: его появление — первый шаг назад."""
-        assert 'anyway' not in inspect.signature(answer._agent_ask).parameters, \
+        assert 'anyway' not in inspect.signature(answer_ask._agent_ask).parameters, \
             'у `_agent_ask` снова есть выключатель обязательного ответа'
 
     def test_nobody_sends_zero(self):
@@ -60,7 +61,7 @@ class TestEmptyAnswerDoesNotCloseHisLine:
 
     def test_the_question_branch_comes_first(self):
         """⚠⚠ Пустота на его реплику уходит в сбой **до** отметки молчания."""
-        code = inspect.getsource(answer.answer_run)
+        code = inspect.getsource(answer._written)
         guard = code.index('if not answer and question:')
         silent = code.index('_silent_mark(')
 
@@ -77,7 +78,7 @@ class TestBothDoorsKnowHeJustWrote:
     """
 
     def test_the_round_asks_it(self):
-        assert 'online_wrote_recently(' in inspect.getsource(answer.answer_run)
+        assert 'online_wrote_recently(' in inspect.getsource(answer._reachable)
 
     def test_the_send_asks_it(self):
         from src.dating import send
@@ -138,13 +139,13 @@ class TestALineThatCameWhileWritingIsNotLost:
         await send._answered_mark(int(girl), 'u-late', seen)
         before = (await self._row(late))['created_at']
 
-        assert await answer._late_lift(int(girl), 'u-late', seen) == 1
+        assert await answer_waiting._late_lift(int(girl), 'u-late', seen) == 1
         assert (await self._row(late))['created_at'] > before, \
             'поздняя реплика осталась раньше нашего ответа — отбор её не увидит'
 
     def test_the_round_passes_the_bound(self):
-        code = inspect.getsource(answer.answer_run)
+        code = inspect.getsource(answer._carry)
 
         assert code.count('answered_upto=upto') == 2, \
             'отправка ответа снова закрывает все его реплики разом'
-        assert '_late_lift(' in code
+        assert '_late_lift(' in inspect.getsource(answer._out_sent)

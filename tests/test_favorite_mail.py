@@ -36,6 +36,7 @@ from src.dating.favorite_mail import (_quiet, favorite_mail_gap_of,
                                       favorite_mail_person_sent,
                                       favorite_mail_person_soon)
 from src.dating.site_setting import SITE_KNOWN
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.mail
 # Стенд у соседа: круги воркера про него не знают — его нет в `site_`.
@@ -495,7 +496,7 @@ class TestAStarIsEnough:
         # ровно как до всей этой затеи.
         from src.dating import answer
 
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         # ⚠ Дверь собеседника — `_known`: имя она берёт у карточки, а не из
         # реплики. Пустое имя вырождает ключ в «номер_номер», и лента найдётся
@@ -505,7 +506,7 @@ class TestAStarIsEnough:
         # ⚠ А вот **какой** веткой сочинять решает само письмо: у соседа три
         # шага сочинения; с 24.10.2026 `mail_kind` — его внутренняя переменная,
         # и вычисляет он её по непустому вопросу, который везёт этот вызов.
-        assert 'mail=ANSWER_MAIL_WRITE' in inspect.getsource(answer.answer_mail_write), \
+        assert 'mail=ANSWER_MAIL_WRITE' in inspect.getsource(answer_ask.answer_mail_write), \
             'письмо уходит не веткой письма: получится реплика в двадцать слов'
 
 

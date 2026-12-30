@@ -113,7 +113,7 @@ class TestTheReplyRoadUsesIt:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer.answer_run)
+        code = inspect.getsource(answer._reachable)
 
         assert 'online_sure(' in code, \
             'круг ответов снова шлёт по незнанию'

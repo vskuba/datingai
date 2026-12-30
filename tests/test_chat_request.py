@@ -529,7 +529,7 @@ class TestWhoMayInvite:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer.answer_run)
+        code = inspect.getsource(answer._out_invited)
 
         assert 'chat_reply_invited(' in code, \
             'ушедшее приглашением снова закрывается как доставка'

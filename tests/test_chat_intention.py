@@ -13,7 +13,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating import answer as answer_module
 from src.dating import chat_intention as intention_module
-from src.dating.answer import _agent_ask
+from src.dating.answer_ask import _agent_ask
 from src.dating.json_column import json_column_load
 from src.dating.chat_intention import (chat_intention_delivered,
                                        chat_intention_do_allowed,
@@ -22,6 +22,7 @@ from src.dating.chat_intention import (chat_intention_delivered,
                                        chat_intention_put, chat_intention_row,
                                        chat_intention_rows)
 from tests.conftest import TEST_STAND_SITE, intention_said
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.chat
 
@@ -278,7 +279,7 @@ class TestTheWritingPoint:
         async def _talk(*args, **kwargs):
             return {'text': 'ок', 'message_id': 7, 'intentions': {PROMISE: {}}}
 
-        monkeypatch.setattr(answer_module, 'rhapsody_api_chat_talk', _talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _talk)
 
         text, error, message_id, _ = await _agent_ask(
             1, 'вопрос', 'en', await _profile_row(girl), uid=uid, name='Bob')
@@ -303,7 +304,7 @@ class TestTheWritingPoint:
         async def _talk(*args, **kwargs):
             return {'text': 'ок', 'message_id': 7, 'intentions': {}}
 
-        monkeypatch.setattr(answer_module, 'rhapsody_api_chat_talk', _talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _talk)
 
         await _agent_ask(1, 'вопрос', 'en', await _profile_row(girl),
                          uid=_uid(), name='Bob')
@@ -320,8 +321,8 @@ class TestTheWritingPoint:
         async def _boom(*args, **kwargs):
             raise RuntimeError('база легла')
 
-        monkeypatch.setattr(answer_module, 'rhapsody_api_chat_talk', _talk)
-        monkeypatch.setattr(answer_module, 'chat_intention_put', _boom)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _talk)
+        monkeypatch.setattr(answer_ask, 'chat_intention_put', _boom)
 
         text, error, message_id, _ = await _agent_ask(
             1, 'вопрос', 'en', await _profile_row(girl), uid=_uid(),

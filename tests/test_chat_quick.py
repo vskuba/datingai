@@ -36,6 +36,7 @@ from round_ import round_slot as slot
 from src.dating import answer as answer_mod
 from src.dating import chat_quick as quick
 from src.dating import chat_quick_round as quick_round
+from src.dating import answer_required, answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -610,7 +611,7 @@ class TestAgentStillAnswers:
         message_id = await _said(girl, 'u-quick', age_sec=90)
         await _said(girl, 'u-quick', direction='out', source='quick', age_sec=40)
 
-        got = await answer_mod._waiting_find(girl, 10, [], False)
+        got = await answer_waiting._waiting_find(girl, 10, [], False)
 
         assert [one['id'] for one in got if one['sender_uid'] == 'u-quick'] \
             == [message_id]
@@ -621,7 +622,7 @@ class TestAgentStillAnswers:
         await _said(girl, 'u-quick', age_sec=90)
         await _said(girl, 'u-quick', direction='out', source='quick', age_sec=40)
 
-        state = await answer_mod._followup_state(girl, 'u-quick')
+        state = await answer_required._followup_state(girl, 'u-quick')
 
         assert state['ours_last'] is False
         assert state['followups'] == 0
@@ -632,7 +633,7 @@ class TestAgentStillAnswers:
         await _said(girl, 'u-quick', age_sec=90)
         await _said(girl, 'u-quick', direction='out', source='socket', age_sec=40)
 
-        assert (await answer_mod._followup_state(girl, 'u-quick'))['ours_last'] \
+        assert (await answer_required._followup_state(girl, 'u-quick'))['ours_last'] \
             is True
 
 

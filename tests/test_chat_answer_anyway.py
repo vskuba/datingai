@@ -30,6 +30,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating import answer as answer_mod
 from src.dating.site_setting import SITE_KNOWN
+from src.dating import answer_ask, answer_waiting
 
 pytestmark = pytest.mark.chat
 
@@ -61,7 +62,7 @@ class TestItReachesTheAgent:
 
             return {'text': 'ответ', 'message_id': 0}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         return got
 
@@ -71,7 +72,7 @@ class TestItReachesTheAgent:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile)
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile)
 
         assert asked['answer_anyway'] == '1'
 
@@ -80,7 +81,7 @@ class TestItReachesTheAgent:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, '', 'en', profile, initiative=True)
+        await answer_ask._agent_ask(7, '', 'en', profile, initiative=True)
 
         assert asked['answer_anyway'] == '1'
 
@@ -98,9 +99,9 @@ class TestTheSetting:
 
     async def test_the_default_is_used_when_unset(self):
         """У стенда настройки нет — берём умолчание реестра."""
-        got = await answer_mod._anyway_first(STAND_SITE)
+        got = await answer_waiting._anyway_first(STAND_SITE)
 
-        assert got == answer_mod.ANSWER_ANYWAY_FIRST_DEFAULT
+        assert got == answer_waiting.ANSWER_ANYWAY_FIRST_DEFAULT
 
 
 class TestTheCompanionIsNamed:
@@ -120,7 +121,7 @@ class TestTheCompanionIsNamed:
 
             return {'text': 'ответ', 'message_id': 0}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         return got
 
@@ -129,7 +130,7 @@ class TestTheCompanionIsNamed:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile,
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile,
                                     uid='128282', name='Gerard')
 
         assert asked['companion_title'] == 'Gerard', 'агент не знает имени адресата'
@@ -153,7 +154,7 @@ class TestTheCompanionIsNamed:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile,
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile,
                                     uid='128282', name='Gerard')
 
         key = f"{asked['companion_id']}_{asked['companion_name']}"
@@ -184,7 +185,7 @@ class TestTheCompanionIsNamed:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile,
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile,
                                     uid='128282', name='Gerard')
 
         assert 'talk_history_chat' not in asked, \
@@ -314,7 +315,7 @@ class TestAlwaysMeansAlways:
         """Двухдневная реплика берётся в работу — возраст больше не помеха."""
         message_id = await self._panel_said(girl, 'u-1', hours_ago=49)
 
-        got = await answer_mod._waiting_find(girl, 10, [], False)
+        got = await answer_waiting._waiting_find(girl, 10, [], False)
 
         assert [one['id'] for one in got if one['sender_uid'] == 'u-1'] \
             == [message_id]
@@ -332,6 +333,6 @@ class TestAlwaysMeansAlways:
                              (message_id,))
             await db.connection.commit()
 
-        got = await answer_mod._waiting_find(girl, 10, [], False)
+        got = await answer_waiting._waiting_find(girl, 10, [], False)
 
         assert [one for one in got if one['sender_uid'] == 'u-1'] == []

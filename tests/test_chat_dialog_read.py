@@ -152,7 +152,7 @@ class TestNoFreshnessGate:
     def test_the_selection_has_no_age_clause(self):
         import inspect
 
-        from src.dating.answer import _waiting_find
+        from src.dating.answer_waiting import _waiting_find
 
         code = inspect.getsource(_waiting_find)
 

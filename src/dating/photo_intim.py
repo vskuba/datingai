@@ -49,6 +49,7 @@ from src.dating.log import log_write
 from src.dating.message_twin import message_twin_skip
 from src.dating.percent import percent_share
 from src.dating.photo_gift import photo_gift_open
+from src.dating.answer_ask import answer_photo_intim_line
 from src.dating.send import send_message
 from src.dating.site.site_registry import site_registry_chat
 from src.rhapsody.rhapsody_api import rhapsody_api_chat_delivered
@@ -136,8 +137,6 @@ async def photo_intim_roll(site_id: int, profile_id: int, uid: str) -> bool:
 async def _send(profile: dict, presence: dict, agent_id: int, uid: str,
                 name: str, language: str) -> str:
     # ⚠ Отложенно: `answer` сам зовёт этот модуль после ответа — круг импортов.
-    from src.dating.answer import answer_photo_intim_line
-
     site_id, profile_id = int(profile.get('site_id') or 0), int(profile['id'])
     driver = site_registry_chat(presence)
     if not driver.chat_photo():

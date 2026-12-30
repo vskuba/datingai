@@ -41,7 +41,7 @@ from worker_.worker_shift import (worker_shift_busy, worker_shift_enqueue,
                                   worker_shift_keep, worker_shift_keep_stop,
                                   worker_shift_run, worker_shift_unlock)
 
-from src.dating.answer import answer_tried_forget
+from src.dating.answer_waiting import answer_tried_forget
 from src.dating.chat_hold import chat_hold_run
 from src.dating.error import error_catch_install
 

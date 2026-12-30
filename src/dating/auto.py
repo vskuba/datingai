@@ -23,7 +23,8 @@ import json
 from logging_.logging_ import logger_info
 
 from src.dating.agent import agent_id
-from src.dating.answer import ANSWER_NEAR_TRIES, answer_run
+from src.dating.answer import answer_run
+from src.dating.answer_waiting import ANSWER_NEAR_TRIES, answer_on
 
 # Как часто обходить анкеты. Сайт не принимает больше одного сообщения в минуту
 # одному собеседнику, поэтому чаще бессмысленно.
@@ -141,37 +142,6 @@ async def auto_round(profiles: list) -> dict:
         logger_info(f'[dating] автоответ: анкет {touched}, отправлено {sent}, промолчал {silent}')
 
     return {'profiles': touched, 'sent': sent, 'silent': silent, 'error': ''}
-
-
-async def answer_on(site_id: int) -> bool:
-    """Отвечает ли агент в чате этого сайта.
-
-    ⚠ **Не прочиталось — не отвечаем.** Молчание стоит задержки до следующего
-    круга (минута), а лишний ответ уходит живому человеку от имени девушки, и
-    отменить его нельзя. Та же сторона ошибки, что у прочих выключателей наружу.
-
-    Спрашиваем на каждую анкету, а не раз на круг: сайтов у смены немного, запрос
-    дешёвый, а кэш пришлось бы гасить при щелчке по галочке — иначе поднятый
-    выключатель ждал бы конца смены.
-
-    Функция **публичная**: тем же выключателем пользуется быстрый ответ
-    (`chat_quick.py`) — он тень ответа, и сайту, который снял галочку
-    «отправка ответов», не положено слать даже шаблонное «hi».
-    """
-    from mysql_.mysql_ import mysql_get_db_async
-
-    try:
-        async with mysql_get_db_async() as db:
-            await db.execute('SELECT chat_answer_on FROM site'
-                             ' WHERE site_id = %s', (int(site_id),))
-            row = await db.fetchone()
-    except Exception as e:
-        logger_info(f'[dating] выключатель автоответа сайта #{site_id} '
-                    f'не прочитался: {e}')
-
-        return False
-
-    return bool((row or {}).get('chat_answer_on'))
 
 
 async def _agent_id(profile: dict) -> int:

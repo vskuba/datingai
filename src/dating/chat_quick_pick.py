@@ -11,7 +11,7 @@ LadaDate считает чат пропущенным, если на его ре
 
 Теперь строку **выбирает агент**: пул в `chat_quick` (сотни нейтральных строк),
 из него ~10 случайных нужного **вида** уходят тем же `dating_talk` веткой
-«быстрый ответ» (`answer.answer_quick_choose`) — с историей переписки и одним
+«быстрый ответ» (`answer_ask.answer_quick_choose`) — с историей переписки и одним
 вопросом «какая подходит», ответ одним токеном. Не подходит ни одна — не шлём:
 строка невпопад хуже опоздания.
 
@@ -37,7 +37,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.agent import agent_id
-from src.dating.answer import answer_quick_choose
+from src.dating.answer_ask import answer_quick_choose
 
 # Сколько кандидатов уходит агенту за раз. Больше — дольше читает и чаще путает
 # номера; меньше — чаще «ни один не подошёл».

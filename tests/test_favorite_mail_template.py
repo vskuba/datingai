@@ -37,6 +37,7 @@ import inspect
 import pytest
 
 from src.dating import answer, favorite_mail
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.mail
 
@@ -76,7 +77,7 @@ class TestTheLetterKnowsTheMan:
         ключ выродился бы в «номер_номер» — лента нашлась бы не та
         (`test_companion_ref.TestTheNameComesFromTheCard`).
         """
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert 'agent_vars(' in code, \
             'ключ девушки не уезжает — сосед не найдёт её переписку'
@@ -93,7 +94,7 @@ class TestTheLetterKnowsTheMan:
         import ast
         import textwrap
 
-        code = inspect.getsource(answer.answer_mail_write)
+        code = inspect.getsource(answer_ask.answer_mail_write)
 
         assert 'mail=ANSWER_MAIL_WRITE' in code, \
             'письмо не помечено как письмо первым'
@@ -115,9 +116,9 @@ class TestTheLetterKnowsTheMan:
         С 09.12.2026 молчать нельзя ни на одной дороге: `answer_anyway` у
         `_agent_ask` всегда '1', довода выбора нет.
         """
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
-        assert "'answer_anyway': ANSWER_ANYWAY" in code and answer.ANSWER_ANYWAY == '1', \
+        assert "'answer_anyway': ANSWER_ANYWAY" in code and answer_ask.ANSWER_ANYWAY == '1', \
             'агенту письма разрешено промолчать — заход потратится впустую'
 
 
@@ -239,7 +240,7 @@ class TestTheLengthIsNotOursToSend:
 
         from src.dating import answer
 
-        code = inspect.getsource(answer._agent_ask)
+        code = inspect.getsource(answer_ask._agent_ask)
 
         assert "'mail_length'" not in code, \
             'длина письма снова уезжает соседу — сосед ответит 400'

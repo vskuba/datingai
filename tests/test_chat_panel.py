@@ -399,7 +399,7 @@ class TestImportedIsAnswered:
     async def test_fresh_panel_message_is_answered(self, dialogue):
         """Свежее привезённое отвечается: иначе у сайта без сокета не отвечалось бы
         ничего."""
-        from src.dating.answer import _waiting_find
+        from src.dating.answer_waiting import _waiting_find
 
         await self._put(dialogue, 'panel', age_hours=2)
 
@@ -421,7 +421,7 @@ class TestImportedIsAnswered:
         обязательность; а написанный и оплаченный черновик не мог уйти, потому что
         повод состарился, пока адресат отсутствовал.
         """
-        from src.dating.answer import _waiting_find
+        from src.dating.answer_waiting import _waiting_find
 
         await self._put(dialogue, 'panel', age_hours=48)
 
@@ -438,7 +438,7 @@ class TestImportedIsAnswered:
         Порядок вставки здесь и воспроизводит эту ловушку: сперва свежее, потом
         старое, как оно и происходит при импорте после сокета.
         """
-        from src.dating.answer import _waiting_find
+        from src.dating.answer_waiting import _waiting_find
 
         await self._put(dialogue, 'socket', age_hours=2)
         await self._put(dialogue, 'panel', age_hours=50)
@@ -451,7 +451,7 @@ class TestImportedIsAnswered:
         """Порог только для привезённого: поймавшееся сокетом старое сообщение
         осталось без ответа не потому, что оно старое, а потому что мы не ответили —
         и ответить всё ещё надо."""
-        from src.dating.answer import _waiting_find
+        from src.dating.answer_waiting import _waiting_find
 
         await self._put(dialogue, 'socket', age_hours=48)
 

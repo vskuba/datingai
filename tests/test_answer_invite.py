@@ -59,15 +59,15 @@ class TestTheReplyMayInvite:
     """Круг ответов разрешает приглашение — иначе закрытому чату нечем писать."""
 
     def test_the_round_sets_the_flag(self):
-        code = inspect.getsource(answer_mod.answer_run)
+        code = inspect.getsource(answer_mod._carry)
 
         assert 'may_invite=True' in code, \
             'ответ снова не умеет уйти приглашением'
 
     def test_the_flag_is_explained(self):
         """⚠ Довод записан рядом: прежде ответ его не ставил намеренно."""
-        code = inspect.getsource(answer_mod.answer_run)
-        at = code.index('may_invite=True')
+        code = inspect.getsource(answer_mod._carry)
+        at = code.index('may_invite=True, since')
 
         assert 'закры' in code[max(0, at - 1500):at], \
             'у флага не осталось довода — следующий читатель снимет его обратно'

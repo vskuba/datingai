@@ -25,6 +25,7 @@ from src.dating import initiative as initiative_mod
 from src.dating import initiative_round as round_mod
 from src.dating.block import block_add, block_pairs
 from src.dating.chat_initiative import chat_initiative_put, chat_initiative_waiting
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.chat
 
@@ -511,13 +512,13 @@ class TestTheDiceSharesAreNotOursToSend:
 
             return {'text': 'ответ', 'message_id': 0}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile)
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile)
 
         for name in self.GONE:
             assert name not in got, \
@@ -548,13 +549,13 @@ class TestItReachesTheAgent:
 
             return {'text': 'ответ', 'message_id': 0}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile,
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile,
                                     initiative=True)
 
         assert got['make_initiative'] == '1'
@@ -574,13 +575,13 @@ class TestItReachesTheAgent:
 
             return {'text': 'ответ', 'message_id': 0}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
             profile = dict(await db.fetchone())
 
-        await answer_mod._agent_ask(7, 'вопрос', 'en', profile)
+        await answer_ask._agent_ask(7, 'вопрос', 'en', profile)
 
         assert got['make_initiative'] == '0'
         assert 'initiative_kind' not in got
@@ -618,7 +619,7 @@ class TestTheWholeTripSurvivesTheExchangeNumber:
             return {'text': 'как прошли выходные?', 'message_id': 555111,
                     'intentions': {}, 'extra': {}}
 
-        monkeypatch.setattr(answer_mod, 'rhapsody_api_chat_talk', _chat_talk)
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
 
         async with mysql_get_db_async() as db:
             await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))

@@ -25,6 +25,7 @@ import pytest
 
 from src.dating import mail_reply as mod
 from src.dating.mail_reply import _to_answer, mail_reply_make
+from src.dating import answer_ask
 
 pytestmark = pytest.mark.mail
 
@@ -745,11 +746,11 @@ class TestTheLetterTravelsAsQuestion:
 
         from src.dating import answer
 
-        asked = inspect.getsource(answer._agent_ask)
+        asked = inspect.getsource(answer_ask._agent_ask)
         assert "'mail_kind'" not in asked, \
             'необъявленное имя уезжает к соседу — это 400 на весь заход'
 
-        replied = inspect.getsource(answer.answer_mail_reply)
+        replied = inspect.getsource(answer_ask.answer_mail_reply)
         assert "int(agent_id), str(letter or '')" in replied, \
             'ответ на письмо везёт пустой вопрос: сосед сочтёт его письмом молчащему'
 
