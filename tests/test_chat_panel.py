@@ -465,11 +465,12 @@ class TestImportedIsAnswered:
         """
         import inspect
 
-        from src.dating import chat_panel
+        from src.dating import message_repository
 
-        code = inspect.getsource(chat_panel.chat_panel_save)
+        code = inspect.getsource(message_repository.message_add_panel)
 
         assert "1, 'panel'" in code
+        assert 'message_add_panel(' in inspect.getsource(chat_panel.chat_panel_save)
 
 
 def _by_scenario(monkeypatch) -> None:

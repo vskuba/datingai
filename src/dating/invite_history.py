@@ -7,6 +7,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.site_setting import site_seconds
+from src.dating.message_repository import message_add
 
 # Сколько последних инвайтов пары **показываем в диалоге**, когда собеседник
 # ответил (`invite_history.invite_history_carry`).
@@ -63,15 +64,13 @@ async def invite_history_carry(db, profile_id: int, uid: str) -> int:
         # ⚠ `message_uid` собираем из номера строки инвайта: у приглашения нет
         # номера сообщения на сайте (его даёт сокет, а инвайт уходит ручкой), а
         # `INSERT IGNORE` без уникального ключа пустит одно и то же дважды.
-        await db.execute(
-            'INSERT IGNORE INTO message'
-            ' (profile_id, sender_uid, sender_name, text, message_uid, direction,'
-            "  is_answered, source, created_at, by_agent)"
-            # ⚠ Инвайт сочиняет агент: шаблон пишет его workflow.
-            " VALUES (%s, %s, '', %s, %s, 'out', 1, 'invite', %s, 1)",
-            (int(profile_id), str(uid), str(one['body'] or ''),
-             f"invite-{profile_id}-{uid}-{one['sent_at']:%Y%m%d%H%M%S}",
-             one['sent_at']))
+        # ⚠ `by_agent`: инвайт сочиняет агент, шаблон пишет его workflow.
+        await message_add(
+            db, profile_id=int(profile_id), sender_uid=str(uid), sender_name='',
+            text=str(one['body'] or ''),
+            message_uid=f"invite-{profile_id}-{uid}-{one['sent_at']:%Y%m%d%H%M%S}",
+            direction='out', is_answered=1, source='invite',
+            created_at=one['sent_at'], by_agent=1)
 
     return len(invites)
 

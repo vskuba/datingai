@@ -37,7 +37,6 @@ LadaDate». Там присланный письмом снимок описыв
 
 import asyncio
 import base64
-import json
 
 from ai.vision.ai_vision import ai_vision_normalize
 from http_.http_pool import http_pool_client
@@ -48,6 +47,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating.gallery import GALLERY_API_PREFIX
 from src.dating.gallery_vision import gallery_vision_agent
 from src.dating.json_column import json_column_list
+from src.dating.message_repository import message_media_save, message_one
 from src.rhapsody.rhapsody_api import rhapsody_api_chat_ask
 
 # Сколько реплик со снимком описываем за заход импорта.
@@ -293,12 +293,10 @@ async def _gallery_about(url: str) -> str:
 
 async def _media_read(message_id: int) -> list:
     async with mysql_get_db_async() as db:
-        await db.execute('SELECT media FROM message WHERE id = %s', (int(message_id),))
-        return json_column_list(((await db.fetchone()) or {}).get('media'))
+        return json_column_list((await message_one(db, int(message_id))).get('media'))
 
 
 async def _media_save(message_id: int, items: list) -> None:
     async with mysql_get_db_async() as db:
-        await db.execute('UPDATE message SET media = %s WHERE id = %s',
-                         (json.dumps(items, ensure_ascii=False), int(message_id)))
+        await message_media_save(db, int(message_id), items)
         await db.connection.commit()

@@ -7,6 +7,13 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.site_setting import site_seconds
 from src.dating.message_vision import message_vision_line, message_vision_run
+from src.dating.message_repository import (
+    message_lift_late,
+    message_lift_tried,
+    message_lift_tried_fresh,
+    message_mark_silent,
+    message_mark_tried,
+    message_mark_tried_one)
 
 
 # Через сколько тишины инициатор пишет снова. Три минуты: раньше — похоже на
@@ -107,13 +114,7 @@ async def _late_lift(profile_id: int, uid: str, upto: int) -> int:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET created_at = NOW() + INTERVAL 1 SECOND'
-                ' WHERE profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in' AND is_answered = 0"
-                '   AND answer_silent_at IS NULL AND id > %s',
-                (int(profile_id), str(uid or ''), int(upto)))
-            lifted = int(db.rowcount or 0)
+            lifted = await message_lift_late(db, int(profile_id), str(uid or ''), int(upto))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] реплика, пришедшая во время ответа, не поднялась: {e}')
@@ -442,11 +443,7 @@ async def _silent_mark(profile_id: int, uid: str) -> None:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_silent_at = NOW() '
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' "
-                '   AND is_answered = 0 AND answer_silent_at IS NULL',
-                (int(profile_id), str(uid)))
+            await message_mark_silent(db, int(profile_id), str(uid))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] молчание #{profile_id} не отметилось: {e}')
@@ -471,13 +468,7 @@ async def answer_tried_forget() -> int:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NULL'
-                " WHERE direction = 'in' AND is_answered = 0"
-                '   AND answer_silent_at IS NULL'
-                '   AND answer_tried_at > NOW() - INTERVAL %s SECOND',
-                (ANSWER_RETRY_SEC,))
-            got = int(db.rowcount or 0)
+            got = await message_lift_tried_fresh(db, ANSWER_RETRY_SEC)
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отметки попыток прошлой смены не снялись: {e}')
@@ -498,8 +489,7 @@ async def _tried_row(message_id: int) -> None:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute('UPDATE message SET answer_tried_at = NOW() WHERE id = %s',
-                             (int(message_id),))
+            await message_mark_tried_one(db, int(message_id))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отметка попытки #{message_id} не проставилась: {e}')
@@ -513,10 +503,7 @@ async def _tried_mark(profile_id: int, uid: str) -> None:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NOW() '
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' AND is_answered = 0",
-                (int(profile_id), str(uid)))
+            await message_mark_tried(db, int(profile_id), str(uid))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отметка попытки не проставилась: {e}')
@@ -529,11 +516,7 @@ async def _tried_lift(profile_id: int, uid: str, message_id: int) -> None:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'UPDATE message SET answer_tried_at = NULL '
-                ' WHERE id = %s OR (profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in' AND is_answered = 0)",
-                (int(message_id), int(profile_id), str(uid)))
+            await message_lift_tried(db, int(profile_id), str(uid), int(message_id))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отметка попытки #{message_id} не снялась: {e}')

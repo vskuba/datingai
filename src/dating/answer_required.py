@@ -7,6 +7,7 @@ from mysql_.mysql_ import mysql_get_db_async
 from src.dating.site_setting import site_seconds
 from src.dating.log import log_write
 from src.dating.chat_missed import chat_missed_pairs
+from src.dating.message_repository import message_heard_last
 from src.dating.message_twin import message_twin_skip
 from src.dating.site.site_registry import site_registry_chat
 
@@ -178,11 +179,7 @@ async def _followup_state(profile_id: int, uid: str) -> dict:
     (`chat_quick.py`).
     """
     async with mysql_get_db_async() as db:
-        await db.execute(
-            'SELECT MAX(created_at) AS at FROM message m'
-            " WHERE m.profile_id = %s AND m.sender_uid = %s AND m.direction = 'in'",
-            (int(profile_id), str(uid)))
-        his = ((await db.fetchone()) or {}).get('at')
+        his = (await message_heard_last(db, int(profile_id), str(uid)))['at']
 
         await db.execute(
             'SELECT COUNT(*) AS n, MAX(m.created_at) AS at,'

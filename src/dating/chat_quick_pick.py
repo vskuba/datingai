@@ -38,6 +38,7 @@ from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.agent import agent_id
 from src.dating.answer_ask import answer_quick_choose
+from src.dating.message_repository import message_one, message_quick_texts
 
 # Сколько кандидатов уходит агенту за раз. Больше — дольше читает и чаще путает
 # номера; меньше — чаще «ни один не подошёл».
@@ -132,27 +133,22 @@ async def _last_quick(profile_id: int, uid: str) -> set:
     """Тексты последних быстрых ответов этой паре — их не повторяем. Сбой — пусто."""
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT text FROM message'
-                " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
-                ' ORDER BY id DESC LIMIT %s',
-                (int(profile_id), str(uid), CHAT_QUICK_NO_REPEAT))
-            rows = await db.fetchall()
+            texts = await message_quick_texts(db, int(profile_id), str(uid),
+                                              CHAT_QUICK_NO_REPEAT)
     except Exception as e:
         logger_info(f'[dating] прошлые быстрые ответы {profile_id} → {uid} не спросились: {e}')
 
         return set()
 
-    return {str(row.get('text') or '').strip() for row in rows or []}
+    return {text.strip() for text in texts}
 
 
 async def _his_text(message_id: int) -> str:
     """Его реплика, на которую закрываем паузу."""
     async with mysql_get_db_async() as db:
-        await db.execute('SELECT text FROM message WHERE id = %s', (int(message_id),))
-        row = await db.fetchone()
+        row = await message_one(db, int(message_id))
 
-    return str((row or {}).get('text') or '')
+    return str(row.get('text') or '')
 
 
 async def _agent(profile: dict) -> int:

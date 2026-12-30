@@ -50,6 +50,7 @@ from src.dating.message_twin import message_twin_skip
 from src.dating.percent import percent_share
 from src.dating.photo_gift import photo_gift_open
 from src.dating.answer_ask import answer_photo_intim_line
+from src.dating.message_repository import message_heard_count
 from src.dating.send import send_message
 from src.dating.site.site_registry import site_registry_chat
 from src.rhapsody.rhapsody_api import rhapsody_api_chat_delivered
@@ -116,10 +117,7 @@ async def photo_intim_roll(site_id: int, profile_id: int, uid: str) -> bool:
         return False
 
     async with mysql_get_db_async() as db:
-        await db.execute("SELECT COUNT(*) AS n FROM message"
-                         " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in'",
-                         (int(profile_id), str(uid)))
-        n = int(((await db.fetchone()) or {}).get('n') or 0)
+        n = await message_heard_count(db, int(profile_id), str(uid))
 
     pair = n // PHOTO_INTIM_EVERY
     if pair < 1:

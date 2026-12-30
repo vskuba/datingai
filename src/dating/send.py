@@ -15,7 +15,6 @@
 """
 
 import re
-import json
 import time
 
 
@@ -23,6 +22,10 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
+from src.dating.message_repository import (
+    message_add,
+    message_drop_said,
+    message_mark_answered)
 from src.dating.message_twin import message_twin_skip
 from src.dating.online import online_check, online_wrote_recently
 from src.dating.site_setting import site_setting
@@ -335,15 +338,8 @@ async def send_message_forget(profile_id: int, to_uid: str, text: str,
 
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'DELETE FROM message'
-                ' WHERE profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'out' AND text = %s"
-                '   AND created_at BETWEEN %s - INTERVAL %s SECOND'
-                '                      AND %s + INTERVAL %s SECOND',
-                (int(profile_id), str(to_uid)[:32], str(text)[:2000],
-                 at, int(window_sec), at, int(window_sec)))
-            gone = int(db.rowcount or 0)
+            gone = await message_drop_said(db, int(profile_id), str(to_uid)[:32],
+                                           str(text)[:2000], at, int(window_sec))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] непрочитанная реплика не убралась: {e}')
@@ -377,14 +373,11 @@ async def send_message_remember(profile_id: int, to_uid: str, text: str,
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'INSERT IGNORE INTO message '
-                '(profile_id, sender_uid, sender_name, text, message_uid, direction,'
-                ' is_answered, source, by_agent, media) '
-                "VALUES (%s, %s, %s, %s, %s, 'out', 1, %s, %s, %s)",
-                (profile_id, str(to_uid)[:32], '', str(text)[:2000], str(message_uid)[:64],
-                 str(source), 1 if by_agent else 0,
-                 json.dumps(media) if media else None))
+            await message_add(
+                db, profile_id=profile_id, sender_uid=str(to_uid)[:32], sender_name='',
+                text=str(text)[:2000], message_uid=str(message_uid)[:64],
+                direction='out', is_answered=1, source=str(source),
+                by_agent=1 if by_agent else 0, media=media)
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] отправленное не записалось: {e}')
@@ -461,21 +454,7 @@ async def _answered_mark(profile_id: int, to_uid: str, upto: int = 0) -> None:
     """
     try:
         async with mysql_get_db_async() as db:
-            if int(upto or 0):
-                await db.execute('SELECT created_at FROM message WHERE id = %s',
-                                 (int(upto),))
-                row = await db.fetchone()
-                at = (row or {}).get('created_at')
-                await db.execute(
-                    'UPDATE message SET is_answered = 1 '
-                    " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in'"
-                    '   AND is_answered = 0 AND (id <= %s OR created_at < %s)',
-                    (profile_id, str(to_uid)[:32], int(upto), at))
-            else:
-                await db.execute(
-                    'UPDATE message SET is_answered = 1 '
-                    " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in' AND is_answered = 0",
-                    (profile_id, str(to_uid)[:32]))
+            await message_mark_answered(db, profile_id, str(to_uid)[:32], int(upto or 0))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] пометка «отвечено» не проставилась: {e}')

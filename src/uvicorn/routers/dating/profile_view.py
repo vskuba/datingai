@@ -25,6 +25,7 @@ from src.dating.chat_reply import (chat_reply_hanging,
                                    chat_reply_pending)
 from src.dating.message_twin import message_twin_skip
 from src.dating.json_column import json_column_list, json_column_load
+from src.dating.message_repository import message_mark_read, message_name
 from src.dating.online import online_check
 from src.dating.profile_card import profile_card_edited
 from src.dating.profile_param import profile_param_fields, profile_param_frame
@@ -187,9 +188,7 @@ async def profile_view_read(profile_id: int,
     await profile_row(profile_id)
 
     async with mysql_get_db_async() as db:
-        await db.execute("UPDATE message SET is_read = 1 "
-                         " WHERE profile_id = %s AND direction = 'in' AND is_read = 0", (profile_id,))
-        read = db.rowcount
+        read = await message_mark_read(db, int(profile_id))
         await db.connection.commit()
 
     return {'result': {'read': read}}
@@ -361,11 +360,7 @@ async def profile_view_card(profile_id: int, page: int = 1,
             # равно. Спрашиваем на показанных, а не на всех: незаполненных единицы,
             # и лишний запрос дешевле, чем чтение строк в общей группировке.
             if not contact['name']:
-                await db.execute(
-                    'SELECT MAX(sender_name) AS name FROM message '
-                    ' WHERE profile_id = %s AND sender_uid = %s AND sender_name <> %s',
-                    (profile_id, contact['uid'], ''))
-                contact['name'] = ((await db.fetchone()) or {}).get('name') or ''
+                contact['name'] = await message_name(db, profile_id, contact['uid'])
 
     # Адрес анкеты на самом сайте: шаблон сайта плюс её номер.
     #

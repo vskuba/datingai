@@ -894,9 +894,9 @@ class TestTheUnreadLineIsNotInTheTalk:
         """
         import inspect
 
-        from src.dating import send
+        from src.dating import message_repository
 
-        body = inspect.getsource(send.send_message_forget)
+        body = inspect.getsource(message_repository.message_drop_said)
 
         assert 'sender_uid = %s' in body, 'уборка не смотрит на собеседника'
         assert 'text = %s' in body, 'уборка сносит по паре, не глядя на текст'

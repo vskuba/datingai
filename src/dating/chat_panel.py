@@ -42,7 +42,6 @@
 заводим мы у себя не всех.
 """
 
-import json
 import re
 from datetime import datetime, timedelta
 
@@ -52,12 +51,11 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 from src.dating.feed import feed_write
 from src.dating.invite_history import invite_history_carry
+from src.dating.message_repository import message_add_panel
 from src.dating.people import people_name_case
 from src.dating.profile_uid import profile_uid_map
 from src.dating.scenario_field import scenario_field
 
-from src.dating.message_twin import (message_twin_absent,
-                                     message_twin_absent_args)
 from src.dating.scenario import scenario_run
 from src.dating.site_presence import site_presence
 from src.dating.site.site_registry import site_registry_import
@@ -428,12 +426,7 @@ async def chat_panel_save(rows: list) -> dict:
             # ⚠ Собеседнику при этом уходило **одно** сообщение: у журнала сайта
             # двойников нет, двоилась только наша таблица.
             #
-            # Проверка стоит **внутри вставки**, а не отдельным запросом: между
-            # ними успевает пройти другой заход импорта, и дубль появился бы ровно
-            # в ту щель, которую мы закрываем.
-            #
-            # `INSERT IGNORE` остаётся: он ловит **свой** повтор — тот же номер
-            # панели из пересекающихся диапазонов, — а это другой случай.
+            # Проверка стоит **внутри вставки** — `message_add_panel`.
             #
             # ⚠⚠ Его реплика, опоздавшая к нам **после** нашего ответа, ложится
             # временем приёма, а не сайта (`_late_at`): иначе по часам сайта она
@@ -443,27 +436,7 @@ async def chat_panel_save(rows: list) -> dict:
             # (`said_at`), и агент тоже должен видеть вопрос после своего ответа.
             sent_at = await _late_at(db, row)
             row['sent_at'] = sent_at
-            await db.execute(
-                'INSERT IGNORE INTO message'
-                ' (profile_id, sender_uid, sender_name, text, message_uid, direction,'
-                '  is_read, source, created_at, media)'
-                # Не разобралось время — ставим время импорта: потерять сообщение
-                # из-за неожиданного формата даты хуже, чем показать его не тем часом.
-                " SELECT %s, %s, %s, %s, %s, %s, 1, 'panel',"
-                " COALESCE(NULLIF(%s, ''), NOW()), %s"
-                ' FROM DUAL WHERE 1 = 1'
-                + message_twin_absent(row['direction']),
-                (row['profile_id'], row['sender_uid'], row['sender_name'], row['text'],
-                 row['message_uid'], row['direction'], sent_at,
-                 json.dumps(row['media']) if row.get('media') else None)
-                # ⚠ Значения условия собирает **само правило**: текст уходит в
-                # него несколько раз, и счёт глазами сдвигался бы молча при
-                # первой же правке условия. Направление туда не идёт — от него
-                # зависит сам допуск, и оно вшито в текст запроса.
-                + message_twin_absent_args(
-                    row['profile_id'], row['sender_uid'], row['text'],
-                    row['sent_at']))
-            if db.rowcount:
+            if await message_add_panel(db, row, sent_at):
                 added += 1
                 # ⚠⚠ **Доложить соседу — то, что реально легло.** Строка легла
                 # значит, что у нас её не было; не было у нас — не было и у

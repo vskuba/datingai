@@ -54,6 +54,7 @@ from src.dating.chat_intention import chat_intention_do_allowed
 from src.dating.companion_gallery import (companion_gallery_chat_group,
                                          companion_gallery_fresh, companion_gallery_pick)
 from src.dating.dice import dice_steady
+from src.dating.message_repository import message_heard_count
 from src.dating.site.site_registry import site_registry_chat
 from src.dating.site_setting import site_seconds
 
@@ -208,11 +209,7 @@ async def _due(profile: dict, presence: dict, uid: str) -> bool:
         if shown.get('last_at') and int(shown.get('ago') or 0) < gap:
             return False
 
-        await db.execute(
-            "SELECT COUNT(*) AS n FROM message WHERE profile_id = %s AND sender_uid = %s"
-            "   AND direction = 'in' AND (%s IS NULL OR created_at > %s)",
-            (profile_id, uid, shown.get('last_at'), shown.get('last_at')))
-        his = int(((await db.fetchone()) or {}).get('n') or 0)
+        his = await message_heard_count(db, profile_id, uid, shown.get('last_at'))
 
     need = dice_steady(f'photo_gift:{profile_id}:{uid}:{shown.get("last_at") or ""}',
                        PHOTO_GIFT_AFTER_MIN, PHOTO_GIFT_AFTER_MAX)

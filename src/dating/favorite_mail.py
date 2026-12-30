@@ -111,6 +111,7 @@ from src.dating.favorite_mail_template import (favorite_mail_library_on,
 from src.dating.json_column import json_column_list
 from src.dating.mail_wait import mail_wait_left, mail_wait_skip
 from src.dating.mail_shot import MAIL_SHOT_KEY, mail_shot_pick
+from src.dating.message_repository import message_heard_last
 from src.dating.online import online_show
 from src.dating.schedule import schedule_now
 from src.dating.site_setting import site_seconds, site_setting
@@ -1781,11 +1782,7 @@ def _girl_sent_union(key: str, uid_key: str) -> str:
 async def _talk_left(profile_id: int, uid: str) -> int:
     """Сколько секунд письму ждать, пока пара говорит в чате. Ноль — не говорит."""
     async with mysql_get_db_async() as db:
-        await db.execute(
-            'SELECT TIMESTAMPDIFF(SECOND, MAX(created_at), NOW()) AS since'
-            '  FROM message WHERE profile_id = %s AND sender_uid = %s'
-            "   AND direction = 'in'", (int(profile_id), str(uid)))
-        since = ((await db.fetchone()) or {}).get('since')
+        since = (await message_heard_last(db, int(profile_id), str(uid)))['ago']
 
     return (0 if since is None
             else max(0, FAVORITE_MAIL_TALK_WAIT_SEC - int(since)))

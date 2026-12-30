@@ -21,6 +21,7 @@ from src.dating.chat_panel import (CHAT_PANEL_DAYS, chat_panel_import,
 from src.dating.initiative import initiative_blocked
 from src.dating.message_twin import message_twin_skip
 from src.dating.json_column import json_column_load
+from src.dating.message_repository import message_mark_read, message_name
 from src.dating.site_presence import site_presence
 from src.dating.site.site_registry import site_registry_import
 from src.rhapsody.rhapsody_api import RhapsodyError, rhapsody_api_scenario_find
@@ -187,12 +188,7 @@ async def chat_dialog_read(profile_id: int, uid: str,
     Право — на просмотр: пометка «я это видел» не меняет ни текста, ни работы.
     """
     async with mysql_get_db_async() as db:
-        await db.execute(
-            "UPDATE message SET is_read = 1"
-            " WHERE profile_id = %s AND sender_uid = %s"
-            "   AND direction = 'in' AND is_read = 0",
-            (int(profile_id), str(uid)))
-        read = int(db.rowcount or 0)
+        read = await message_mark_read(db, int(profile_id), str(uid))
         await db.connection.commit()
 
     return {'result': {'read': read}}
@@ -433,11 +429,8 @@ async def chat_dialogs(site_id: int = 0, profile_id: int = 0, page: int = 1,
             # Имя из переписки — только тем, кого нет в `dating_contact`: сайт
             # отдаёт список собеседниц не целиком, а подпись строке нужна всё равно.
             if not contact['name']:
-                await db.execute(
-                    'SELECT MAX(sender_name) AS name FROM message'
-                    ' WHERE profile_id = %s AND sender_uid = %s AND sender_name <> %s',
-                    (int(contact['profile_id']), contact['uid'], ''))
-                contact['name'] = ((await db.fetchone()) or {}).get('name') or ''
+                contact['name'] = await message_name(
+                    db, int(contact['profile_id']), contact['uid'])
 
     # ⚠ Оба числа значка — **до** ответа, одним ходом: ответ уже собран, и
     # запрос после него дал бы список и значок с разных моментов времени.

@@ -44,6 +44,7 @@ import time
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 from redis_.redis_ import redis_conn_get
+from src.dating.message_repository import message_heard
 
 # Ключ снимка «кто в сети» по сайту. Тот же, что кладёт `people.py`; вид
 # ключа держим строкой здесь, чтобы не тянуть импортом весь модуль ручек — он
@@ -195,20 +196,14 @@ async def online_wrote_recently(profile_id: int, uid: str) -> bool:
     """
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT 1 FROM message'
-                ' WHERE profile_id = %s AND sender_uid = %s'
-                "   AND direction = 'in'"
-                '   AND received_at >= NOW() - INTERVAL %s SECOND'
-                ' LIMIT 1',
-                (int(profile_id), str(uid or ''), int(ONLINE_WROTE_SEC)))
-            rows = await db.fetchall()
+            wrote = await message_heard(db, int(profile_id), str(uid or ''),
+                                        int(ONLINE_WROTE_SEC))
     except Exception as e:
         logger_info(f'[dating] свежее входящее не спросилось: {e}')
 
         return False
 
-    return bool(rows)
+    return wrote
 
 
 # Разобранный снимок по сайту: `(текст из Redis, снимок с набором номеров)`.

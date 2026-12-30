@@ -29,6 +29,7 @@ from src.dating.people import people_name_case
 from src.dating.scenario import scenario_find
 
 from src.dating.log import log_message_in, log_write
+from src.dating.message_repository import message_add_page
 from src.dating.role import ROLE_DEFAULT, role_scenario
 
 # Сколько диалогов читаем за раз. ACTIVE у живой анкеты — единицы, но открытие
@@ -206,16 +207,9 @@ async def _messages_save(profile_id: int, uid: str, who: str, flow: list) -> int
         async with mysql_get_db_async() as db:
             for no, (side, text) in enumerate(flow):
                 answered = 1 if (side == 'out' or no < last_out) else 0
-                await db.execute(
-                    'INSERT INTO message '
-                    '(profile_id, sender_uid, sender_name, text, message_uid, direction, is_answered) '
-                    'VALUES (%s, %s, %s, %s, %s, %s, %s) '
-                    'ON DUPLICATE KEY UPDATE is_answered = VALUES(is_answered)',
-                    (profile_id, str(uid)[:32], str(who)[:190], str(text)[:2000],
-                     DIALOG_UID.format(uid=uid, no=no + 1)[:64],
-                     side, answered))
-                # `rowcount` у обновления равен 2, у вставки — 1: считаем только новое.
-                saved += int(db.rowcount == 1)
+                saved += int(await message_add_page(
+                    db, profile_id, str(uid)[:32], str(who)[:190], str(text)[:2000],
+                    DIALOG_UID.format(uid=uid, no=no + 1)[:64], side, bool(answered)))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] переписка не записалась: {e}')

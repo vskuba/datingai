@@ -33,6 +33,7 @@ from src.dating.chat_history import chat_history_incoming
 from src.dating.feed import feed_write
 from src.dating.invite_history import invite_history_carry
 from src.dating.log import log_message_in
+from src.dating.message_repository import message_add, message_heard
 from src.dating.proxy import proxy_url
 from src.dating.site.site_registry import site_registry_chat
 
@@ -217,11 +218,7 @@ async def _message_save(profile_id: int, message: dict) -> bool:
         async with mysql_get_db_async() as db:
             # Существование, а не счёт: у разговора бывают сотни реплик, а вопрос
             # тут двоичный. Индекс тот же — `idx_dating_message_dialog`.
-            await db.execute(
-                'SELECT 1 FROM message'
-                " WHERE profile_id = %s AND sender_uid = %s AND direction = 'in'"
-                ' LIMIT 1', (profile_id, message['sender_uid']))
-            first = not await db.fetchone()
+            first = not await message_heard(db, profile_id, message['sender_uid'])
 
             # ⚠⚠ **Первый ответ — момент, когда приглашения становятся диалогом.**
             # Инвайты в переписку не пишутся: пока человек молчит, разговора нет,
@@ -236,12 +233,10 @@ async def _message_save(profile_id: int, message: dict) -> bool:
             if first:
                 await invite_history_carry(db, profile_id, message['sender_uid'])
 
-            await db.execute(
-                'INSERT IGNORE INTO message '
-                '(profile_id, sender_uid, sender_name, text, message_uid) VALUES (%s, %s, %s, %s, %s)',
-                (profile_id, message['sender_uid'], message['sender_name'],
-                 message['text'], message['message_uid']))
-            added = bool(db.rowcount)
+            added = await message_add(
+                db, profile_id=profile_id, sender_uid=message['sender_uid'],
+                sender_name=message['sender_name'], text=message['text'],
+                message_uid=message['message_uid'])
             await db.connection.commit()
 
         if added:

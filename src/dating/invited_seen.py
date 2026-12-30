@@ -20,6 +20,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.chat_intention import chat_intention_delivered
+from src.dating.message_repository import message_mark_agent
 from src.dating.message_twin import MESSAGE_TWIN_WINDOW_OUT, message_twin_same
 from src.rhapsody.rhapsody_api import rhapsody_api_chat_delivered
 
@@ -62,10 +63,7 @@ async def invited_seen(table: str, card: dict) -> bool:
             if not row:
                 return False
 
-            await db.execute(
-                'UPDATE message SET by_agent = 1,'
-                '  history_at = COALESCE(history_at, NOW()) WHERE id = %s',
-                (int(row['id']),))
+            await message_mark_agent(db, int(row['id']))
             await db.connection.commit()
     except Exception as e:
         logger_info(f'[dating] журнал сайта о приглашении не спросился: {e}')

@@ -43,6 +43,7 @@ from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
 from src.dating.message_twin import message_twin_skip
+from src.dating.message_repository import message_mark_told, message_mark_told_uid
 
 # Сколько ждать, прежде чем счесть исходящую строку из панели чужой. ⚠ Это не
 # вежливость, а **окно гонки**: между «сайт принял кадр» и нашей записью в
@@ -145,11 +146,7 @@ async def chat_history_incoming(profile_id: int, message: dict) -> bool:
 
         if message.get('message_uid'):
             async with mysql_get_db_async() as db:
-                await db.execute(
-                    'UPDATE message SET history_at = NOW()'
-                    ' WHERE profile_id = %s AND message_uid = %s'
-                    '   AND history_at IS NULL',
-                    (int(profile_id), str(message['message_uid'])))
+                await message_mark_told_uid(db, int(profile_id), str(message['message_uid']))
                 await db.connection.commit()
 
         return True
@@ -448,9 +445,7 @@ async def _said_one(row: dict) -> bool:
         # привезёт её позже, и повторный доклад сосед узнает по `source_uid`.
         if row.get('id'):
             async with mysql_get_db_async() as db:
-                await db.execute(
-                    'UPDATE message SET history_at = NOW()'
-                    ' WHERE id = %s AND history_at IS NULL', (int(row['id']),))
+                await message_mark_told(db, int(row['id']))
                 await db.connection.commit()
 
         return True

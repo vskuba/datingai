@@ -215,6 +215,28 @@ send_queue:
       - "class DatingSendQueue:*"
       - "*class *(DatingSendQueue):*"
 
+# --- The correspondence ------------------------------------------------------
+
+message_repository:
+  description: The only file that writes to the table of messages
+  files: "src/dating/message_repository.py"
+  code:
+    contain: "async def message_add(*"
+message_reader:
+  description: Everyone else reads the messages and writes them through the repository
+  files:
+    - "src/dating/**/*.py"
+    - "src/uvicorn/**/*.py"
+    - "src/worker/**/*.py"
+    - "src/cronjob/*.py"
+  except: "src/dating/message_repository.py"
+  text:
+    not_contain:
+      - "*UPDATE message SET*"
+      - "*INTO message *"
+      - "*INTO message'*"
+      - "*DELETE FROM message *"
+
 # --- Rounds ------------------------------------------------------------------
 
 round_skeleton:

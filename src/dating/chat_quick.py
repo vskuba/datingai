@@ -86,6 +86,7 @@ from src.dating.block import block_pairs
 from src.dating.chat_history import chat_history_her_line
 from src.dating.chat_quick_pick import _last_quick as _quick_used, chat_quick_pick
 from src.dating.feed import feed_write
+from src.dating.message_repository import message_quick_went
 from src.dating.online import online_sure, online_wrote_recently
 from src.dating.send import send_message
 from src.dating.site_presence import site_presence
@@ -541,12 +542,7 @@ async def _quick_went(profile_id: int, uid: str, since) -> bool:
     """Ушла ли паре быстрая строка после его реплики. Сбой — «ушла»: две подряд хуже."""
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT 1 FROM message'
-                " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
-                "   AND direction = 'out' AND created_at >= %s LIMIT 1",
-                (int(profile_id), str(uid), since or '1970-01-01'))
-            return bool(await db.fetchone())
+            return await message_quick_went(db, int(profile_id), str(uid), since=since)
     except Exception as e:
         logger_info(f'[dating] быстрые строки {profile_id} → {uid} не спросились: {e}')
 
@@ -571,12 +567,8 @@ async def _quick_recent(profile_id: int, uid: str, gap_sec: int) -> bool:
         return False
     try:
         async with mysql_get_db_async() as db:
-            await db.execute(
-                'SELECT 1 FROM message'
-                " WHERE profile_id = %s AND sender_uid = %s AND source = 'quick'"
-                "   AND direction = 'out' AND created_at > NOW() - INTERVAL %s SECOND"
-                ' LIMIT 1', (int(profile_id), str(uid), int(gap_sec)))
-            return bool(await db.fetchone())
+            return await message_quick_went(db, int(profile_id), str(uid),
+                                            within_sec=int(gap_sec))
     except Exception as e:
         logger_info(f'[dating] недавние быстрые {profile_id} → {uid} не спросились: {e}')
 

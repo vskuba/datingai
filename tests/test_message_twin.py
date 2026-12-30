@@ -387,7 +387,7 @@ class TestBothSidesShareOneRule:
     def test_the_import_uses_the_shared_condition(self):
         import inspect
 
-        import src.dating.chat_panel as mod
+        import src.dating.message_repository as mod
 
         assert 'message_twin_absent' in inspect.getsource(mod), \
             'импорт снова судит о дублях по-своему'
@@ -884,7 +884,7 @@ class TestTheValuesComeFromTheRule:
     def test_the_import_does_not_count_them_itself(self):
         import inspect
 
-        import src.dating.chat_panel as mod
+        import src.dating.message_repository as mod
 
         assert 'message_twin_absent_args' in inspect.getsource(mod), \
             'импорт снова перечисляет значения условия сам'
