@@ -41,6 +41,7 @@
 
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from uuid import uuid4
 
 from logging_.logging_ import logger_info
@@ -70,6 +71,7 @@ from src.dating.companion_card import (companion_name_known)
 from src.dating.companion_ref import companion_ref_foreign, companion_title
 from src.dating.invited_seen import invited_seen
 from src.dating.block import block_add, block_deny
+from src.dating.chat_child import CHAT_CHILD_LINES
 from src.dating.chat_history import chat_history_her_line, chat_history_said_before
 from src.dating.chat_panel import CHAT_PANEL_PREFIX
 from src.dating.online import online_sure, online_wrote_recently
@@ -602,6 +604,12 @@ async def _out_sent(turn: DatingAnswerTurn) -> None:
     # не должна. Вопрос один — «реплика дошла», — и ответов на него
     # два: отметка у соседа и открытие обещания у нас.
     await chat_intention_delivered(message_id)
+    # Готовая строка вместо текста агента: обмена у соседа за ней нет, и без
+    # доклада агент не знал бы, что сказано.
+    if answer in CHAT_CHILD_LINES:
+        await chat_history_her_line(
+            profile_id, uid, name, answer, f"guard:{int(ready['id'])}",
+            datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M:%S'))
     await _gift_close(profile, uid, gift)
     run.sent += 1
     await chat_reply_sent(int(ready['id']))

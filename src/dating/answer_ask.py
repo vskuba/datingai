@@ -10,6 +10,7 @@ import json
 from logging_.logging_ import logger_info
 
 from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_chat_talk)
+from src.dating.chat_child import (chat_child_caught, chat_child_line)
 from src.dating.chat_intention import (chat_intention_put)
 from src.dating.photo_gift import (photo_gift_due)
 from src.dating.site_presence import site_presence
@@ -390,6 +391,17 @@ async def _agent_ask(agent_id: int, question: str, language: str,
                        **agent_vars(profile, card or {})})
     except RhapsodyError as e:
         return '', str(e), 0, {}
+
+    # ⚠⚠⚠ Ребёнок в откровенном разговоре: текст агента не уходит никуда
+    # (`chat_child.py`). Стоит **до** намерений: снимок к такой реплике не нужен
+    # тоже. Номер обмена — ноль: сосед не отметит непроизнесённое доставленным.
+    if await chat_child_caught(int(profile.get('id') or 0), uid, question, got['text']):
+        logger_info(f"[dating] ребёнок в откровенном разговоре: анкета "
+                    f"#{profile.get('id')} → {uid}, ответ агента не взят")
+        if question and not mail:
+            return chat_child_line(), '', 0, {}
+
+        return '', 'в тексте ребёнок, а разговор откровенный', 0, {}
 
     # ⚠⚠ **Намерения прогона — одной точкой на все каналы.** Сюда приходят чат,
     # инициатива, письмо первым и ответ на письмо; отдай мы `intentions` наверх
