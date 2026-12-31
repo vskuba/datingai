@@ -69,7 +69,7 @@ jobs:
           LEKALO14: /tmp/lekalo14/bin/lekalo14
         run: |
           python3 -m venv /tmp/lekalo14
-          /tmp/lekalo14/bin/pip -q install "lekalo14==1.5.6"
+          /tmp/lekalo14/bin/pip -q install "lekalo14==1.5.7"
           bash .github/lekalo14_lock.sh "gh workflow deploy"
 
       # Без этого шага **вторая и все следующие выкладки падают**. `scp-action`
