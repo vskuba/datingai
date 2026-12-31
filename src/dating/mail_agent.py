@@ -150,13 +150,14 @@ MAIL_REMIX_SHARE_MAX = 0.25
 # пропустил, и они ушли мужчине (анкета 41 → Angel, 30.12.2026: 1990 знаков при
 # шаблоне в 214). Живые пересказы длиннее шаблона не больше чем в 1,4 раза.
 MAIL_REMIX_LONGER_MAX = 2
-MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)',
+MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)'
+                             r'|\bits joke and its boldness\b|\bletter stays hot\b',
                              re.IGNORECASE)
 
 # ⚠ **Время суток письмо не называет**: мужчина в другом поясе и откроет его в любой
 # час. Слова стоят в самих шаблонах (190 из 1224), и судья у соседа их пропускает.
 MAIL_REMIX_CLOCK = re.compile(
-    r'\b(?:tonight|this (?:evening|morning)|good ?(?:night|morning|evening))\b',
+    r'\b(?:tonight|(?:this|your) (?:evening|morning|night)|good ?(?:night|morning|evening))\b',
     re.IGNORECASE)
 
 MAIL_REMIX_EMOJI = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')

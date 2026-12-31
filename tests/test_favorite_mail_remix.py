@@ -63,6 +63,7 @@ class TestTheRetelling:
         'She says the same thing to him again; she does not answer the old letter.',
         'Length: 31 to 46 words. One or two emoji.',
         'honey ' * 60,
+        'Am I wild? Its joke and its boldness are kept: a hot letter stays hot.',
     ])
     async def test_the_instructions_are_not_a_letter(self, neighbor, leak):
         """⚠⚠⚠ 30.12.2026, анкета 41 → Angel: мужчине ушёл текст нашего промпта."""
@@ -77,6 +78,7 @@ class TestTheRetelling:
         'How do I steal your eyes this evening, my dear?',
         'I looked up at the stars Tonight and thought of you.',
         'Goodnight kiss for you, honey, come closer.',
+        'Extra marshmallows and a fun guy. How’s your night?',
     ])
     async def test_the_hour_of_the_day_is_not_named(self, neighbor, clock):
         """Он в другом поясе; 30.12.2026 судья пропустил два таких письма."""
