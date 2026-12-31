@@ -56,6 +56,9 @@ CHAT_HISTORY_SAID_WAIT_SEC = 600
 # окно гонки закрыто его ответом, остаётся запас на запись нашей отправки.
 CHAT_HISTORY_SAID_FAST_SEC = 30
 
+# Инвайт, на который он ответил, докладывается не старше этого числа дней.
+CHAT_HISTORY_INVITE_DAYS = 7
+
 # Сколько таких строк докладываем за заход. На проде их 11 за 90 дней, так что
 # потолок здесь — предохранитель от неожиданности, а не рабочее ограничение.
 CHAT_HISTORY_SAID_MAX = 20
@@ -242,7 +245,7 @@ async def chat_history_said(site_id: int, take: int = 0) -> int:
 
 
 async def chat_history_said_before(profile_id: int, uid: str, before) -> int:
-    """Перед ответом на его реплику докладывает сказанное оператором до неё.
+    """Перед ответом докладывает реплики оператора и инвайты до его реплики.
 
     Args:
         profile_id: наша анкета.
@@ -298,6 +301,22 @@ async def chat_history_said_before(profile_id: int, uid: str, before) -> int:
                 (int(profile_id), str(uid), before,
                  int(CHAT_HISTORY_SAID_FAST_SEC), int(CHAT_HISTORY_SAID_MAX)))
             rows = await db.fetchall() or []
+            # ⚠⚠ Инвайты, на которые он ответил: у соседа их нет вовсе. 30.12.2026
+            # анкета 83 → 496847: на «My boss made me redo…» он спросил «Why did
+            # he that?», а агент, не видя инвайта, рассказал про одеяло.
+            await db.execute(
+                'SELECT id, profile_id, sender_uid, sender_name, text,'
+                '       message_uid, created_at'
+                '  FROM message'
+                ' WHERE profile_id = %s AND sender_uid = %s'
+                "   AND source = 'invite' AND history_at IS NULL"
+                '   AND created_at <= %s'
+                '   AND created_at >= NOW() - INTERVAL %s DAY'
+                ' ORDER BY created_at DESC LIMIT %s',
+                (int(profile_id), str(uid), before,
+                 int(CHAT_HISTORY_INVITE_DAYS), int(CHAT_HISTORY_SAID_MAX)))
+            rows = sorted([*rows, *(await db.fetchall() or [])],
+                          key=lambda row: row['created_at'])
     except Exception as e:
         logger_info(f'[dating] сказанное оператором перед ответом не спросилось: {e}')
 

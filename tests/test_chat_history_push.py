@@ -515,6 +515,50 @@ class TestTheOperatorLineGoesBeforeTheAnswer:
         assert await chat_history_said_before(girl, UID, his) == 0
 
 
+class TestTheInviteHeAnsweredIsTold:
+    """⚠⚠ Он ответил на инвайт — агент обязан видеть, на что именно.
+
+    LadaDate 83 → 496847, 30.12.2026: «Why did he that?» на наш инвайт про
+    начальника, а агент рассказал про одеяло.
+    """
+
+    @staticmethod
+    async def _invite(girl: int, text: str, ago: str) -> int:
+        async with mysql_get_db_async() as db:
+            await db.execute(
+                "INSERT INTO message (profile_id, sender_uid, sender_name, text,"
+                " message_uid, direction, is_read, source, by_agent, created_at)"
+                " VALUES (%s, %s, '', %s, %s, 'out', 1, 'invite', 1,"
+                f"         NOW() - INTERVAL {ago})",
+                (girl, UID, text, f'invite-{uuid.uuid4().hex[:10]}'))
+            row = db.lastrowid
+            await db.connection.commit()
+
+        return row
+
+    async def test_told_once_and_in_the_order_of_time(self, girl, put):
+        from src.dating.chat_history import chat_history_said_before
+
+        newer = await self._invite(girl, 'My boss made me redo it', '1 MINUTE')
+        await self._invite(girl, 'I crave your quiet confidence', '40 MINUTE')
+        his = await TestTheOperatorLineGoesBeforeTheAnswer._his_time(girl, 10)
+
+        assert await chat_history_said_before(girl, UID, his) == 2
+        assert [one['answer'] for one in put] == [
+            'I crave your quiet confidence', 'My boss made me redo it']
+        assert await TestWhatTheOperatorWroteInThePanel._marked(newer) is not None
+        assert await chat_history_said_before(girl, UID, his) == 0, 'дважды'
+
+    async def test_an_old_one_or_a_later_one_is_not_told(self, girl, put):
+        from src.dating.chat_history import chat_history_said_before
+
+        await self._invite(girl, 'давний', '9 DAY')
+        his = await TestTheOperatorLineGoesBeforeTheAnswer._his_time(girl, 300)
+        await self._invite(girl, 'после него', '1 MINUTE')
+
+        assert await chat_history_said_before(girl, UID, his) == 0
+
+
 class TestWhatDidNotFitIsSentLater:
     """⚠⚠ Его реплики, не влезшие в потолок захода, досылаются следующими.
 
