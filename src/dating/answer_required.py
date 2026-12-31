@@ -1,6 +1,8 @@
 """Обязательные ответы: очередь Catch Up панели (Luxee) и пропущенные чаты (LadaDate)."""
 
 
+import time
+
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
@@ -20,6 +22,10 @@ from src.dating.site.site_registry import site_registry_chat
 # отправку (485) **всем** анкетам учётки — 14.12.2026 дважды ответ на «[wink]»
 # не ушёл, и вместо агента писал оператор (Yekaterina → Floyd, Kateryna → Bg).
 ANSWER_CATCHUP_STALE_SEC = 120
+
+# Когда пара из очереди впервые увидена без единой реплики: `{(анкета, он): monotonic}`.
+# ⚠ Память процесса, а не база: перезапуск лишь отсчитает две минуты заново.
+_EMPTY_SINCE: dict[tuple[int, str], float] = {}
 
 # Потолок повторов подряд по заданию «напиши повторно» и пауза между ними —
 # настройки сайта (`_required_trim`). Сверх них задание пропускается.
@@ -101,6 +107,25 @@ async def _required_trim(profile: dict, presence: dict, required: set) -> set:
 
     for uid in sorted(required):
         state = await _followup_state(int(profile['id']), uid)
+        # ⚠⚠ **Диалог без единой реплики**: он его открыл и ничего не написал.
+        # Отвечать не на что, а задание запирало учётку полчаса (Margarita → Lee,
+        # 31.12.2026). Две минуты ждём его первую строку — забор мог отстать.
+        if state['empty']:
+            since = _EMPTY_SINCE.setdefault((int(profile['id']), uid), time.monotonic())
+            if time.monotonic() - since < ANSWER_CATCHUP_STALE_SEC:
+                continue
+            error = await site_registry_chat(presence).required_skip(
+                site_id, presence, girl, uid)
+            await log_write(int(profile['id']), 'fail' if error else 'info',
+                            f'Catch Up {uid}: в диалоге нет ни одной реплики — '
+                            + (f'пропуск не удался ({error})' if error
+                               else 'задание пропущено'))
+            if not error:
+                _EMPTY_SINCE.pop((int(profile['id']), uid), None)
+                keep.discard(uid)
+            continue
+        _EMPTY_SINCE.pop((int(profile['id']), uid), None)
+
         # ⚠ Первые секунды после нашей реплики в очереди ещё висит **прежнее**
         # задание «ответь» — панель снимает его не мгновенно. Пропускать его
         # незачем: повтор в это время и так не пишется (`_waiting_find`).
@@ -195,5 +220,6 @@ async def _followup_state(profile_id: int, uid: str) -> dict:
     n = int(ours.get('n') or 0)
 
     return {'ours_last': n > 0,
+            'empty': n == 0 and his is None,
             'followups': max(0, n - 1),
             'quiet_sec': int(ours.get('quiet') or 0)}

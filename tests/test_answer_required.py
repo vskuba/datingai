@@ -211,6 +211,22 @@ class TestFollowUpsHaveALimit:
 
         assert await self._trim(girl, ['u-h']) == {'u-h'} and skipped == []
 
+    async def test_an_empty_dialog_is_skipped_after_two_minutes(self, monkeypatch, girl):
+        """⚠⚠ Он открыл диалог и не написал: отвечать не на что, а замок висит.
+
+        Margarita → Lee, 31.12.2026: полчаса 485 на всю учётку, «[wink]» другой
+        анкете остался без ответа.
+        """
+        skipped = self._wire(monkeypatch)
+        monkeypatch.setattr(answer_required, '_EMPTY_SINCE', {})
+
+        assert await self._trim(girl, ['u-0']) == {'u-0'} and skipped == [], \
+            'его первая строка могла ещё не доехать'
+
+        answer_required._EMPTY_SINCE[(girl, 'u-0')] -= answer_required.ANSWER_CATCHUP_STALE_SEC
+
+        assert await self._trim(girl, ['u-0']) == set() and skipped == ['u-0']
+
     async def test_failed_skip_keeps_the_pair(self, monkeypatch, girl):
         """Не снялось — пара остаётся обязательной: лишний повтор лучше замка."""
         self._wire(monkeypatch, skip_error='сокет отказал')
