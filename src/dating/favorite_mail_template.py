@@ -26,6 +26,8 @@ from mysql_.mysql_ import mysql_get_db_async
 FAVORITE_MAIL_SEASONS = {
     'christmas': ((12, 1), (12, 26)),
     'new_year': ((12, 20), (1, 10)),
+    # «Год кончается», «сейчас декабрь»: с 1 января такое письмо врёт (01.01.2027).
+    'year_end': ((12, 1), (12, 31)),
     'winter': ((12, 1), (2, 29)),
     'valentine': ((2, 7), (2, 14)),
     'spring': ((3, 1), (5, 31)),

@@ -40,6 +40,7 @@ class TestTheSeasonFits:
     @pytest.mark.parametrize('day, season, fits', [
         (date(2026, 12, 25), 'christmas', True), (date(2026, 12, 27), 'christmas', False),
         (date(2026, 12, 31), 'new_year', True), (date(2027, 1, 10), 'new_year', True),
+        (date(2026, 12, 31), 'year_end', True), (date(2027, 1, 1), 'year_end', False),
         (date(2027, 1, 11), 'new_year', False), (date(2028, 2, 29), 'winter', True),
         (date(2027, 3, 1), 'winter', False), (SPRING, '', True),
     ])
