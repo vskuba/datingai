@@ -43,7 +43,10 @@ from src.dating.error import error_catch_install
 
 
 async def main() -> None:
-    """Точка входа задания: прогон и строка в журнал с его итогом."""
+    """Ночной E2E панели: снимает страницы и пишет вердикты; зовёт только Cronicle.
+
+    Search: nightly e2e screenshots of panel pages, e2e verdicts by schedule.
+    """
     # ⚠ Застава журнала: падение задания прежде видел только `app.log`.
     error_catch_install('cronjob')
 
