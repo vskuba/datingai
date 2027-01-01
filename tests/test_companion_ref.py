@@ -370,3 +370,22 @@ class TestTheNameComesFromTheCard:
         assert 'known or said' in body, (
             'карточка перестала быть главной: присланное имя перебивает '
             'известное, и пустая реплика снова выродит ключ')
+
+
+class TestHerOwnNameIsNotHis:
+    """Анкета 61 (Yekaterina), 01.01.2027: «I'd melt into your hands, Yekaterina.»"""
+
+    def test_the_address_is_dropped(self):
+        from src.dating.companion_ref import companion_ref_self_drop as drop
+
+        assert drop("I'd melt into your hands, Yekaterina.", 'Yekaterina') \
+            == "I'd melt into your hands."
+        assert drop('hey, stela, come here', 'STELA') == 'hey, come here'
+
+    def test_her_introduction_and_his_name_stay(self):
+        from src.dating.companion_ref import companion_ref_self_drop as drop
+
+        for text in ("I'm Yekaterina, and you?", 'kiss me, Yekaterinas', 'kiss me, Mike'):
+            assert drop(text, 'Yekaterina') == text
+        assert drop('hi, Bo', 'Bo') == 'hi, Bo'
+        assert drop('hi, there', '') == 'hi, there'

@@ -64,6 +64,8 @@ class TestTheRetelling:
         'Length: 31 to 46 words. One or two emoji.',
         'honey ' * 60,
         'Am I wild? Its joke and its boldness are kept: a hot letter stays hot.',
+        'What happens in your pants, the joke and the boldness stay hot, right now',
+        'Your lips on mine work wonders. But tell me, what exactly happens in it?',
     ])
     async def test_the_instructions_are_not_a_letter(self, neighbor, leak):
         """⚠⚠⚠ 30.12.2026, анкета 41 → Angel: мужчине ушёл текст нашего промпта."""

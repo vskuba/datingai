@@ -236,3 +236,32 @@ class _Server:
 
 def _sent(server) -> list:
     return [data for kind, data in server.sent if kind == 'cl_m_message']
+
+
+class TestAQuickLineOnItsWayIsOurs:
+    async def test_the_whole_pool_of_the_site_counts(self, monkeypatch):
+        """⚠⚠ Быстрая ушла секунду назад и ещё не в `message` — это не оператор.
+
+        Анкета 67 → Reda, 31.12.2026: ответ отменили своим же «ooohh 😍».
+        """
+        from src.dating import send_panel_socket as mod
+
+        class _Db:
+            sql = ''
+
+            async def __aenter__(self):
+                return self
+
+            async def __aexit__(self, *_):
+                return False
+
+            async def execute(self, sql, args):
+                self.sql = sql
+
+            async def fetchall(self):
+                return [{'body': 'ooohh 😍'}] if 'chat_quick' in self.sql else []
+
+        monkeypatch.setattr(mod, 'mysql_get_db_async', _Db)
+
+        assert await mod._quick_texts(67, '2827242', '2026-12-31 22:20:00', 999_344) \
+            == ['ooohh 😍']

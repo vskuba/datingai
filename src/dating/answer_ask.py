@@ -15,6 +15,7 @@ from src.dating.chat_intention import (chat_intention_put)
 from src.dating.photo_gift import (photo_gift_due)
 from src.dating.site_presence import site_presence
 from src.dating.companion_card import (companion_vars_known)
+from src.dating.companion_ref import companion_ref_self_drop
 
 
 # ⚠⚠⚠ Значение `answer_anyway` в **каждом** вызове агента — одно на все дороги
@@ -399,7 +400,7 @@ async def _agent_ask(agent_id: int, question: str, language: str,
         logger_info(f"[dating] ребёнок в откровенном разговоре: анкета "
                     f"#{profile.get('id')} → {uid}, ответ агента не взят")
         if question and not mail:
-            return chat_child_line(), '', 0, {}
+            return chat_child_line(question), '', 0, {}
 
         return '', 'в тексте ребёнок, а разговор откровенный', 0, {}
 
@@ -438,7 +439,11 @@ async def _agent_ask(agent_id: int, question: str, language: str,
     # ⚠ Кортеж из четырёх, а не словарь: вызывающих четверо, и все разбирают
     # его распаковкой. Словарь потребовал бы править каждого ради формы, а не
     # ради дела.
-    return (got['text'], '', int(got.get('message_id') or 0),
+    # ⚠ Письмо не трогаем: там её имя после запятой — подпись.
+    text = got['text'] if mail else companion_ref_self_drop(
+        got['text'], str((card or {}).get('name') or ''))
+
+    return (text, '', int(got.get('message_id') or 0),
             got.get('extra') or {})
 
 

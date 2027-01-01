@@ -32,19 +32,34 @@ CHAT_CHILD_INTIMATE = re.compile(
     r"|between your legs|spread (?:your )?legs|play with yourself|rough hands)\b",
     re.IGNORECASE)
 
+# «No children» ребёнка не называет: 01.01.2027 на вопрос о близости агент написал «I'm
+# not married, no children…», и вместо нормального ответа ушло «family is off this table».
+CHAT_CHILD_NONE = re.compile(
+    r"\b(?:no|without|have no|don[’']?t have|never had)\s+(?:any\s+|a\s+)?"
+    r"(?:children|child|kids?|daughters?|sons?)\b", re.IGNORECASE)
+
 # ⚠ Строк несколько: одинаковую вторую остановил бы сторож дублей (`send.py`).
-CHAT_CHILD_LINES = (
+# ⚠ Наборов два: о семье говорим, только если о ней заговорил **он**, — на прочий
+# вопрос «семью оставим в стороне» звучит невпопад.
+CHAT_CHILD_LINES_FAMILY = (
     'My family stays out of this chat, honey. Here it is only you and me.',
-    'I keep my family private, that is not for this talk. Tell me about yourself.',
     "Let's leave family out of it. I want to talk about the two of us.",
-    'No, family is off this table. Ask me something about me instead.',
-    'That part of my life I keep to myself. What was the best thing in your day?',
+    "Family is a topic for another day. Right now it's just you and me.",
 )
+
+CHAT_CHILD_LINES_SECRET = (
+    'Mmm, I will keep that to myself for now. What about you?',
+    'That stays my little secret, honey. Tell me about you first.',
+    'I like to keep a bit of mystery. What made you think of that?',
+)
+
+CHAT_CHILD_LINES = CHAT_CHILD_LINES_FAMILY + CHAT_CHILD_LINES_SECRET
 
 
 def chat_child_mentioned(*texts: str) -> bool:
     """Назван ли ребёнок хоть в одном из текстов."""
-    return any(CHAT_CHILD_WORDS.search(str(text or '')) for text in texts)
+    return any(CHAT_CHILD_WORDS.search(CHAT_CHILD_NONE.sub(' ', str(text or '')))
+               for text in texts)
 
 
 def chat_child_intimate(*texts: str) -> bool:
@@ -77,6 +92,7 @@ async def chat_child_caught(profile_id: int, uid: str, question: str,
     return chat_child_intimate(*[row['text'] for row in rows])
 
 
-def chat_child_line() -> str:
-    """Готовая строка вместо ответа агента."""
-    return random.choice(CHAT_CHILD_LINES)
+def chat_child_line(question: str) -> str:
+    """Готовая строка вместо ответа агента — по тому, он ли заговорил о семье."""
+    return random.choice(CHAT_CHILD_LINES_FAMILY if chat_child_mentioned(question)
+                         else CHAT_CHILD_LINES_SECRET)

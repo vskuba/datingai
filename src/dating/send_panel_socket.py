@@ -97,8 +97,8 @@ async def send_panel_socket_run(profile: dict, presence: dict, to_uid: str,
         return _result(False, 'у анкеты нет номера на сайте')
 
     # Только когда проверка `since` вообще будет работать (ноль — «не проверять»).
-    ours = await _quick_texts(int(profile.get('id') or 0), str(to_uid), since) \
-        if since else ()
+    ours = await _quick_texts(int(profile.get('id') or 0), str(to_uid), since,
+                              int(profile.get('site_id') or 0)) if since else ()
 
     try:
         async with site_socket_luxee_open(int(profile.get('site_id') or 0),
@@ -187,7 +187,7 @@ def _ms(since) -> int:
     return int(moment.replace(tzinfo=timezone.utc).timestamp() * 1000)
 
 
-async def _quick_texts(profile_id: int, to_uid: str, since) -> list:
+async def _quick_texts(profile_id: int, to_uid: str, since, site_id: int = 0) -> list:
     """Тексты наших быстрых ответов этой пары с момента повода — для проверки `since`.
 
     ⚠ Окно с запасом в 5 секунд **до** повода: наши часы и час базы сверены, но
@@ -207,7 +207,15 @@ async def _quick_texts(profile_id: int, to_uid: str, since) -> list:
                 '   AND created_at >= %s - INTERVAL 5 SECOND',
                 (int(profile_id), str(to_uid)[:32], since))
 
-            return [str(r.get('text') or '') for r in (await db.fetchall() or [])]
+            texts = [str(r.get('text') or '') for r in (await db.fetchall() or [])]
+
+            # ⚠⚠ И весь запас строк сайта: быстрая могла уйти секунду назад и ещё
+            # не лечь в `message` — анкета 67 → Reda, 31.12.2026: своё «ooohh 😍»
+            # принято за слова оператора, ответ ушёл через шесть минут.
+            await db.execute('SELECT body FROM chat_quick WHERE site_id = %s',
+                             (int(site_id),))
+
+            return texts + [str(r.get('body') or '') for r in (await db.fetchall() or [])]
     except Exception as e:
         logger_info(f'[dating] быстрые тексты пары не прочитались: {e}')
 

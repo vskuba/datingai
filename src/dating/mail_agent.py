@@ -151,7 +151,8 @@ MAIL_REMIX_SHARE_MAX = 0.25
 # шаблоне в 214). Живые пересказы длиннее шаблона не больше чем в 1,4 раза.
 MAIL_REMIX_LONGER_MAX = 2
 MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)'
-                             r'|\bits joke and its boldness\b|\bletter stays hot\b',
+                             r'|\b(?:its|the) joke and (?:its|the) boldness\b|\bletter stays hot\b'
+                             r'|\bwhat (?:exactly )?happens in it\b',
                              re.IGNORECASE)
 
 # ⚠ **Время суток письмо не называет**: мужчина в другом поясе и откроет его в любой

@@ -66,6 +66,19 @@ class TestTheRule:
         assert await chat_child.chat_child_caught(
             48, '1', 'ladies with a kid need intense sex', 'you are right')
 
+    def test_no_children_names_no_child(self):
+        """Анкета 68 → Ezed, 31.12.2026: «no children» заменило живой ответ."""
+        for text in ("I'm not married, no children", 'single with no kids',
+                     'I don’t have any children'):
+            assert not chat_child.chat_child_mentioned(text)
+
+        assert chat_child.chat_child_mentioned('I have no time, my daughter waits')
+
+    def test_family_is_named_only_after_him(self):
+        assert chat_child.chat_child_line(ASKS) in chat_child.CHAT_CHILD_LINES_FAMILY
+        assert chat_child.chat_child_line('how often do you have sex?') \
+            in chat_child.CHAT_CHILD_LINES_SECRET
+
     def test_our_own_lines_name_no_child_and_no_sex(self):
         for line in chat_child.CHAT_CHILD_LINES:
             assert not chat_child.chat_child_mentioned(line)

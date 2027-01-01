@@ -204,3 +204,18 @@ def companion_ref_foreign(text: str, title: str = '') -> str:
             return name
 
     return ''
+
+
+def companion_ref_self_drop(text: str, own: str) -> str:
+    """Убирает обращение к собеседнику **её же** именем.
+
+    Анкета 61 (Yekaterina) → 3225841, 01.01.2027: «I'd melt into your hands,
+    Yekaterina.» — модель подставила своё имя вместо его.
+    ⚠ Снимается только обращение после запятой: «I'm Yekaterina» остаётся.
+    """
+    name = str(own or '').strip().split(' ')[0]
+    if len(name) < 3:
+        return text
+
+    return re.sub(rf',[ \t]*{re.escape(name)}(?![\w’\'-])', '', str(text or ''),
+                  flags=re.IGNORECASE)
