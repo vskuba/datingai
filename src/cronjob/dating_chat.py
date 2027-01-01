@@ -44,7 +44,9 @@ from src.worker.dating.chat_worker import chat_worker_enqueue  # noqa: E402
 
 
 async def main() -> None:
-    """Поставить смену, если её нет; сказать словом, что вышло.
+    """Задание Cronicle: вернуть пропавшую смену держателя сокетов в очередь воркера.
+
+    Search: restore the missing chat socket holder shift, enqueue the worker shift by schedule.
 
     ⚠ Молчит, когда смена уже идёт: это **обычный** исход, а не новость.
     Печатай мы «смена уже идёт» каждые пять минут, журнал Cronicle перестали
