@@ -643,6 +643,33 @@ class TestTheWholeTripSurvivesTheExchangeNumber:
             'номер обмена потерялся по дороге от агента до строки пула'
 
 
+class TestHeWroteWhileItWasComposed:
+    async def test_the_card_is_not_laid(self, monkeypatch, girl):
+        """Анкета 48 → Tommy, 01.01.2027: сочиняли 70 секунд, он написал сам."""
+        async def _chat_talk(agent_id, question, variables=None):
+            async with mysql_get_db_async() as db:
+                await db.execute(
+                    'INSERT INTO message (profile_id, message_uid,'
+                    ' sender_uid, direction, text, source, created_at, received_at)'
+                    " VALUES (%s, 'in-mid-1', 'u-mid', 'in', 'hi sweetie',"
+                    " 'panel', NOW(), NOW())", (girl,))
+
+            return {'text': 'how was your day?', 'message_id': 1,
+                    'intentions': {}, 'extra': {}}
+
+        monkeypatch.setattr(answer_ask, 'rhapsody_api_chat_talk', _chat_talk)
+
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT * FROM profile WHERE id = %s', (girl,))
+            profile = dict(await db.fetchone())
+
+        got = await initiative_mod._one(
+            profile, 7, {'uid': 'u-mid', 'name': 'Brian', 'try_no': 1})
+
+        assert got == 'написал сам'
+        assert not await initiative_mod.chat_initiative_waiting(girl, 'u-mid')
+
+
 class TestTheTwoSwitches:
     """⚠⚠ Флага два: набор и отправка."""
 

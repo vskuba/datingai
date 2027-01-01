@@ -75,6 +75,8 @@ Bruce — заход в 08:02, его ответ в 11:02, человек вдо
 """
 
 
+import time
+
 from logging_.logging_ import logger_info
 from mysql_.mysql_ import mysql_get_db_async
 
@@ -87,6 +89,7 @@ from src.dating.companion_ref import companion_ref_foreign, companion_title
 from src.dating.dice import dice_steady
 from src.dating.json_column import json_column_load
 from src.dating.log import log_write
+from src.dating.message_repository import message_heard
 from src.dating.message_twin import message_twin_skip
 from src.dating.site_setting import site_seconds
 
@@ -527,6 +530,7 @@ async def _one(profile: dict, agent: int, pair: dict) -> str:
     # ⚠ Ветку выбирает флаг `initiative`, а не текст вопроса.
     # ⚠ Решения прогона инициативе не нужны: снимок прикладывают к **письму**,
     # а реплика в чат вложений не носит вовсе — как и у чата (`answer_run`).
+    started = time.monotonic()
     text, error, message_id, _ = await _agent_ask(agent, '', language, profile,
                                                   uid=uid, name=name,
                                                   initiative=True)
@@ -541,6 +545,14 @@ async def _one(profile: dict, agent: int, pair: dict) -> str:
         # Агент промолчал — значит разговор и вправду кончен. Это законный исход,
         # и настаивать незачем: молчание тут решение, а не сбой.
         return 'молчит'
+
+    # ⚠⚠ Пока агент сочинял, он написал сам: тишины больше нет, отвечает автоответ.
+    # Уборка (`initiative_round._stale_clean`) такого не видит — карточка ложится уже
+    # **после** его слов. Анкета 48 → Tommy, 01.01.2027: сочиняли 70 секунд, и на его
+    # вопрос ушла посторонняя реплика, а следом ответ.
+    async with mysql_get_db_async() as db:
+        if await message_heard(db, profile_id, uid, int(time.monotonic() - started) + 5):
+            return 'написал сам'
 
     # ⚠ Сторож чужого имени — тот же, что у ответов. Инициатива уходит живому
     # человеку так же, как ответ, и цена ошибки та же.
