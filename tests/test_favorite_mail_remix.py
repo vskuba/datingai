@@ -66,6 +66,8 @@ class TestTheRetelling:
         'Am I wild? Its joke and its boldness are kept: a hot letter stays hot.',
         'What happens in your pants, the joke and the boldness stay hot, right now',
         'Your lips on mine work wonders. But tell me, what exactly happens in it?',
+        'You open this in your time. Still afraid of a girl who takes the lead?',
+        'You open this whenever, wherever. I am waiting for you, honey.',
     ])
     async def test_the_instructions_are_not_a_letter(self, neighbor, leak):
         """⚠⚠⚠ 30.12.2026, анкета 41 → Angel: мужчине ушёл текст нашего промпта."""
@@ -81,6 +83,9 @@ class TestTheRetelling:
         'I looked up at the stars Tonight and thought of you.',
         'Goodnight kiss for you, honey, come closer.',
         'Extra marshmallows and a fun guy. How’s your night?',
+        'It’s late here, I’m tucked under the covers, thinking of you.',
+        'I’m pausing my morning for a quick check-in, darling.',
+        'Evening hits and I’m sad you’re not here.',
     ])
     async def test_the_hour_of_the_day_is_not_named(self, neighbor, clock):
         """Он в другом поясе; 30.12.2026 судья пропустил два таких письма."""

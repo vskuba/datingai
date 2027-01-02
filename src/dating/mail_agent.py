@@ -152,13 +152,15 @@ MAIL_REMIX_SHARE_MAX = 0.25
 MAIL_REMIX_LONGER_MAX = 2
 MAIL_REMIX_LEAK = re.compile(r'\b(?:the|an) old letter\b|\bLength:|\bLanguage \(code\)'
                              r'|\b(?:its|the) joke and (?:its|the) boldness\b|\bletter stays hot\b'
-                             r'|\bwhat (?:exactly )?happens in it\b',
+                             r'|\bwhat (?:exactly )?happens in it\b'
+                             r'|\byou(?:[’\']ll)? open this (?:in your|when|at any)',
                              re.IGNORECASE)
 
 # ⚠ **Время суток письмо не называет**: мужчина в другом поясе и откроет его в любой
 # час. Слова стоят в самих шаблонах (190 из 1224), и судья у соседа их пропускает.
 MAIL_REMIX_CLOCK = re.compile(
-    r'\b(?:tonight|(?:this|your) (?:evening|morning|night)|good ?(?:night|morning|evening))\b',
+    r'\b(?:tonight|(?:this|your|my) (?:evening|morning|night)|good ?(?:night|morning|evening)'
+    r'|late here|(?:evening|night) hits)\b',
     re.IGNORECASE)
 
 MAIL_REMIX_EMOJI = re.compile('[\U0001F300-\U0001FAFF\u2600-\u27BF]')
