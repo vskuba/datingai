@@ -145,7 +145,9 @@ DATING_SITE_DRIVER_DEFAULT = DatingSiteChatGoldenbride.name
 
 
 def site_registry_chat(presence: dict | None = None) -> DatingSiteChat:
-    """Драйвер чата для этого сайта: кадры сокета, отправка, подтверждения.
+    """Класс драйвера чата по ключу `presence.driver`: кадры сокета, подтверждения.
+
+    Search: choose the site driver class by presence.driver.
 
     Args:
         presence: настройка сайта (`browser_site.presence`).
@@ -188,7 +190,7 @@ def site_registry_about(presence: dict | None = None) -> DatingSiteAbout:
 
 
 def site_registry_panel(presence: dict | None = None) -> DatingSitePanel:
-    """Чем читать страницу анкеты в админ-панели агентства этого сайта.
+    """Класс драйвера формы анкеты по ключу `presence.driver`; сам никуда не ходит.
 
     Четвёртая половина драйвера: панель отвечает на свой вопрос — как зовутся поля
     её формы и в каком виде она пишет рост, вес и дату рождения.
@@ -207,7 +209,7 @@ def site_registry_panel(presence: dict | None = None) -> DatingSitePanel:
 
 
 def site_registry_import(presence: dict | None = None) -> DatingSiteImport:
-    """Чем забирать переписку у этого сайта: страница журнала, формат дат, сценарий.
+    """Класс драйвера импорта по ключу `presence.driver`; сам ничего не забирает.
 
     Пятая половина драйвера: панель анкеты знает имена её **формы**, эта знает, где
     в той же панели лежат **строки переписки**. Разведены потому, что у Step2Love
@@ -260,7 +262,7 @@ def site_registry_favorite(presence: dict | None = None):
 
 
 def site_registry_feed(presence: dict | None = None) -> DatingSiteFeed:
-    """Чем сайт отдаёт ленты «Все онлайн» и «Гости»: сценарием или GET'ом.
+    """Класс драйвера лент по ключу `presence.driver`; сам ничего не снимает.
 
     Восьмая грань драйвера. ⚠⚠ Базовый отвечает «по HTTP не умею»
     (`by_http() is False`), и обе ленты идут прежней дорогой — прогоном сценария
