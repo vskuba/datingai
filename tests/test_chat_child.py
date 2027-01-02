@@ -85,6 +85,36 @@ class TestTheRule:
             assert not chat_child.chat_child_intimate(line)
 
 
+class TestTheCut:
+    """Анкета 64 → Martin, 02.01.2027: фраза о ребёнке стоила всего ответа."""
+
+    LIVE = ("Mmm, I can almost feel your hands on me. I’d melt into you, take your time. "
+            "I’m not married, I have one child. What’s your top three values?")
+
+    async def test_the_words_before_the_child_go(self, monkeypatch):
+        _talk(monkeypatch, 'I want sex', 'come closer')
+
+        assert await chat_child.chat_child_cut(64, '1', 'kiss me', self.LIVE) \
+            == 'Mmm, I can almost feel your hands on me. I’d melt into you, take your time.'
+
+    async def test_he_asked_about_the_child(self, monkeypatch):
+        _talk(monkeypatch, 'I want sex')
+
+        assert await chat_child.chat_child_cut(64, '1', ASKS, self.LIVE) == ''
+
+    async def test_the_talk_was_about_the_child(self, monkeypatch):
+        """⚠⚠ «Is she pretty?» ребёнка не называет — его называет переписка."""
+        _talk(monkeypatch, 'tell me about your daughter', 'I want sex')
+
+        assert await chat_child.chat_child_cut(64, '1', 'is she pretty?', self.LIVE) == ''
+
+    async def test_a_scrap_does_not_go(self, monkeypatch):
+        _talk(monkeypatch, 'I want sex')
+
+        assert await chat_child.chat_child_cut(
+            64, '1', 'kiss me', 'Mmm, yes. I have one child. And you?') == ''
+
+
 class TestTheDoor:
 
     @pytest.fixture
@@ -117,6 +147,16 @@ class TestTheDoor:
         assert text in chat_child.CHAT_CHILD_LINES
         assert not error and message_id == 0
 
+    async def test_the_kept_words_go_instead_of_a_ready_line(self, agent, monkeypatch):
+        async def _cut(*_, **__):
+            return 'come closer, honey'
+
+        monkeypatch.setattr(answer_ask, 'chat_child_cut', _cut)
+        text, _, message_id, _ = await answer_ask._agent_ask(
+            1, 'kiss me', 'en', {'id': 48, 'site_id': 343}, uid='1')
+
+        assert text == 'come closer, honey' and message_id == 0
+
     async def test_the_first_line_and_the_letter_do_not_go(self, agent):
         for extra in ({'initiative': True}, {'mail': 'write'}):
             text, error, _, _ = await answer_ask._agent_ask(
@@ -127,4 +167,4 @@ class TestTheDoor:
     def test_the_agent_is_told_what_was_said(self):
         code = inspect.getsource(answer._out_sent)
 
-        assert 'answer in CHAT_CHILD_LINES' in code and 'chat_history_her_line(' in code
+        assert 'if not message_id:' in code and 'chat_history_her_line(' in code

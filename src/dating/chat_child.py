@@ -19,6 +19,9 @@ from mysql_.mysql_ import mysql_get_db_async
 CHAT_CHILD_LOOK = 30
 CHAT_CHILD_HOURS = 24
 
+# Короче этого вырезанный остаток — обрывок, а не ответ: уходит готовая строка.
+CHAT_CHILD_CUT_WORDS = 6
+
 CHAT_CHILD_WORDS = re.compile(
     r"\b(?:daughters?|sons?|child(?:ren|hood)?|kids?|kiddo|toddlers?|bab(?:y|ies) girls?"
     r"|teen(?:s|ager|agers|age|aged)?|underage|minors?|school ?(?:girl|boy)s?"
@@ -80,6 +83,46 @@ async def chat_child_caught(profile_id: int, uid: str, question: str,
     if chat_child_intimate(question, answer):
         return True
 
+    return chat_child_intimate(*await _talk_texts(profile_id, uid))
+
+
+async def chat_child_cut(profile_id: int, uid: str, question: str, answer: str) -> str:
+    """Ответ агента без слов о ребёнке — либо пусто, если обойтись вырезкой нельзя.
+
+    Анкета 64 → Martin, 02.01.2027: к нежному ответу агент приписал «I have one child»,
+    и вместо всего ответа ушло «I will keep that to myself».
+
+    ⚠⚠ Берём только то, что стоит **до** фразы о ребёнке: следующая за ней может
+    продолжать о нём местоимением («She plays tennis»). И лишь когда ребёнка не
+    называл никто — ни он сейчас, ни пара недавно: иначе и начало ответа о нём.
+    """
+    if chat_child_mentioned(question):
+        return ''
+
+    kept = []
+    for part in re.split(r'(?<=[.!?…])\s+', str(answer or '').strip()):
+        if chat_child_mentioned(part):
+            break
+        kept.append(part)
+
+    text = ' '.join(kept).strip()
+    if len(text.split()) < CHAT_CHILD_CUT_WORDS:
+        return ''
+
+    if chat_child_mentioned(*await _talk_texts(profile_id, uid)):
+        return ''
+
+    return text
+
+
+def chat_child_line(question: str) -> str:
+    """Готовая строка вместо ответа агента — по тому, он ли заговорил о семье."""
+    return random.choice(CHAT_CHILD_LINES_FAMILY if chat_child_mentioned(question)
+                         else CHAT_CHILD_LINES_SECRET)
+
+
+async def _talk_texts(profile_id: int, uid: str) -> list[str]:
+    """Последние реплики пары — обе стороны."""
     async with mysql_get_db_async() as db:
         await db.execute(
             'SELECT text FROM message'
@@ -89,10 +132,4 @@ async def chat_child_caught(profile_id: int, uid: str, question: str,
             (int(profile_id), str(uid), CHAT_CHILD_HOURS, CHAT_CHILD_LOOK))
         rows = await db.fetchall()
 
-    return chat_child_intimate(*[row['text'] for row in rows])
-
-
-def chat_child_line(question: str) -> str:
-    """Готовая строка вместо ответа агента — по тому, он ли заговорил о семье."""
-    return random.choice(CHAT_CHILD_LINES_FAMILY if chat_child_mentioned(question)
-                         else CHAT_CHILD_LINES_SECRET)
+    return [row['text'] for row in rows]

@@ -10,7 +10,7 @@ import json
 from logging_.logging_ import logger_info
 
 from src.rhapsody.rhapsody_api import (RhapsodyError, rhapsody_api_chat_talk)
-from src.dating.chat_child import (chat_child_caught, chat_child_line)
+from src.dating.chat_child import (chat_child_caught, chat_child_cut, chat_child_line)
 from src.dating.chat_intention import (chat_intention_put)
 from src.dating.photo_gift import (photo_gift_due)
 from src.dating.site_presence import site_presence
@@ -400,7 +400,9 @@ async def _agent_ask(agent_id: int, question: str, language: str,
         logger_info(f"[dating] ребёнок в откровенном разговоре: анкета "
                     f"#{profile.get('id')} → {uid}, ответ агента не взят")
         if question and not mail:
-            return chat_child_line(question), '', 0, {}
+            cut = await chat_child_cut(int(profile.get('id') or 0), uid, question, got['text'])
+
+            return cut or chat_child_line(question), '', 0, {}
 
         return '', 'в тексте ребёнок, а разговор откровенный', 0, {}
 
