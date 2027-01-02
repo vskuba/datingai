@@ -245,8 +245,9 @@ function _datingTabsPaint(el, sites, live) {
                        // **входящее**, и без этого число читалось бы как вся
                        // работа сайта, включая нашу собственную рассылку.
                        `за 12 часов от собеседников:`
-                       + ` реплик ${Number(own.chat || 0)},`
-                       + ` писем ${Number(own.mail || 0)}`,
+                       + ` реплик ${Number(own.chat || 0)}`,
+                       // ⚠ Письма — без срока: сумма значков 📩 в списке анкет.
+                       `непрочитанных писем: ${Number(own.mail || 0)}`,
                        // ⚠ Обещания — **своя строка**: они не «от
                        // собеседников», а наши, и в том же перечислении
                        // читались бы как ещё один вид входящего.
@@ -301,13 +302,16 @@ function _datingTabsPaint(el, sites, live) {
 // и мигать там не должен. Записано **здесь**, а не развилкой по имени вида в
 // отрисовке: третий значок превратил бы `kind === 'mail'` в лестницу.
 const DATING_COUNT_GOES = {
-    chat: {tab: 'chat', sub: 'talk', feed: 'talk', beat: false},
-    mail: {tab: 'fav', sub: 'talks', feed: 'favtalk', beat: true},
+    chat: {tab: 'chat', sub: 'talk', feed: 'talk', beat: false,
+           about: 'за 12 часов'},
+    mail: {tab: 'fav', sub: 'talks', feed: 'favtalk', beat: true,
+           about: 'непрочитанных'},
     // ⚠ Лента про намерения не пишет, но вид события у них всё равно есть
     // (`FEED_WHERE` на «Профилях»): им ведёт щелчок, когда человек уже на этой
     // странице. Оставь мы `feed` пустым — с «Профилей» значок уходил бы в
     // никуда, а с других страниц работал. Молча.
-    intention: {tab: 'intention', sub: 'talk', feed: 'intention', beat: true},
+    intention: {tab: 'intention', sub: 'talk', feed: 'intention', beat: true,
+                about: 'за 12 часов'},
 };
 
 function _datingCountHref(kind, siteId) {
@@ -377,7 +381,7 @@ function _datingCount(kind, count, siteId) {
 
     return `<a class="${cls}" href="${_datingCountHref(kind, siteId)}"`
         + ` data-go="${go.feed}" data-site="${siteId}"`
-        + ` title="${count} за 12 часов — открыть список">`
+        + ` title="${count} ${DATING_COUNT_GOES[kind].about} — открыть список">`
         + '<svg class="pill-sign" viewBox="0 0 16 16"'
         + ' fill="none" stroke="currentColor" stroke-width="1.6"'
         + ` stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">`

@@ -23,6 +23,11 @@ import re
 
 import pytest
 
+from mysql_.mysql_ import mysql_get_db_async
+
+from src.dating.mail_in import mail_in_unread
+from src.dating.site_live import site_live_rows
+
 pytestmark = pytest.mark.page
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -202,6 +207,29 @@ class TestTheCountersAreCountedByTheServer:
             'в счёт реплик идут и наши исходящие')
         assert 'mail_sent_union' not in code, (
             'в счёт писем идут и наши исходящие')
+
+    async def test_the_mail_is_the_sum_of_the_list_badges(self, girl_make):
+        """⚠⚠ Письма — непрочитанные без срока, как значки 📩 в списке анкет.
+
+        02.01.2027: вкладка писала 0 (пришедшее за полсуток) рядом с десятью
+        непрочитанными в списке под ней.
+        """
+        girl = await girl_make()
+        async with mysql_get_db_async() as db:
+            await db.execute('SELECT site_id FROM profile WHERE id = %s', (girl,))
+            site = int((await db.fetchone())['site_id'])
+            for mail_id, seen in ((990001, 0), (990002, 1)):
+                await db.execute(
+                    'INSERT INTO mail_in (site_id, profile_id, uid, name, message_id, body,'
+                    ' date_post, seen, created_at) VALUES (%s, %s, %s, %s, %s, %s,'
+                    ' NOW() - INTERVAL 5 DAY, %s, NOW() - INTERVAL 5 DAY)',
+                    (site, girl, 'tab-man', 'Ali', mail_id, 'hi', seen))
+
+        badges = await mail_in_unread(site)
+
+        assert badges[girl]['all'] == 1
+        assert (await site_live_rows())[site]['mail'] \
+            == sum(one['all'] for one in badges.values())
 
     def test_the_chat_count_hides_twins(self):
         """⚠⚠ Наше исходящее лежит в `message` дважды — своей строкой и
